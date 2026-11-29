@@ -50,11 +50,15 @@ enum VisionEngine {
         text.usesLanguageCorrection = true
         text.recognitionLanguages = ["ko-KR", "en-US"]
         var requests: [VNRequest] = [classify, barcodes, faces, humans, animals, hands]
-        if readText { requests.append(text) }
-        do {
-            try handler.perform(requests)
-        } catch {
-            Log.agent.error("Vision failed: \(error.localizedDescription, privacy: .public)")
+        if readText { requests.insert(text, at: 0) }
+        // One by one: a request this device cannot run (some need the Neural Engine) must not
+        // stop the others. The handler keeps the decoded image between calls.
+        for request in requests {
+            do {
+                try handler.perform([request])
+            } catch {
+                reportOnce(String(describing: type(of: request)), error)
+            }
         }
         var s = SceneSummary()
         s.source = source
@@ -88,6 +92,13 @@ enum VisionEngine {
             }
         }
         return s
+    }
+
+    private static let reported = ReportedFailures()
+
+    private static func reportOnce(_ name: String, _ error: Error) {
+        guard reported.first(name) else { return }
+        Log.agent.error("Vision: \(name, privacy: .public) unavailable here (\(error.localizedDescription, privacy: .public))")
     }
 
     /// Raised fingers of one hand.
@@ -183,5 +194,16 @@ extension CGImagePropertyOrientation {
         case .rightMirrored: self = .rightMirrored
         @unknown default: self = .up
         }
+    }
+}
+
+
+/// Remembers which Vision requests already reported a failure (log each once).
+private final class ReportedFailures: @unchecked Sendable {
+    private let lock = NSLock()
+    private var names: Set<String> = []
+    func first(_ name: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return names.insert(name).inserted
     }
 }

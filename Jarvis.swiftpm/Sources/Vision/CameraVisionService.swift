@@ -120,8 +120,9 @@ final class FrameAnalyzer: @unchecked Sendable {
     }
 
     private func analyze(_ pixels: CVPixelBuffer) {
+        let holder = PixelHolder(pixels)
         queue.async {
-            let summary = VisionEngine.analyze(pixelBuffer: pixels, source: "camera")
+            let summary = VisionEngine.analyze(pixelBuffer: holder.buffer, source: "camera")
             self.lock.lock()
             self.busy = false
             let waiting = Array(self.waiters.values)
@@ -159,11 +160,13 @@ final class FrameAnalyzer: @unchecked Sendable {
     }
 
     /// The newest frame saved as a JPEG in Jarvis' inbox.
+    private func newestBuffer() -> CVPixelBuffer? {
+        lock.lock(); defer { lock.unlock() }
+        return latestBuffer
+    }
+
     func jpegOfLatest() async -> URL? {
-        lock.lock()
-        let pixels = latestBuffer
-        lock.unlock()
-        guard let pixels else { return nil }
+        guard let pixels = newestBuffer() else { return nil }
         let holder = PixelHolder(pixels)
         return await withCheckedContinuation { (c: CheckedContinuation<URL?, Never>) in
             queue.async {
