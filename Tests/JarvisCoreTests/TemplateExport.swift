@@ -41,6 +41,11 @@ final class TemplateExport: XCTestCase {
         XCTAssertEqual(five?.title, "오목")
         XCTAssertTrue(five?.files["/config.js"]?.contains("\"grid\": 15") ?? false, five?.files["/config.js"] ?? "")
         XCTAssertTrue(five?.files["/config.js"]?.contains("\"win\": 5") ?? false)
+        // The README's examples.
+        for (request, template) in [("블록 쌓기 게임", "blocks"), ("A falling blocks game", "blocks"), ("Make a gomoku game", "tictactoe"),
+                                    ("어려운 틱택토", "tictactoe"), ("2048 게임 만들어줘", "merge"), ("카드 짝 맞추기 게임", "memory")] {
+            XCTAssertEqual(ProgramBrief.parse(request).template, template, request)
+        }
         let three = ProgramLibrary.build(ProgramBrief.parse("make a tic tac toe game"))
         XCTAssertFalse(three?.files["/config.js"]?.contains("\"grid\"") ?? true)
     }
