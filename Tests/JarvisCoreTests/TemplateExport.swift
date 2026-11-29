@@ -48,7 +48,9 @@ final class TemplateExport: XCTestCase {
         XCTAssertTrue(five?.files["/config.js"]?.contains("\"win\": 5") ?? false)
         // The README's examples.
         for (request, template) in [("블록 쌓기 게임", "blocks"), ("A falling blocks game", "blocks"), ("Make a gomoku game", "tictactoe"),
-                                    ("어려운 틱택토", "tictactoe"), ("2048 게임 만들어줘", "merge"), ("카드 짝 맞추기 게임", "memory")] {
+                                    ("어려운 틱택토", "tictactoe"), ("2048 게임 만들어줘", "merge"), ("카드 짝 맞추기 게임", "memory"),
+                                    ("할 일 목록 앱 만들어줘", "todo"), ("공학용 계산기", "calculator"), ("뽀모도로 타이머", "timer"), ("메모장 앱", "notes"),
+                                    ("Make a to-do list app", "todo"), ("A scientific calculator", "calculator"), ("A notes app", "notes")] {
             XCTAssertEqual(ProgramBrief.parse(request).template, template, request)
         }
         XCTAssertTrue(ProgramLibrary.build(ProgramBrief.parse("공학용 계산기 만들어줘"))?.files["/config.js"]?.contains("\"scientific\": true") ?? false)
