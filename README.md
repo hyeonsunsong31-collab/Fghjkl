@@ -32,8 +32,14 @@
 | 서울 날씨 검색해줘 · 카카오톡 열어줘 · 5분 타이머 | Search for ramen in Seoul · Open Spotify · Timer for 5 minutes |
 | 마이크 꺼 · 음성 꺼 · 심층 사고 켜 · 천천히 말해 | Mute the mic · Text only · Deep think on · Speak slower |
 | 기록 보여줘 · 신경망 보여줘 · 하던 작업 계속해 | Show history · Show the neural core · Resume the task |
+| 카메라 켜 · 뭐가 보여? · 이거 읽어줘 · 손가락 몇 개야? · 후면 카메라로 바꿔 | Turn on the camera · What do you see? · Read this · How many fingers? · Use the back camera |
+| 화면 공유해줘 · 화면에 뭐가 있어? · 화면 공유 중지 | Share my screen · What's on my screen? · Stop sharing |
+| (파일 첨부 +) 이 문서 요약해줘 · 이 사진에 뭐가 있어? · json으로 바꿔줘 · exe로 만들어줘 | (attach a file +) Summarise this · What's in this picture? · Convert this to json · Turn it into an exe |
+| 스튜디오 열어 · 파란 뱀 게임 만들어줘 · 뱀을 더 빠르게 하고 타이머 추가해 | Open the studio · Make a snake game with a blue snake · Make the snake faster and add a timer |
 
 복합 명령("3D 공간 열고 큐브 만들어서 복제해")과 자유로운 표현도 처리합니다. 화면의 모든 버튼은 같은 명령을 실행합니다.
+
+**보기·공유·첨부:** 채팅 입력줄의 **＋(첨부)** 버튼으로 파일·사진·동영상을 붙이거나(파일을 채팅창에 끌어다 놓아도 됩니다) 실시간 카메라 비전과 화면 공유를 켭니다. 첨부한 파일은 다음에 입력하거나 말하는 메시지와 함께 전달됩니다. 사진(사물·글자·QR), PDF(스캔본은 OCR), Word·Excel·PowerPoint·OpenDocument·EPUB, 텍스트·코드, 음성·동영상(기기 안 음성 인식), 프로그램·압축 파일·ROM(분석)을 모두 기기 안에서 읽습니다. 질문은 파일 내용을 바탕으로 답하고, 변환·패치·수정 요청은 스튜디오가 처리해 결과 파일을 돌려줍니다.
 
 ## iOS가 허용하지 않는 부분
 
