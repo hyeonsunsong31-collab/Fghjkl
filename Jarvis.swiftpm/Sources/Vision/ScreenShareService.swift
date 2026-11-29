@@ -49,16 +49,27 @@ final class ScreenShareService: NSObject, PHPhotoLibraryChangeObserver {
             } else {
                 startSnapshots()
             }
-            let access = await startScreenshotWatch()
-            watchingScreenshots = access == .authorized
-            limitedPhotos = access == .limited
             isSharing = true
+            let before = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+            if before == .notDetermined {
+                // Asked in the background: the conversation goes on while the Photos prompt is up.
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    let access = await self.startScreenshotWatch()
+                    self.applyPhotoAccess(access)
+                }
+            } else {
+                applyPhotoAccess(await startScreenshotWatch())
+            }
             Log.agent.info("Screen share: live=\(self.liveCapture, privacy: .public) snapshots=\(self.snapshotFallback, privacy: .public) screenshots=\(self.watchingScreenshots, privacy: .public)")
         }
+        let asking: Bool = PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined
         if korean {
             var text = "화면 공유를 시작했습니다. 자비스 화면은 실시간으로 봅니다."
             if watchingScreenshots {
                 text += " 다른 앱은 스크린샷을 찍으시면 바로 보고 말씀드리겠습니다."
+            } else if asking {
+                text += " 다른 앱을 보여 주시려면 사진 접근을 허용하신 뒤 스크린샷을 찍어 주십시오."
             } else if limitedPhotos {
                 text += " 사진 접근이 '제한됨'이라 새 스크린샷이 보이지 않습니다. 다른 앱을 보여 주시려면 설정 › 개인정보 보호 및 보안 › 사진에서 전체 접근을 허용해 주십시오."
             } else {
@@ -69,12 +80,26 @@ final class ScreenShareService: NSObject, PHPhotoLibraryChangeObserver {
         var text = "Screen sharing is on, sir. I can see Jarvis' screen live."
         if watchingScreenshots {
             text += " For other apps, take a screenshot and I'll look at it straight away."
+        } else if asking {
+            text += " To show me other apps, allow photo access when iOS asks, then take a screenshot."
         } else if limitedPhotos {
             text += " Photo access is limited, so new screenshots stay hidden from me. To show me other apps, allow full access in Settings › Privacy & Security › Photos."
         } else {
             text += " To show me other apps, allow photo access in Settings › Privacy & Security › Photos so I can see your screenshots."
         }
         return text
+    }
+
+    /// The answer to the Photos prompt (or the setting already chosen).
+    private func applyPhotoAccess(_ access: PHAuthorizationStatus) {
+        guard isSharing else {
+            // Sharing ended while the prompt was up.
+            if observing { PHPhotoLibrary.shared().unregisterChangeObserver(self); observing = false }
+            return
+        }
+        watchingScreenshots = access == .authorized
+        limitedPhotos = access == .limited
+        Log.agent.info("Screen share: Photos access \(access.rawValue, privacy: .public), watching screenshots=\(self.watchingScreenshots, privacy: .public)")
     }
 
     func stop() {
