@@ -12,7 +12,7 @@ enum VisionEngine {
     static func analyze(pixelBuffer: CVPixelBuffer, orientation: CGImagePropertyOrientation = .up, source: String,
                         readText: Bool = true) -> SceneSummary {
         let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: orientation, options: [:])
-        var summary = run(handler, source: source, readText: readText)
+        var summary = run(handler, source: source, readText: readText, fallback: CIImage(cvPixelBuffer: pixelBuffer))
         let (colors, brightness) = palette(pixelBuffer: pixelBuffer)
         summary.colors = colors
         summary.brightness = brightness
@@ -20,9 +20,11 @@ enum VisionEngine {
     }
 
     /// Analyse a picture (attachment, screenshot, snapshot).
-    static func analyze(cgImage: CGImage, orientation: CGImagePropertyOrientation = .up, source: String, readText: Bool = true) -> SceneSummary {
+    static func analyze(cgImage original: CGImage, orientation: CGImagePropertyOrientation = .up, source: String, readText: Bool = true) -> SceneSummary {
+        // A full iPad screen or a 12-megapixel photo is read as well at 2048 px, in a fraction of the time.
+        let cgImage = fitted(original, maxSide: 2048)
         let handler = VNImageRequestHandler(cgImage: cgImage, orientation: orientation, options: [:])
-        var summary = run(handler, source: source, readText: readText)
+        var summary = run(handler, source: source, readText: readText, fallback: CIImage(cgImage: cgImage))
         let (colors, brightness) = palette(cgImage: cgImage)
         summary.colors = colors
         summary.brightness = brightness
@@ -36,7 +38,32 @@ enum VisionEngine {
         return analyze(cgImage: cgImage, orientation: CGImagePropertyOrientation(image.imageOrientation), source: source)
     }
 
-    private static func run(_ handler: VNImageRequestHandler, source: String, readText: Bool) -> SceneSummary {
+    /// The image scaled down so its longest side is at most `maxSide` pixels.
+    static func fitted(_ image: CGImage, maxSide: Int) -> CGImage {
+        let longest = max(image.width, image.height)
+        guard longest > maxSide else { return image }
+        let scale = Double(maxSide) / Double(longest)
+        let width = max(1, Int(Double(image.width) * scale)), height = max(1, Int(Double(image.height) * scale))
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return image }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage() ?? image
+    }
+
+    /// QR codes with Core Image's classic detector: works where Vision's barcode model finds
+    /// nothing (simulators, some older devices) and costs little.
+    private static func qrCodes(in image: CIImage) -> [String] {
+        let options: [String: Any] = [CIDetectorAccuracy: CIDetectorAccuracyHigh]
+        guard let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: options) else { return [] }
+        var found: [String] = []
+        for feature in detector.features(in: image) {
+            if let qr = feature as? CIQRCodeFeature, let message = qr.messageString, !found.contains(message) { found.append(message) }
+        }
+        return found
+    }
+
+    private static func run(_ handler: VNImageRequestHandler, source: String, readText: Bool, fallback: CIImage?) -> SceneSummary {
         let classify = VNClassifyImageRequest()
         let barcodes = VNDetectBarcodesRequest()
         let faces = VNDetectFaceRectanglesRequest()
@@ -68,6 +95,7 @@ enum VisionEngine {
         let codes: [VNBarcodeObservation] = barcodes.results ?? []
         var payloads: [String] = []
         for c in codes { if let p = c.payloadStringValue, !payloads.contains(p) { payloads.append(p) } }
+        if payloads.isEmpty, let fallback { payloads = qrCodes(in: fallback) }
         s.barcodes = payloads
         s.faces = faces.results?.count ?? 0
         s.people = (humans.results ?? []).filter { $0.confidence >= 0.5 }.count

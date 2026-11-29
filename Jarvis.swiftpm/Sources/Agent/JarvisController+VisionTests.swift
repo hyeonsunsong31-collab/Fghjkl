@@ -23,10 +23,15 @@ extension JarvisController {
             let reply1 = await self.ask("what's on my screen")
             Log.agent.info("Vision test: screen reply='\(String(reply1.prefix(200)), privacy: .public)'")
             // 3) Screen sharing during the conversation (window snapshots in CI: no system prompt).
+            let shareStarted = Date()
             _ = await self.ask("share my screen")
-            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            // A frame of the shared screen understood after sharing began (simulators read slowly).
+            var live = false
+            for _ in 0..<200 {
+                if let latest = self.screenShare.latest, latest.date > shareStarted { live = true; break }
+                try? await Task.sleep(nanoseconds: 200_000_000)
+            }
             let sharing = self.screenShare.isSharing
-            let live = self.screenShare.latest != nil
             let watching = self.screenShare.watchingScreenshots
             Log.agent.info("Vision test: sharing=\(sharing, privacy: .public) live=\(live, privacy: .public) watching=\(watching, privacy: .public)")
             _ = await self.ask("stop sharing")

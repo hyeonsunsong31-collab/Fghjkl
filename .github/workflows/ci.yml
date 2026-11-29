@@ -362,7 +362,8 @@ jobs:
           LOGPID=$!
           t 300 xcrun simctl launch "$DEVICE" "$BUNDLE" -JarvisSkipOnboarding YES -JarvisNoMic YES -JarvisResetScene YES \
             -JarvisVisionTest YES -JarvisScreenTest YES
-          sleep 60
+          # Vision runs on the simulator's CPU (seconds per picture), so this phase gets time.
+          for i in $(seq 1 36); do grep -q "Vision test: self-check" ../app-log-vision.txt 2>/dev/null && break; sleep 5; done
           shot ../screenshot-vision.png
           kill $LOGPID || true
           echo "---- app log (vision) ----"; grep -E "Vision|Screen share|Turn" ../app-log-vision.txt | tail -30 || true
@@ -384,7 +385,7 @@ jobs:
             --predicate 'subsystem == "com.jarvis.local.assistant"' > ../app-log-attach.txt 2>&1 &
           LOGPID=$!
           t 300 xcrun simctl launch "$DEVICE" "$BUNDLE" -JarvisSkipOnboarding YES -JarvisNoMic YES -JarvisResetScene YES -JarvisAttachmentTest YES
-          sleep 55
+          for i in $(seq 1 30); do grep -q "Attachment test: converted=" ../app-log-attach.txt 2>/dev/null && break; sleep 5; done
           shot ../screenshot-attach.png
           kill $LOGPID || true
           echo "---- app log (attachments) ----"; grep -E "Attachment|Attachments|Studio|Turn" ../app-log-attach.txt | tail -30 || true
