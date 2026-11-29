@@ -59,7 +59,26 @@ enum ProgramLibrary {
         TemplateInfo(id: "platformer", kind: "game", nameEN: "Pixel Quest", nameKO: "픽셀 퀘스트", features: ["levels", "lives", "enemies", "music"],
                      pad: ["left", "right", "action"], controlsEN: "← → to run · Space / ↑ to jump (hold for higher) · P pause",
                      controlsKO: "← → 로 달리기 · 스페이스 / ↑ 로 점프 (길게 누르면 더 높이) · P 일시정지", defaults: ["lives": 3, "levels": 3]),
+        TemplateInfo(id: "memory", kind: "game", nameEN: "Memory Match", nameKO: "기억력 카드", features: ["timer", "lives", "difficulty"],
+                     pad: [], controlsEN: "Tap two cards to turn them over · arrow keys and Space work too · P pause",
+                     controlsKO: "카드 두 장을 눌러 뒤집으세요 · 방향키와 스페이스도 됩니다 · P 일시정지", defaults: [:]),
+        TemplateInfo(id: "tictactoe", kind: "game", nameEN: "Tic-Tac-Toe", nameKO: "틱택토", features: ["twoplayer", "ai", "difficulty"],
+                     pad: [], controlsEN: "Tap a square to play · arrow keys and Space work too",
+                     controlsKO: "칸을 눌러 두세요 · 방향키와 스페이스도 됩니다", defaults: [:]),
+        TemplateInfo(id: "merge", kind: "game", nameEN: "Merge Tiles", nameKO: "숫자 합치기", features: ["difficulty"],
+                     pad: ["left", "up", "down", "right"], controlsEN: "Arrow keys / WASD or swipe to slide the tiles",
+                     controlsKO: "방향키 / WASD 또는 스와이프로 타일을 미세요", defaults: ["grid": 4]),
+        TemplateInfo(id: "blocks", kind: "game", nameEN: "Block Drop", nameKO: "블록 드롭", features: ["levels", "timer", "difficulty", "music"],
+                     pad: ["left", "up", "down", "right", "action"],
+                     controlsEN: "← → move · ↑ turn · ↓ drop faster · Space drop · tap to turn, swipe down to drop · P pause",
+                     controlsKO: "← → 이동 · ↑ 회전 · ↓ 빨리 내리기 · 스페이스 바로 내리기 · 탭하면 회전, 아래로 스와이프하면 내리기 · P 일시정지", defaults: [:]),
     ]
+
+    /// "Five in a row" / "gomoku" / "오목": the tic-tac-toe template on a 15 × 15 board.
+    static func isFiveInARow(_ request: String) -> Bool {
+        let lower = request.lowercased()
+        return ["five in a row", "connect five", "gomoku", "오목", "5목"].contains { lower.contains($0) }
+    }
 
     static func info(_ id: String) -> TemplateInfo? { catalog.first { $0.id == id } }
 
@@ -104,12 +123,17 @@ enum ProgramLibrary {
         case "runner": return GamesTwo.runner
         case "dodge": return GamesTwo.dodge
         case "platformer": return GamesTwo.platformer
+        case "memory": return GamesThree.memory
+        case "tictactoe": return GamesThree.tictactoe
+        case "merge": return GamesThree.merge
+        case "blocks": return GamesThree.blocks
         default: return nil
         }
     }
 
     static func defaultTitle(_ info: TemplateInfo, _ b: ProgramBrief) -> String {
         if let subject = b.subject, info.kind == "website" { return subject.prefix(1).uppercased() + subject.dropFirst() }
+        if info.id == "tictactoe" && isFiveInARow(b.request) { return b.korean ? "오목" : "Five in a Row" }
         return b.korean ? info.nameKO : info.nameEN
     }
 
@@ -143,8 +167,10 @@ enum ProgramLibrary {
         let speed = b.numbers["speed"] ?? 1
         put("speed", .double((speed * 100).rounded() / 100))
         put("difficulty", .int(Int(b.numbers["difficulty"] ?? 1)))
+        var defaults = info.defaults
+        if info.id == "tictactoe" && isFiveInARow(b.request) { defaults["grid"] = 15; defaults["win"] = 5 }
         for key in ["lives", "levels", "time", "grid", "target", "items", "win", "players"] {
-            if let v = b.numbers[key] ?? info.defaults[key] { put(key, .int(Int(v))) }
+            if let v = b.numbers[key] ?? defaults[key] { put(key, .int(Int(v))) }
         }
         if b.request.lowercased().contains("wrap") || b.request.lowercased().contains("no walls") || b.request.contains("벽 없") { put("wrap", .bool(true)) }
         var colors: [DataPair] = []
@@ -173,6 +199,8 @@ enum ProgramLibrary {
         case "hopper", "shooter", "runner", "dodge", "platformer": return "player"
         case "blocks": return "blocks"
         case "memory": return "cards"
+        case "tictactoe": return "player"
+        case "merge": return "tiles"
         default: return "accent"
         }
     }
@@ -187,6 +215,10 @@ enum ProgramLibrary {
             ("lives", "목숨"), ("time", "시간"), ("timeUp", "시간 종료"), ("launch", "탭하거나 스페이스를 눌러 발사"), ("firstTo", "목표 점수"),
             ("twoPlayers", "2인용"), ("vsComputer", "컴퓨터와 대결"), ("leftWins", "왼쪽 플레이어 승리"), ("rightWins", "오른쪽 플레이어 승리"),
             ("controls", info.controlsKO), ("wave", "웨이브"), ("survived", "버텼습니다!"),
+            ("moves", "이동"), ("pairs", "짝"), ("draw", "무승부"), ("xWins", "X 승리!"), ("oWins", "O 승리!"), ("blackWins", "흑 승리!"),
+            ("whiteWins", "백 승리!"), ("computerWins", "컴퓨터가 이겼습니다"), ("streak", "연승"), ("yourTurn", "당신 차례"),
+            ("thinking", "컴퓨터가 생각 중"), ("xTurn", "X 차례"), ("oTurn", "O 차례"), ("blackTurn", "흑 차례"), ("whiteTurn", "백 차례"),
+            ("reached", "달성"), ("noMoves", "더 이상 움직일 수 없습니다"), ("lines", "줄"), ("next", "다음"), ("target", "목표"),
         ]
         let intros: [String: String] = [
             "snake": "방향키나 스와이프로 조종하세요.\n먹이를 먹고 자라세요 — 벽과 꼬리는 피하세요.",
@@ -197,9 +229,14 @@ enum ProgramLibrary {
             "runner": "스페이스, ↑ 또는 탭으로 점프하고 ↓ 로 숙이세요.\n최대한 멀리 달리세요!",
             "dodge": "← → 또는 드래그로 움직이세요.\n빨간 것은 피하고 별은 잡으세요!",
             "platformer": "← → 로 달리고 스페이스 / ↑ 로 점프하세요 (길게 누르면 더 높이).\n적을 밟고, 동전을 모으고, 깃발까지 가세요!",
+            "memory": "카드를 두 장씩 뒤집어 같은 그림을 찾으세요.\n모든 짝을 찾으면 승리!",
+            "tictactoe": "칸을 눌러 X를 두세요.\n컴퓨터보다 먼저 한 줄 세 개를 만드세요!",
+            "merge": "방향키나 스와이프로 타일을 미세요.\n같은 숫자가 만나면 합쳐집니다 — 목표 숫자를 만드세요!",
+            "blocks": "떨어지는 블록을 돌리고 옮겨 가로줄을 채우세요.\n가득 찬 줄은 사라집니다 — 블록이 위까지 쌓이지 않게 하세요!",
         ]
         if let intro = intros[info.id] { s.append(("intro", intro)) }
         if info.id == "pong" { s.append(("intro2", "왼쪽: W / S · 오른쪽: ↑ / ↓ (각 절반을 드래그해도 됩니다)")) }
+        if info.id == "tictactoe" { s.append(("intro5", "돌을 놓아 다섯 개를 먼저 한 줄로 이으세요!")) }
         return s
     }
 

@@ -37,6 +37,39 @@ jobs:
         with:
           name: studio-samples
           path: studio-samples
+      - name: Export every studio template as a product
+        run: mkdir -p template-samples && JARVIS_TEMPLATE_EXPORT=$PWD/template-samples swift test --filter TemplateExport
+      - uses: actions/upload-artifact@v4
+        with:
+          name: template-samples
+          path: template-samples
+
+  template-browsers:
+    name: Run every studio template in WebKit and Chromium
+    needs: core-tests-linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: template-samples
+          path: template-samples
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright with WebKit (the iPad's engine) and Chromium
+        run: |
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund playwright@1.63.0 > /dev/null
+          npx playwright install --with-deps webkit chromium > /dev/null
+      - name: Self-tests, errors, animation and buttons of every product
+        run: node tools/verify-templates.mjs template-samples webkit,chromium template-shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: template-shots
+          path: template-shots
 
   windows-packages:
     name: Run Jarvis-made .exe packages on Windows

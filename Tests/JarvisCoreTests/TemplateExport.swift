@@ -13,11 +13,17 @@ final class TemplateExport: XCTestCase {
         "공룡 게임처럼 무한 달리기 게임 만들어줘",
         "a dodge game where I avoid falling rocks for 60 seconds",
         "make a platformer game with 2 levels and a green player",
+        "make a memory card matching game with a timer",
+        "틱택토 게임 만들어줘, 어렵게",
+        "오목 게임 만들어줘",
+        "make a 2048 game",
+        "테트리스 같은 블록 게임 만들어줘",
     ]
 
     /// Every request above picks the intended template and builds a complete product.
     func testRequestsPickTheirTemplates() {
-        let expected = ["snake", "breakout", "pong", "hopper", "shooter", "runner", "dodge", "platformer"]
+        let expected = ["snake", "breakout", "pong", "hopper", "shooter", "runner", "dodge", "platformer",
+                        "memory", "tictactoe", "tictactoe", "merge", "blocks"]
         for (request, template) in zip(Self.requests, expected) {
             let brief = ProgramBrief.parse(request)
             XCTAssertEqual(brief.template, template, request)
@@ -31,6 +37,12 @@ final class TemplateExport: XCTestCase {
         XCTAssertTrue(korean?.files["/config.js"]?.contains("최대한 멀리 달리세요") ?? false)
         let timed = ProgramLibrary.build(ProgramBrief.parse("a dodge game where I avoid falling rocks for 60 seconds"))
         XCTAssertTrue(timed?.files["/config.js"]?.contains("\"time\": 60") ?? false, timed?.files["/config.js"] ?? "")
+        let five = ProgramLibrary.build(ProgramBrief.parse("오목 게임 만들어줘"))
+        XCTAssertEqual(five?.title, "오목")
+        XCTAssertTrue(five?.files["/config.js"]?.contains("\"grid\": 15") ?? false, five?.files["/config.js"] ?? "")
+        XCTAssertTrue(five?.files["/config.js"]?.contains("\"win\": 5") ?? false)
+        let three = ProgramLibrary.build(ProgramBrief.parse("make a tic tac toe game"))
+        XCTAssertFalse(three?.files["/config.js"]?.contains("\"grid\"") ?? true)
     }
 
     func testExportTemplates() throws {
