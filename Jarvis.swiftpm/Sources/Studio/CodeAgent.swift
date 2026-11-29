@@ -34,6 +34,11 @@ enum CodeAgent {
         return false
     }
 
+    /// What the next round is told when an answer could not be used (usually: it was cut off).
+    static let tooLong = "Your previous answer could not be used, probably because it was too long. Make fewer and smaller edits " +
+        "this time: use patch with short search and replacement texts, and if the product is big, write the most important file " +
+        "first; the other files can be added in the next round."
+
     static let instructions = """
     You are Jarvis' on-device software engineer. Change the project files to do exactly what the user asks and make \
     sure the result really works: no placeholders, no TODO comments, no missing functions, no fake data unless asked. \
@@ -66,11 +71,11 @@ enum CodeAgent {
                 }
             } catch let error as LanguageModelSession.GenerationError {
                 if case .exceededContextWindowSize = error { budget = max(800, budget / 2) }
-                problems = ["the model could not answer: \(error)"]
+                problems = [tooLong]
                 log("round \(round): the model could not answer (\(error))")
                 continue
             } catch {
-                problems = ["the model could not answer: \(error)"]
+                problems = [tooLong]
                 log("round \(round): \(error)")
                 continue
             }
