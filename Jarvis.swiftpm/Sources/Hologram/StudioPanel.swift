@@ -280,37 +280,41 @@ private struct StudioTerminal: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(studio.lines) { line in
-                            Text(line.text)
-                                .font(Holo.mono(10))
-                                .foregroundStyle(Self.color(line.kind))
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .id(line.id)
-                        }
-                    }
-                    .padding(8)
-                }
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.45)))
-                .onChange(of: studio.lines.count) {
-                    if let last = studio.lines.last { proxy.scrollTo(last.id, anchor: .bottom) }
-                }
-            }
-            HStack(spacing: 6) {
-                Text("$").font(Holo.mono(12, .bold)).foregroundStyle(Holo.green)
-                TextField("help · ls · inspect game.gba · convert settings.ini json · pack exe", text: $command)
-                    .font(Holo.mono(12))
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .onSubmit(runCommand)
-                if studio.busy { ProgressView().controlSize(.small) }
-            }
-            .padding(8)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.05)))
+            transcript
+            prompt
         }
+    }
+
+    // Small pieces keep the type checker fast (Swift Playground compiles on the iPad).
+    private var transcript: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(studio.lines) { line in
+                        TerminalLineView(line: line).id(line.id)
+                    }
+                }
+                .padding(8)
+            }
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.45)))
+            .onChange(of: studio.lines.count) {
+                if let last = studio.lines.last { proxy.scrollTo(last.id, anchor: .bottom) }
+            }
+        }
+    }
+
+    private var prompt: some View {
+        HStack(spacing: 6) {
+            Text("$").font(Holo.mono(12, .bold)).foregroundStyle(Holo.green)
+            TextField("help · ls · inspect game.gba · convert settings.ini json · pack exe", text: $command)
+                .font(Holo.mono(12))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .onSubmit(runCommand)
+            if studio.busy { ProgressView().controlSize(.small) }
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.05)))
     }
 
     private func runCommand() {
@@ -326,6 +330,18 @@ private struct StudioTerminal: View {
         case .error: return Holo.red
         case .info: return Holo.amber
         }
+    }
+}
+
+private struct TerminalLineView: View {
+    let line: StudioController.TerminalLine
+
+    var body: some View {
+        Text(line.text)
+            .font(Holo.mono(10))
+            .foregroundStyle(StudioTerminal.color(line.kind))
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
