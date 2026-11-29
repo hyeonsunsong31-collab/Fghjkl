@@ -424,7 +424,7 @@ jobs:
           echo "---- app log (attachments) ----"; grep -E "Attachment|Attachments|Studio|Turn" ../app-log-attach.txt | tail -30 || true
           for EXPECT in "Attachment test: notes.txt .*Meeting at 3 pm" "Attachment test: report.docx .*Quarterly report" \
                         "Attachment test: doc.pdf .*PDF CONTENT 7" "Attachment test: picture.png .*HELLO ATTACHMENT" \
-                        "Attachment test: reply='.\{20,\}" "Attachment test: converted=true"; do
+                        "Attachment test: reply='.*\(Meeting\|Quarterly\|PDF CONTENT\|HELLO\)" "Attachment test: converted=true"; do
             if grep -q "$EXPECT" ../app-log-attach.txt; then echo "$EXPECT ✅"; else echo "MISSING: $EXPECT ❌"; exit 1; fi
           done
           echo "FILES ARE READ, ANSWERED AND CONVERTED ✅"

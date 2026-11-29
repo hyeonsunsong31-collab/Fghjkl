@@ -46,6 +46,31 @@ final class SceneSummaryTests: XCTestCase {
         XCTAssertEqual(SceneSummary().sentence(korean: false), "I can't make out anything in particular, sir.")
     }
 
+    func testUnlikelyLabelsAreNotSaid() {
+        // A bright picture of text (CI run 50 called one "a night sky and a sky").
+        var page = SceneSummary()
+        page.source = "image"
+        page.labels = [SceneLabel(name: "outdoor", confidence: 0.6), SceneLabel(name: "night_sky", confidence: 0.5),
+                       SceneLabel(name: "sky", confidence: 0.45), SceneLabel(name: "celestial_body", confidence: 0.4)]
+        page.textLines = ["HELLO ATTACHMENT"]
+        page.brightness = 0.92
+        page.colors = ["white"]
+        let text = page.sentence(korean: false)
+        XCTAssertFalse(text.contains("sky"), text)
+        XCTAssertTrue(text.hasPrefix("There's text: “HELLO ATTACHMENT”"), text)
+        // A real night photo keeps its label, said once.
+        var night = SceneSummary()
+        night.labels = [SceneLabel(name: "night_sky", confidence: 0.9), SceneLabel(name: "sky", confidence: 0.8), SceneLabel(name: "tree", confidence: 0.5)]
+        night.brightness = 0.08
+        XCTAssertEqual(night.notableLabels(), ["night sky", "tree"])
+        // Screens are interfaces: only confident labels.
+        var screen = SceneSummary()
+        screen.source = "screen"
+        screen.labels = [SceneLabel(name: "night_sky", confidence: 0.6), SceneLabel(name: "keyboard", confidence: 0.45)]
+        screen.textLines = ["J.A.R.V.I.S", "LISTENING"]
+        XCTAssertTrue(screen.notableLabels().isEmpty, "\(screen.notableLabels())")
+    }
+
     func testColourNames() {
         XCTAssertEqual(SceneSummary.colorName(r: 0.9, g: 0.1, b: 0.1), "red")
         XCTAssertEqual(SceneSummary.colorName(r: 0.1, g: 0.3, b: 0.9), "blue")

@@ -364,6 +364,7 @@ final class Orchestrator {
         }
 
         var llm: LLMResult
+        var primaryFailed = false
         do {
             // A hung on-device model must not hang the turn (nor the voice commands queued behind it).
             let ask = request
@@ -380,21 +381,31 @@ final class Orchestrator {
                 streamed = ""
                 c.updateMessage(messageID, text: "", streaming: true)
             }
-            llm = (try? await c.fallback.respond(request, onText: onFallbackText)) ?? LLMResult(reply: "", engineName: "none")
+            primaryFailed = true
+            if !c.turnAttachments.isEmpty {
+                // Files sent with the question can still be described without a language model.
+                let described = AttachmentAnswer.describe(c.turnAttachments, question: text, korean: language == .korean)
+                onFallbackText(described)
+                llm = LLMResult(reply: described, engineName: "files")
+            } else {
+                llm = (try? await c.fallback.respond(request, onText: onFallbackText)) ?? LLMResult(reply: "", engineName: "none")
+            }
             llm.errorExplanation = language == .korean ? "언어 모델 오류: \(cause)" : "Language model error: \(cause)"
         }
         c.speech.finishStream(language: language)
 
         // Output control: verify → local repair → (if needed) one corrective regeneration.
         var reply = llm.reply.isEmpty ? streamed : llm.reply
-        let violations = outputControl.verify(reply, expected: language, toolsSucceeded: llm.toolsSucceeded || llm.toolCalls.isEmpty && !Self.claimsAction(reply),
-                                              characterLimit: charLimit, forSpeech: !c.voiceMuted)
+        // A description of the user's own files is shown whole (file contents can be in any language).
+        let violations: [ControlViolation] = llm.engineName == "files" ? [] :
+            outputControl.verify(reply, expected: language, toolsSucceeded: llm.toolsSucceeded || llm.toolCalls.isEmpty && !Self.claimsAction(reply),
+                                 characterLimit: charLimit, forSpeech: !c.voiceMuted)
         let firstAttemptViolations = violations.count
         if !violations.isEmpty {
             let local = violations.filter { $0.isRepairableLocally }
             let remote = violations.filter { !$0.isRepairableLocally }
             reply = outputControl.repair(reply, violations: local, language: language)
-            if !remote.isEmpty, !Task.isCancelled, engine !== c.fallback {
+            if !remote.isEmpty, !Task.isCancelled, engine !== c.fallback, !primaryFailed {
                 request.correction = outputControl.correctionInstruction(for: remote, language: language)
                 request.context = []
                 c.speech.stop()

@@ -32,16 +32,39 @@ struct SceneSummary: Equatable, Codable {
                                        "housewares", "container", "art", "decoration", "document", "screenshot", "text",
                                        "interior_room", "room", "furniture", "tool", "equipment", "hardware", "sign", "light"]
 
-    /// The specific things worth naming (at most `limit`).
+    /// Labels Vision tends to give flat, bright or text-heavy pictures (documents, screens, signs)
+    /// by mistake: a page of text is no "night sky".
+    static let skyish: Set<String> = ["sky", "night_sky", "celestial_body", "cloudy", "clouds", "sunset_sunrise", "star", "moon", "space",
+                                      "fireworks", "aurora", "night", "dark", "blue_sky", "milky_way"]
+
+    /// The specific things worth naming (at most `limit`), most confident first.
     func notableLabels(limit: Int = 4) -> [String] {
+        let textHeavy: Bool = textLines.count >= 2 || allText.count > 24
+        let screen: Bool = source == "screen"
+        let threshold: Double = screen ? 0.5 : 0.3
+        func plausible(_ l: SceneLabel) -> Bool {
+            if Self.generic.contains(l.name) { return false }
+            if Self.skyish.contains(l.name) && l.confidence < 0.8 && (textHeavy || screen || brightness > 0.55) { return false }
+            return true
+        }
         var out: [String] = []
-        for l in labels where l.confidence >= 0.25 && !Self.generic.contains(l.name) {
+        for l in labels where l.confidence >= threshold && plausible(l) {
             let name = Self.clean(l.name)
-            if !out.contains(name) { out.append(name) }
+            // "night sky" makes "sky" redundant, whichever comes first.
+            if out.contains(where: { Self.covers($0, name) }) { continue }
+            out.removeAll { Self.covers(name, $0) }
+            out.append(name)
             if out.count == limit { break }
         }
-        if out.isEmpty, let first = labels.first(where: { $0.confidence >= 0.35 }) { out.append(Self.clean(first.name)) }
+        if out.isEmpty, !textHeavy, !screen, let first = labels.first(where: { $0.confidence >= 0.4 && plausible($0) }) {
+            out.append(Self.clean(first.name))
+        }
         return out
+    }
+
+    /// Every word of `b` is in `a` ("night sky" covers "sky").
+    static func covers(_ a: String, _ b: String) -> Bool {
+        Set(b.split(separator: " ")).isSubset(of: Set(a.split(separator: " ")))
     }
 
     static func clean(_ label: String) -> String {
