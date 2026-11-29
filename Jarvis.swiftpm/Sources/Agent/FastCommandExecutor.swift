@@ -31,8 +31,7 @@ final class FastCommandExecutor {
             summary = await c.vision.describeNow()
         }
         guard let summary else {
-            let why: String = c.vision.status.isEmpty ? (ko ? "카메라를 켤 수 없습니다." : "I couldn't open the camera, sir.") : c.vision.status
-            return CommandOutcome(success: false, detail: why)
+            return CommandOutcome(success: false, detail: c.vision.whyNotOn(korean: ko))
         }
         let reply: String
         switch focus {
@@ -231,7 +230,7 @@ final class FastCommandExecutor {
         // MARK: Vision
         case .cameraOn:
             let ok = await c.vision.start()
-            return ok ? CommandOutcome(success: true) : CommandOutcome(success: false, detail: c.vision.status)
+            return ok ? CommandOutcome(success: true) : CommandOutcome(success: false, detail: c.vision.whyNotOn(korean: ko))
         case .cameraOff:
             c.vision.stop()
             return CommandOutcome(success: true)
@@ -247,6 +246,12 @@ final class FastCommandExecutor {
             return CommandOutcome(success: true)
         case .describeScene:
             return await describeScene(p, korean: ko)
+        case .selfCheck:
+            let report = await SelfCheck.run(c, korean: ko)
+            // The full list is shown; only the summary is spoken.
+            c.appendMessage(.assistant, report.text, language: language)
+            c.records.logMessage(role: "assistant", text: report.text, language: language, runID: runID)
+            return CommandOutcome(success: true, detail: report.text, spokenOverride: report.spoken)
         case .buildProgram:
             c.showPanel(.studio)
             StudioController.shared.request(p["request"] ?? command.text, korean: ko)

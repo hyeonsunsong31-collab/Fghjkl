@@ -158,6 +158,20 @@ final class VisionGrammarTests: XCTestCase {
         check("화면 공유 중지", .screenShareOff)
     }
 
+    func testSelfCheck() {
+        check("run a self check", .selfCheck)
+        check("Jarvis, diagnose yourself", .selfCheck)
+        check("repair yourself", .selfCheck)
+        check("are you working properly?", .selfCheck)
+        check("자가 진단해 줘", .selfCheck)
+        check("스스로 점검해", .selfCheck)
+        check("자비스 제대로 작동하고 있어?", .selfCheck)
+        // Not a self-check: ordinary requests that mention checking or fixing.
+        XCTAssertNotEqual(g.parse("check the weather").commands.first?.intent, .selfCheck)
+        XCTAssertNotEqual(g.parse("fix this code").commands.first?.intent, .selfCheck)
+        XCTAssertNotEqual(g.parse("이 코드 고쳐줘").commands.first?.intent, .selfCheck)
+    }
+
     func testNoCollisions() {
         check("reset the camera", .resetCamera)
         check("turn on hand tracking", .handTrackingOn)

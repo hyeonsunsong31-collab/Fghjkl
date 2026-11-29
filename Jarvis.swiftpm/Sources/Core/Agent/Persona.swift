@@ -165,7 +165,7 @@ enum Persona {
             if let d = detail, !d.isEmpty { return d }
             return ko ? "화면 공유를 시작했습니다." : "Screen sharing is on, sir."
         case .screenShareOff: return ko ? "화면 공유를 중지했습니다." : "I've stopped watching your screen, sir."
-        case .describeScene: return detail ?? ""
+        case .describeScene, .selfCheck: return detail ?? ""
         case .buildProgram: return ko ? "스튜디오에서 만들겠습니다. 제대로 작동하는지 확인한 뒤 알려 드리겠습니다."
                                       : "I'll build it in the studio, sir, and check that it works before I hand it over."
         case .webSearch: return ko ? "\(p["query"] ?? "")\(Hangul.objectParticle(for: p["query"] ?? "")) 검색하겠습니다." : "Searching for \(p["query"] ?? "that"), sir."

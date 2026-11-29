@@ -387,6 +387,13 @@ final class VoiceCache: @unchecked Sendable {
         return chosen
     }
 
+    /// The cached voice only (never scans): for status displays and the self-check.
+    func cachedVoice(for language: DetectedLanguage) -> AVSpeechSynthesisVoice? {
+        lock.lock()
+        defer { lock.unlock() }
+        return voices[language]
+    }
+
     /// Rescan the installed voices off the main thread.
     func refresh() {
         lock.lock()

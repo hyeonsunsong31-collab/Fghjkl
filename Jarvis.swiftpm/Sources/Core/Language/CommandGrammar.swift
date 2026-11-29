@@ -6,6 +6,8 @@ enum CommandIntent: String, Codable, CaseIterable {
     case wake, sleep, stopSpeaking, muteMic, unmuteMic, muteVoice, unmuteVoice
     case help, showHistory, showBrain, openSettings, resumeTask, cancelTask
     case deepThinkOn, deepThinkOff, setVoice, speakFaster, speakSlower, setLanguage
+    /// Check Jarvis' own health and repair what can be repaired.
+    case selfCheck
     // 3D project space
     case open3D, close3D, handTrackingOn, handTrackingOff
     case createObject, generateModel, refineModel, setRenderStyle, cloneObject, deleteObject, selectObject
@@ -28,7 +30,7 @@ enum CommandIntent: String, Codable, CaseIterable {
         switch self {
         case .wake, .sleep, .stopSpeaking, .muteMic, .unmuteMic, .muteVoice, .unmuteVoice, .help, .showHistory,
              .showBrain, .openSettings, .resumeTask, .cancelTask, .deepThinkOn, .deepThinkOff, .setVoice,
-             .speakFaster, .speakSlower, .setLanguage:
+             .speakFaster, .speakSlower, .setLanguage, .selfCheck:
             return .systemControl
         case .open3D, .close3D, .handTrackingOn, .handTrackingOff, .createObject, .generateModel, .refineModel, .setRenderStyle, .cloneObject,
              .deleteObject, .selectObject, .moveObject, .scaleObject, .rotateObject, .colorObject, .undo, .redo,
@@ -327,6 +329,15 @@ struct CommandGrammar {
         if c.has(["speak korean", "in korean", "switch to korean", "한국어로", "한국말로"]) { consider(.setLanguage, 0.9, ["language": "ko"]) }
         if c.has(["speak english", "in english", "switch to english", "영어로"]) { consider(.setLanguage, 0.9, ["language": "en"]) }
         if c.has(["auto language", "automatic language", "자동 언어", "언어 자동"]) { consider(.setLanguage, 0.9, ["language": "auto"]) }
+
+        // --- Self-check and self-repair -----------------------------------------
+        if c.has(["self check", "self-check", "selfcheck", "self test", "self-test", "self diagnostic", "self-diagnostic",
+                  "diagnose yourself", "run diagnostics", "run a diagnostic", "system check", "health check", "check yourself",
+                  "check your systems", "repair yourself", "fix yourself", "heal yourself", "are you working properly",
+                  "자가 진단", "자가진단", "자가 점검", "자가점검", "스스로 점검", "스스로 진단", "스스로 고쳐", "스스로 수리",
+                  "자가 수리", "자가수리", "시스템 점검", "상태 점검", "제대로 작동하고 있", "제대로 작동하니"]) {
+            consider(.selfCheck, 0.94)
+        }
 
         // --- Assistant panels --------------------------------------------------
         if c.has(["help", "what can you do", "your capabilities", "list commands", "commands", "functions",

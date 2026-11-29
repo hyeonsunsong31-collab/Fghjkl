@@ -34,6 +34,11 @@ extension JarvisController {
             // 4) The camera: the simulator has none, so Jarvis must say so (not fail silently).
             let reply2 = await self.ask("what do you see?")
             Log.agent.info("Vision test: camera reply='\(String(reply2.prefix(200)), privacy: .public)'")
+            // 5) The self-check: everything Jarvis depends on, repaired where possible.
+            let spoken = await self.ask("run a self check")
+            let report: String = self.messages.last(where: { $0.role == .assistant && $0.text.hasPrefix("Self-check:") })?.text ?? ""
+            let lines: Int = report.split(separator: "\n").count
+            Log.agent.info("Vision test: self-check lines=\(lines, privacy: .public) spoken='\(String(spoken.prefix(160)), privacy: .public)'")
         }
     }
 

@@ -373,6 +373,8 @@ jobs:
           grep -q "Vision test: sharing=true live=true" ../app-log-vision.txt && echo "SCREEN SHARED LIVE ✅" || { echo "SCREEN NOT SHARED ❌"; exit 1; }
           grep -q "Vision test: stopped=true" ../app-log-vision.txt && echo "SHARING STOPPED ✅" || { echo "SHARING DID NOT STOP ❌"; exit 1; }
           grep -q "Vision test: camera reply='.\{8,\}" ../app-log-vision.txt && echo "NO CAMERA EXPLAINED ✅" || { echo "CAMERA REQUEST UNANSWERED ❌"; exit 1; }
+          grep -E "Self-check|self-check" ../app-log-vision.txt | tail -3 || true
+          grep -qE "Vision test: self-check lines=([5-9]|[1-9][0-9])" ../app-log-vision.txt && echo "SELF-CHECK REPORTED ✅" || { echo "SELF-CHECK MISSING ❌"; exit 1; }
           t 60 xcrun simctl terminate "$DEVICE" "$BUNDLE" || true
 
           phase "2h attachments"
