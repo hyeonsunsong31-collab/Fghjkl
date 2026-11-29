@@ -78,18 +78,26 @@ enum AttachmentDrop {
         }
     }
 
-    /// Photos and videos from the picker, saved into the inbox.
+    /// Photos and videos from the picker, saved into the inbox. Videos are copied as files (a long
+    /// video never sits in memory), pictures are written off the main thread.
     static func loadPhotos(_ items: [PhotosPickerItem], completion: @MainActor ([URL]) -> Void) async {
         var urls: [URL] = []
         let stamp = Int(Date().timeIntervalSince1970)
         for (i, item) in items.enumerated() {
-            guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
             let type: UTType? = item.supportedContentTypes.first
             let isVideo: Bool = type?.conforms(to: .movie) ?? false
-            let ext: String = type?.preferredFilenameExtension ?? (isVideo ? "mov" : "jpg")
-            let name = (isVideo ? "video" : "photo") + "-\(stamp)-\(i + 1).\(ext)"
-            let url = Inbox.newFolder().appendingPathComponent(name)
-            if (try? data.write(to: url)) != nil { urls.append(url) }
+            if isVideo {
+                if let movie = try? await item.loadTransferable(type: PickedMovie.self) { urls.append(movie.url) }
+                continue
+            }
+            guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
+            let ext: String = type?.preferredFilenameExtension ?? "jpg"
+            let name = "photo-\(stamp)-\(i + 1).\(ext)"
+            let written: URL? = await Task.detached(priority: .userInitiated) { () -> URL? in
+                let url = Inbox.newFolder().appendingPathComponent(name)
+                return (try? data.write(to: url)) != nil ? url : nil
+            }.value
+            if let written { urls.append(written) }
         }
         await completion(urls)
     }
@@ -112,5 +120,20 @@ enum AttachmentDrop {
             return
         }
         if let text = board.string { draft.wrappedValue += text }
+    }
+}
+
+/// A video from the photo picker, received as a file and copied into the inbox.
+struct PickedMovie: Transferable {
+    let url: URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(contentType: .movie) { movie in
+            SentTransferredFile(movie.url)
+        } importing: { received in
+            let target = Inbox.newFolder().appendingPathComponent(received.file.lastPathComponent)
+            try FileManager.default.copyItem(at: received.file, to: target)
+            return PickedMovie(url: target)
+        }
     }
 }
