@@ -503,6 +503,9 @@ final class JarvisController {
         speechInput.mode = .wakeOnly
         partialTranscript = ""
         idleTask?.cancel()
+        // Asleep, Jarvis neither looks nor watches the screen (privacy, battery).
+        vision.stop()
+        screenShare.stop()
         saveBrain()
         PresenceManager.shared.awakeStateChanged(false)
     }
