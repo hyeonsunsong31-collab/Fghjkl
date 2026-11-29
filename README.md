@@ -36,10 +36,16 @@
 | 화면 공유해줘 · 화면에 뭐가 있어? · 화면 공유 중지 | Share my screen · What's on my screen? · Stop sharing |
 | (파일 첨부 +) 이 문서 요약해줘 · 이 사진에 뭐가 있어? · json으로 바꿔줘 · exe로 만들어줘 | (attach a file +) Summarise this · What's in this picture? · Convert this to json · Turn it into an exe |
 | 스튜디오 열어 · 파란 뱀 게임 만들어줘 · 뱀을 더 빠르게 하고 타이머 추가해 | Open the studio · Make a snake game with a blue snake · Make the snake faster and add a timer |
+| (스튜디오 터미널) ai 할 일 목록 앱 만들어줘 · fix · explain game.js | (studio terminal) ai make a to-do list app · fix · explain game.js |
+| 자가 진단해 · 스스로 점검해 · 제대로 작동하고 있어? | Run a self check · Diagnose yourself · Are you working properly? |
 
 복합 명령("3D 공간 열고 큐브 만들어서 복제해")과 자유로운 표현도 처리합니다. 화면의 모든 버튼은 같은 명령을 실행합니다.
 
 **보기·공유·첨부:** 채팅 입력줄의 **＋(첨부)** 버튼으로 파일·사진·동영상을 붙이거나(파일을 채팅창에 끌어다 놓아도 됩니다) 실시간 카메라 비전과 화면 공유를 켭니다. 첨부한 파일은 다음에 입력하거나 말하는 메시지와 함께 전달됩니다. 사진(사물·글자·QR), PDF(스캔본은 OCR), Word·Excel·PowerPoint·OpenDocument·EPUB, 텍스트·코드, 음성·동영상(기기 안 음성 인식), 프로그램·압축 파일·ROM(분석)을 모두 기기 안에서 읽습니다. 질문은 파일 내용을 바탕으로 답하고, 변환·패치·수정 요청은 스튜디오가 처리해 결과 파일을 돌려줍니다.
+
+**코딩 에이전트:** 검증된 템플릿이 없는 요청, 터미널의 `ai`·`fix` 명령, 코드 파일을 첨부한 수정 요청은 기기 안 Apple Intelligence 코딩 에이전트가 맡습니다. 에이전트는 파일을 만들거나 고친 뒤 WebKit에서 직접 실행해 오류와 자체 테스트를 확인하고, 실패한 내용을 다음 시도에 반영합니다(최대 6회). 그래도 남은 문제는 그대로 알려 드립니다. Apple Intelligence가 없는 기기에서도 템플릿 제품은 계속 만들 수 있습니다.
+
+**자가 진단·자가 수리:** "자가 진단해"라고 하면 권한(마이크·음성 인식·카메라·사진), 한국어·영어 음성 인식기, 듣기, Apple Intelligence, 음성, 저장 공간, 이번·지난 세션의 멈춤과 비정상 종료, 발열·저전력 모드를 점검합니다. 멈춘 듣기, 영상이 끊긴 카메라, iOS가 끊은 화면 공유처럼 바로 고칠 수 있는 것은 그 자리에서 고칩니다. 나머지는 고칠 설정 위치와 함께 채팅에 정리합니다.
 
 ## iOS가 허용하지 않는 부분
 
