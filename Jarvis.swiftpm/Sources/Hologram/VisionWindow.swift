@@ -71,9 +71,7 @@ struct VisionWindow: View {
                 Spacer(minLength: 0)
                 iconButton("stop.fill") { jarvis.screenShare.stop() }
             }
-            Text(share.watchingScreenshots
-                 ? (korean ? "다른 앱: 스크린샷을 찍으면 바로 봅니다" : "Other apps: take a screenshot and I'll look")
-                 : (korean ? "다른 앱을 보려면 사진 접근을 허용하세요" : "Allow photo access to show me other apps"))
+            Text(otherAppsHint(share))
                 .font(Holo.mono(9))
                 .foregroundStyle(Holo.ice.opacity(0.6))
             if !caption.isEmpty {
@@ -82,6 +80,16 @@ struct VisionWindow: View {
         }
         .padding(10)
         .holoPanel()
+    }
+
+    private func otherAppsHint(_ share: ScreenShareService) -> String {
+        if share.watchingScreenshots {
+            return korean ? "다른 앱: 스크린샷을 찍으면 바로 봅니다" : "Other apps: take a screenshot and I'll look"
+        }
+        if share.limitedPhotos {
+            return korean ? "사진 접근이 제한됨: 전체 접근을 허용해야 스크린샷이 보입니다" : "Photos access is limited: allow full access to show me screenshots"
+        }
+        return korean ? "다른 앱을 보려면 사진 접근을 허용하세요" : "Allow photo access to show me other apps"
     }
 
     private func iconButton(_ name: String, action: @escaping () -> Void) -> some View {

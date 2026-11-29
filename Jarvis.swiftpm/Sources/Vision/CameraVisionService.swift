@@ -16,6 +16,7 @@ final class CameraVisionService {
     /// One-line live caption for the camera window.
     var caption = ""
     var status = ""
+    private(set) var cameraDenied = false
     var windowCollapsed = false
 
     @ObservationIgnored private let analyzer = FrameAnalyzer()
@@ -29,7 +30,8 @@ final class CameraVisionService {
         let ok = await CameraHub.shared.subscribe("vision") { @Sendable buffer in analyzer.offer(buffer) }
         guard ok else {
             let denied: Bool = AVCaptureDevice.authorizationStatus(for: .video) == .denied
-            status = denied ? "Camera permission is off (Settings › Swift Playground › Camera)" : "No camera available"
+            cameraDenied = denied
+            status = denied ? "Camera permission is off (Settings › Privacy & Security › Camera)" : "No camera available"
             Log.agent.error("Vision: camera did not start (\(self.status, privacy: .public))")
             return false
         }
@@ -38,6 +40,16 @@ final class CameraVisionService {
         status = ""
         Log.agent.info("Vision: camera on (\(self.usingBackCamera ? "back" : "front", privacy: .public))")
         return true
+    }
+
+    /// Why the camera is not on, in the user's language.
+    func whyNotOn(korean: Bool) -> String {
+        if status.isEmpty { return korean ? "카메라를 켤 수 없습니다." : "I couldn't open the camera, sir." }
+        if cameraDenied {
+            return korean ? "카메라 권한이 꺼져 있습니다. 설정 › 개인정보 보호 및 보안 › 카메라에서 허용해 주십시오."
+                          : "Camera permission is off, sir. Please allow it in Settings › Privacy & Security › Camera."
+        }
+        return korean ? "이 기기에서 사용할 수 있는 카메라가 없습니다." : "There's no camera available here, sir."
     }
 
     func stop() {

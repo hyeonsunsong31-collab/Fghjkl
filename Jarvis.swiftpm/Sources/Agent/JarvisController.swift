@@ -111,6 +111,8 @@ final class JarvisController {
     /// Files of the last turns, for follow-up questions.
     @ObservationIgnored var recentAttachments: [ChatAttachment] = []
     @ObservationIgnored private var readContents: [UUID: AttachmentContent] = [:]
+    @ObservationIgnored private var localCopies: [UUID: URL] = [:]
+    @ObservationIgnored private var unreadable: Set<UUID> = []
     let web = WebAgent()
     let music = MusicService()
     @ObservationIgnored let personal = PersonalDataTools()
@@ -264,15 +266,17 @@ final class JarvisController {
     /// then sent with the next message.
     func attach(urls: [URL]) {
         for url in urls {
-            guard let local = Self.copyToInbox(url) else {
-                Log.agent.error("Attachment: could not copy a file")
-                continue
-            }
-            let size: Int = ((try? FileManager.default.attributesOfItem(atPath: local.path)[.size]) as? Int) ?? 0
-            let item = ChatAttachment(url: local, name: local.lastPathComponent, size: size)
+            let item = ChatAttachment(url: url, name: url.lastPathComponent, size: 0)
             attachments.append(item)
             let id = item.id
+            // Copying a big video, or downloading a file from iCloud first, takes time: never on the main thread.
             Task.detached(priority: .userInitiated) {
+                guard let local = JarvisController.copyToInbox(url) else {
+                    await MainActor.run { JarvisController.shared.attachmentFailed(id) }
+                    return
+                }
+                let size: Int = ((try? FileManager.default.attributesOfItem(atPath: local.path)[.size]) as? Int) ?? 0
+                await MainActor.run { JarvisController.shared.attachmentCopied(id, to: local, size: size) }
                 let content = await AttachmentReader.read(local)
                 await MainActor.run { JarvisController.shared.attachmentRead(id, content) }
             }
@@ -295,6 +299,22 @@ final class JarvisController {
         attachments.removeAll { $0.id == id }
     }
 
+    private func attachmentCopied(_ id: UUID, to local: URL, size: Int) {
+        localCopies[id] = local
+        if let i = attachments.firstIndex(where: { $0.id == id }) {
+            attachments[i].url = local
+            attachments[i].size = size
+        }
+    }
+
+    private func attachmentFailed(_ id: UUID) {
+        unreadable.insert(id)
+        if let i = attachments.firstIndex(where: { $0.id == id }) {
+            attachments[i].state = .failed(currentLanguage == .korean ? "파일을 열 수 없습니다" : "could not open the file")
+        }
+        Log.agent.error("Attachment: could not copy a file")
+    }
+
     private func attachmentRead(_ id: UUID, _ content: AttachmentContent) {
         readContents[id] = content
         if let i = attachments.firstIndex(where: { $0.id == id }) {
@@ -308,11 +328,12 @@ final class JarvisController {
     func waitForAttachments(_ files: [ChatAttachment], timeout: Double = 40) async -> [ChatAttachment] {
         let started = Date()
         while Date().timeIntervalSince(started) < timeout {
-            if files.allSatisfy({ $0.content != nil || readContents[$0.id] != nil }) { break }
+            if files.allSatisfy({ $0.content != nil || readContents[$0.id] != nil || unreadable.contains($0.id) }) { break }
             try? await Task.sleep(nanoseconds: 200_000_000)
         }
         return files.map { f in
             var copy = f
+            if let local = localCopies[f.id] { copy.url = local }
             if copy.content == nil, let c = readContents[f.id] { copy.content = c }
             copy.state = copy.content == nil ? .failed("not read") : .ready
             return copy
@@ -326,17 +347,22 @@ final class JarvisController {
         turnAttachments = []
     }
 
-    private static func copyToInbox(_ url: URL) -> URL? {
+    /// Copy a picked file into Jarvis' inbox. A coordinated read first downloads a file that is
+    /// only in iCloud. Runs off the main thread.
+    nonisolated private static func copyToInbox(_ url: URL) -> URL? {
         if url.path.hasPrefix(Inbox.root.path) { return url }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let target = Inbox.newFolder().appendingPathComponent(url.lastPathComponent)
-        do {
-            try FileManager.default.copyItem(at: url, to: target)
-            return target
-        } catch {
-            return nil
+        var copied = false
+        var coordinationError: NSError?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [.withoutChanges], error: &coordinationError) { readable in
+            copied = (try? FileManager.default.copyItem(at: readable, to: target)) != nil
         }
+        if !copied {
+            copied = (try? FileManager.default.copyItem(at: url, to: target)) != nil
+        }
+        return copied ? target : nil
     }
 
     /// New screenshots shared during the conversation are described as they arrive.

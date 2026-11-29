@@ -20,6 +20,8 @@ final class ScreenShareService: NSObject, PHPhotoLibraryChangeObserver {
     var snapshotFallback = false
     /// New screenshots of other apps are watched.
     var watchingScreenshots = false
+    /// Photos access is "limited": new screenshots stay hidden from Jarvis until full access is given.
+    var limitedPhotos = false
     var latest: SceneSummary?
     /// Where `latest` came from: "jarvis" (this app's screen) or "screenshot".
     var latestOrigin = ""
@@ -47,19 +49,31 @@ final class ScreenShareService: NSObject, PHPhotoLibraryChangeObserver {
             } else {
                 startSnapshots()
             }
-            watchingScreenshots = await startScreenshotWatch()
+            let access = await startScreenshotWatch()
+            watchingScreenshots = access == .authorized
+            limitedPhotos = access == .limited
             isSharing = true
             Log.agent.info("Screen share: live=\(self.liveCapture, privacy: .public) snapshots=\(self.snapshotFallback, privacy: .public) screenshots=\(self.watchingScreenshots, privacy: .public)")
         }
         if korean {
             var text = "화면 공유를 시작했습니다. 자비스 화면은 실시간으로 봅니다."
-            text += watchingScreenshots ? " 다른 앱은 스크린샷을 찍으시면 바로 보고 말씀드리겠습니다."
-                                        : " 다른 앱을 보여 주시려면 사진 접근을 허용해 주십시오."
+            if watchingScreenshots {
+                text += " 다른 앱은 스크린샷을 찍으시면 바로 보고 말씀드리겠습니다."
+            } else if limitedPhotos {
+                text += " 사진 접근이 '제한됨'이라 새 스크린샷이 보이지 않습니다. 다른 앱을 보여 주시려면 설정 › 개인정보 보호 및 보안 › 사진에서 전체 접근을 허용해 주십시오."
+            } else {
+                text += " 다른 앱을 보여 주시려면 설정 › 개인정보 보호 및 보안 › 사진에서 접근을 허용해 주십시오."
+            }
             return text
         }
         var text = "Screen sharing is on, sir. I can see Jarvis' screen live."
-        text += watchingScreenshots ? " For other apps, take a screenshot and I'll look at it straight away."
-                                    : " To show me other apps, allow photo access so I can see your screenshots."
+        if watchingScreenshots {
+            text += " For other apps, take a screenshot and I'll look at it straight away."
+        } else if limitedPhotos {
+            text += " Photo access is limited, so new screenshots stay hidden from me. To show me other apps, allow full access in Settings › Privacy & Security › Photos."
+        } else {
+            text += " To show me other apps, allow photo access in Settings › Privacy & Security › Photos so I can see your screenshots."
+        }
         return text
     }
 
@@ -78,6 +92,7 @@ final class ScreenShareService: NSObject, PHPhotoLibraryChangeObserver {
         liveCapture = false
         snapshotFallback = false
         watchingScreenshots = false
+        limitedPhotos = false
         Log.agent.info("Screen share: stopped")
     }
 
@@ -148,14 +163,16 @@ final class ScreenShareService: NSObject, PHPhotoLibraryChangeObserver {
 
     // MARK: Other apps, through screenshots
 
-    private func startScreenshotWatch() async -> Bool {
+    /// Ask for Photos access and watch the library. With limited access new screenshots are not
+    /// visible to apps, so only full access counts as watching.
+    private func startScreenshotWatch() async -> PHAuthorizationStatus {
         let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
-        guard status == .authorized || status == .limited else { return false }
+        guard status == .authorized || status == .limited else { return status }
         if !observing {
             PHPhotoLibrary.shared().register(self)
             observing = true
         }
-        return true
+        return status
     }
 
     nonisolated func photoLibraryDidChange(_ changeInstance: PHChange) {
@@ -163,7 +180,7 @@ final class ScreenShareService: NSObject, PHPhotoLibraryChangeObserver {
     }
 
     private func checkForScreenshot() async {
-        guard isSharing, watchingScreenshots else { return }
+        guard isSharing, watchingScreenshots || limitedPhotos else { return }
         let options = PHFetchOptions()
         options.predicate = NSPredicate(format: "(mediaSubtypes & %d) != 0 AND creationDate > %@",
                                         Int(PHAssetMediaSubtype.photoScreenshot.rawValue), since as NSDate)
