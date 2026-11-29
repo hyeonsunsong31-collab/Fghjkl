@@ -17,68 +17,31 @@ final class HandTrackingService: NSObject {
     var pinching = false
 
     @ObservationIgnored var onEvents: (([HandGestureEvent]) -> Void)?
-    @ObservationIgnored private let session = AVCaptureSession()
-    @ObservationIgnored private let output = AVCaptureVideoDataOutput()
-    @ObservationIgnored private let queue = DispatchQueue(label: "jarvis.handtracking")
-    @ObservationIgnored private var configured = false
     @ObservationIgnored private let processor = HandPoseProcessor()
 
+    /// Uses the shared camera (front), so it can run together with live vision.
     func start() async {
         guard !isRunning else { return }
-        let granted: Bool
-        switch AVCaptureDevice.authorizationStatus(for: .video) {
-        case .authorized: granted = true
-        case .notDetermined: granted = await AVCaptureDevice.requestAccess(for: .video)
-        default: granted = false
-        }
-        guard granted else {
-            status = "Camera permission denied"
-            return
-        }
-        if !configured { configure() }
-        guard configured else { return }
         processor.onResult = { @Sendable [weak self] (hands: [HandLandmarks], time: Double) in
             Task { @MainActor in self?.handle(hands, time: time) }
         }
-        let s = session
-        queue.async { s.startRunning() }
+        let processor = self.processor
+        let ok = await CameraHub.shared.subscribe("hands", position: .front) { @Sendable buffer in processor.process(buffer) }
+        guard ok else {
+            let denied: Bool = AVCaptureDevice.authorizationStatus(for: .video) == .denied
+            status = denied ? "Camera permission denied" : "No camera available"
+            return
+        }
         isRunning = true
         status = ""
     }
 
     func stop() {
         guard isRunning else { return }
-        let s = session
-        queue.async { s.stopRunning() }
+        CameraHub.shared.unsubscribe("hands")
         isRunning = false
         overlayPoints = []
         onEvents?([.handsLost])
-    }
-
-    private func configure() {
-        session.beginConfiguration()
-        session.sessionPreset = .vga640x480
-        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
-                ?? AVCaptureDevice.default(for: .video),
-              let input = try? AVCaptureDeviceInput(device: device), session.canAddInput(input) else {
-            session.commitConfiguration()
-            status = "No camera available"
-            return
-        }
-        session.addInput(input)
-        output.alwaysDiscardsLateVideoFrames = true
-        output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange]
-        output.setSampleBufferDelegate(processor, queue: queue)
-        if session.canAddOutput(output) { session.addOutput(output) }
-        if let connection = output.connection(with: .video) {
-            let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
-            let angle = coordinator.videoRotationAngleForHorizonLevelCapture
-            if connection.isVideoRotationAngleSupported(angle) { connection.videoRotationAngle = angle }
-            processor.rotationCoordinator = coordinator
-            processor.connection = connection
-        }
-        session.commitConfiguration()
-        configured = true
     }
 
     private var interpreter = HandGestureInterpreter(mirrored: true)
@@ -102,26 +65,17 @@ final class HandTrackingService: NSObject {
     }
 }
 
-/// Runs Vision on camera frames off the main thread.
-final class HandPoseProcessor: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
+/// Runs Vision on camera frames off the main thread (frames come from `CameraHub`, already
+/// rotated upright).
+final class HandPoseProcessor: @unchecked Sendable {
     var onResult: (@Sendable ([HandLandmarks], Double) -> Void)?
-    var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
-    weak var connection: AVCaptureConnection?
     private let request: VNDetectHumanHandPoseRequest = {
         let r = VNDetectHumanHandPoseRequest()
         r.maximumHandCount = 2
         return r
     }()
-    private var frame = 0
 
-    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        frame += 1
-        if frame % 60 == 0, let c = rotationCoordinator {
-            let angle = c.videoRotationAngleForHorizonLevelCapture
-            if connection.isVideoRotationAngleSupported(angle), connection.videoRotationAngle != angle {
-                connection.videoRotationAngle = angle
-            }
-        }
+    func process(_ sampleBuffer: CMSampleBuffer) {
         let handler = VNImageRequestHandler(cmSampleBuffer: sampleBuffer, orientation: .up, options: [:])
         do {
             try handler.perform([request])

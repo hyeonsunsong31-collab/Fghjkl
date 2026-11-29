@@ -30,6 +30,8 @@ struct ChatMessage: Identifiable, Equatable {
     var timestamp = Date()
     var isStreaming = false
     var link: ChatLink?
+    /// Names of the files sent with this message.
+    var attachmentNames: [String] = []
 }
 
 /// The central state of Jarvis: owns every service and exposes the UI state.
@@ -99,6 +101,16 @@ final class JarvisController {
     @ObservationIgnored let speech = SpeechOutputService()
     let scene = SceneController()
     let hands = HandTrackingService()
+    /// Live camera vision and screen sharing during the conversation.
+    let vision = CameraVisionService()
+    let screenShare = ScreenShareService()
+    /// Files waiting in the input bar, sent with the next message.
+    var attachments: [ChatAttachment] = []
+    /// Files of the current turn (their contents go into the context).
+    @ObservationIgnored var turnAttachments: [ChatAttachment] = []
+    /// Files of the last turns, for follow-up questions.
+    @ObservationIgnored var recentAttachments: [ChatAttachment] = []
+    @ObservationIgnored private var readContents: [UUID: AttachmentContent] = [:]
     let web = WebAgent()
     let music = MusicService()
     @ObservationIgnored let personal = PersonalDataTools()
@@ -126,6 +138,7 @@ final class JarvisController {
         ToolRegistry.shared.controller = self
         wireServices()
         wireStudio()
+        wireVision()
         if let checkpoint = records.latestUnfinishedCheckpoint() {
             var wf = checkpoint.workflow
             wf.markInterrupted()
@@ -173,6 +186,8 @@ final class JarvisController {
         if let text = defaults.string(forKey: "JarvisVoiceTest"), !text.isEmpty { runVoiceTest(text) }
         if let text = defaults.string(forKey: "JarvisAudioTest"), !text.isEmpty { runAudioTest(text) }
         if let text = defaults.string(forKey: "JarvisStudioTest"), !text.isEmpty { runStudioTest(text) }
+        if defaults.bool(forKey: "JarvisVisionTest") { runVisionTest() }
+        if defaults.bool(forKey: "JarvisAttachmentTest") { runAttachmentTest() }
         // Scripted conversation for automated end-to-end tests, e.g.
         // `-JarvisScript "open the 3D space || make three red cubes || clone it twice"`.
         if let script = defaults.string(forKey: "JarvisScript"), !script.isEmpty { runScript(script) }
@@ -240,6 +255,99 @@ final class JarvisController {
                 let spoken = request.korean ? "완성했습니다. 스튜디오에서 바로 확인하실 수 있습니다." : "It's ready, sir. You can try it in the studio now."
                 self.speech.speak(spoken, language: language)
             }
+        }
+    }
+
+    // MARK: Files sent to Jarvis
+
+    /// Files picked, dropped or pasted: copied into Jarvis' inbox and read in the background,
+    /// then sent with the next message.
+    func attach(urls: [URL]) {
+        for url in urls {
+            guard let local = Self.copyToInbox(url) else {
+                Log.agent.error("Attachment: could not copy a file")
+                continue
+            }
+            let size: Int = ((try? FileManager.default.attributesOfItem(atPath: local.path)[.size]) as? Int) ?? 0
+            let item = ChatAttachment(url: local, name: local.lastPathComponent, size: size)
+            attachments.append(item)
+            let id = item.id
+            Task.detached(priority: .userInitiated) {
+                let content = await AttachmentReader.read(local)
+                await MainActor.run { JarvisController.shared.attachmentRead(id, content) }
+            }
+        }
+    }
+
+    func attach(image: UIImage, name: String) {
+        guard let data = image.jpegData(compressionQuality: 0.9) else { return }
+        let url = Inbox.newFolder().appendingPathComponent(name.hasSuffix(".jpg") ? name : name + ".jpg")
+        guard (try? data.write(to: url)) != nil else { return }
+        attach(urls: [url])
+    }
+
+    /// The camera's current view as a picture in the input bar.
+    func attachCameraPhoto() async {
+        if let url = await vision.capturePhoto() { attach(urls: [url]) }
+    }
+
+    func removeAttachment(_ id: UUID) {
+        attachments.removeAll { $0.id == id }
+    }
+
+    private func attachmentRead(_ id: UUID, _ content: AttachmentContent) {
+        readContents[id] = content
+        if let i = attachments.firstIndex(where: { $0.id == id }) {
+            attachments[i].content = content
+            attachments[i].state = .ready
+        }
+        Log.agent.info("Attachment read: \(content.summary, privacy: .public)")
+    }
+
+    /// The files of a message with their contents (waits up to `timeout` for files still being read).
+    func waitForAttachments(_ files: [ChatAttachment], timeout: Double = 40) async -> [ChatAttachment] {
+        let started = Date()
+        while Date().timeIntervalSince(started) < timeout {
+            if files.allSatisfy({ $0.content != nil || readContents[$0.id] != nil }) { break }
+            try? await Task.sleep(nanoseconds: 200_000_000)
+        }
+        return files.map { f in
+            var copy = f
+            if copy.content == nil, let c = readContents[f.id] { copy.content = c }
+            copy.state = copy.content == nil ? .failed("not read") : .ready
+            return copy
+        }
+    }
+
+    /// Keep the files of the last turns for follow-up questions.
+    func rememberAttachments(_ files: [ChatAttachment]) {
+        guard !files.isEmpty else { return }
+        recentAttachments = Array((files + recentAttachments).prefix(5))
+        turnAttachments = []
+    }
+
+    private static func copyToInbox(_ url: URL) -> URL? {
+        if url.path.hasPrefix(Inbox.root.path) { return url }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let target = Inbox.newFolder().appendingPathComponent(url.lastPathComponent)
+        do {
+            try FileManager.default.copyItem(at: url, to: target)
+            return target
+        } catch {
+            return nil
+        }
+    }
+
+    /// New screenshots shared during the conversation are described as they arrive.
+    private func wireVision() {
+        screenShare.onScreenshot = { [weak self] summary in
+            guard let self else { return }
+            let ko: Bool = self.currentLanguage == .korean
+            let text: String = (ko ? "화면을 봤습니다. " : "I can see your screen, sir. ") + summary.sentence(korean: ko)
+            self.appendMessage(.assistant, text, language: self.currentLanguage)
+            self.records.logMessage(role: "assistant", text: text, language: self.currentLanguage, runID: nil)
+            self.speech.speak(text, language: self.currentLanguage)
         }
     }
 
@@ -418,8 +526,12 @@ final class JarvisController {
     // MARK: Input
 
     func submit(_ text: String, modality: InputModality, language: DetectedLanguage? = nil, confidence: Double? = nil) {
-        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { return }
+        var clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Files in the input bar travel with the next typed or spoken message.
+        let files: [ChatAttachment] = modality == .text || modality == .voice ? attachments : []
+        guard !clean.isEmpty || !files.isEmpty else { return }
+        if clean.isEmpty { clean = AttachmentRouting.defaultRequest(korean: currentLanguage == .korean, count: files.count) }
+        if !files.isEmpty { attachments = [] }
         lastInteraction = Date()
         pendingLink = nil
         if !isAwake && modality != .voice { wake(source: modality, speak: false) }
@@ -427,7 +539,7 @@ final class JarvisController {
         // microphone hears keyboard clicks and Jarvis itself); it waits its turn. "Stop" interrupts,
         // and so does any speech once the request has run for 20 s (it must never trap the voice).
         let turnAge: Double = Date().timeIntervalSince(turnStarted)
-        if modality == .voice, currentTask != nil, let running = currentTurnModality, running != .voice,
+        if modality == .voice, files.isEmpty, currentTask != nil, let running = currentTurnModality, running != .voice,
            !VoiceGate.isStopCommand(clean), turnAge < 20 {
             queuedVoice.append((clean, language, confidence))
             Log.voice.info("Voice input queued behind a typed request")
@@ -441,7 +553,7 @@ final class JarvisController {
         case .english: shown = .english
         case .auto: shown = language ?? detectLanguage(clean)
         }
-        appendMessage(.user, clean, language: shown)
+        appendMessage(.user, clean, language: shown, attachments: files.map(\.name))
         let token = UUID()
         turnToken = token
         turnStarted = Date()
@@ -449,7 +561,8 @@ final class JarvisController {
         busy = true
         let started = Date()
         currentTask = Task { [weak self] in
-            await self?.orchestrator.handle(clean, modality: modality, languageHint: language, confidence: confidence, alreadyShown: true)
+            await self?.orchestrator.handle(clean, modality: modality, languageHint: language, confidence: confidence, alreadyShown: true,
+                                            attachments: files)
             guard let self, self.turnToken == token else { return }
             self.currentTask = nil
             self.currentTurnModality = nil
@@ -660,8 +773,10 @@ final class JarvisController {
     }
 
     @discardableResult
-    func appendMessage(_ role: ChatMessage.Role, _ text: String, language: DetectedLanguage, streaming: Bool = false) -> UUID {
+    func appendMessage(_ role: ChatMessage.Role, _ text: String, language: DetectedLanguage, streaming: Bool = false,
+                       attachments: [String] = []) -> UUID {
         var m = ChatMessage(role: role, text: text, language: language, isStreaming: streaming)
+        m.attachmentNames = attachments
         if role == .assistant, let link = pendingLink {
             m.link = link
             pendingLink = nil

@@ -1,0 +1,267 @@
+import ReplayKit
+import Photos
+import UIKit
+import os
+
+/// Screen sharing during a conversation.
+///
+/// - Jarvis' own screen, live: ReplayKit in-app capture (or, if that is refused, a snapshot of
+///   Jarvis' window every 2 s) — the browser page, the studio preview, the 3D space…
+/// - Other apps: iOS lets only a separate broadcast extension watch other apps live, which a
+///   Swift Playground app cannot contain. So while sharing, every new screenshot (side button +
+///   volume up, AssistiveTouch, or back tap) is picked up from Photos at once and understood, and
+///   Jarvis keeps talking in the background (Split View or Slide Over keep it on screen).
+@MainActor
+@Observable
+final class ScreenShareService: NSObject, PHPhotoLibraryChangeObserver {
+    var isSharing = false
+    /// Jarvis' own screen is captured live (ReplayKit) or by window snapshots.
+    var liveCapture = false
+    var snapshotFallback = false
+    /// New screenshots of other apps are watched.
+    var watchingScreenshots = false
+    var latest: SceneSummary?
+    /// Where `latest` came from: "jarvis" (this app's screen) or "screenshot".
+    var latestOrigin = ""
+    var status = ""
+
+    /// A new screenshot was understood (Jarvis says what it sees).
+    @ObservationIgnored var onScreenshot: ((SceneSummary) -> Void)?
+    @ObservationIgnored private let analyzer = ScreenAnalyzer()
+    @ObservationIgnored private var since = Date()
+    @ObservationIgnored private var snapshotTimer: Timer?
+    @ObservationIgnored private var lastScreenshotID: String?
+    @ObservationIgnored private var observing = false
+
+    /// Start sharing; returns what Jarvis should say about it.
+    /// `replayKit: false` skips the system capture prompt (window snapshots instead).
+    func start(korean: Bool, replayKit: Bool = true) async -> String {
+        if !isSharing {
+            since = Date()
+            analyzer.onScene = { @Sendable [weak self] summary in
+                Task { @MainActor in self?.receiveLive(summary) }
+            }
+            if replayKit, await startReplayKit() {
+                liveCapture = true
+                snapshotFallback = false
+            } else {
+                startSnapshots()
+            }
+            watchingScreenshots = await startScreenshotWatch()
+            isSharing = true
+            Log.agent.info("Screen share: live=\(self.liveCapture, privacy: .public) snapshots=\(self.snapshotFallback, privacy: .public) screenshots=\(self.watchingScreenshots, privacy: .public)")
+        }
+        if korean {
+            var text = "화면 공유를 시작했습니다. 자비스 화면은 실시간으로 봅니다."
+            text += watchingScreenshots ? " 다른 앱은 스크린샷을 찍으시면 바로 보고 말씀드리겠습니다."
+                                        : " 다른 앱을 보여 주시려면 사진 접근을 허용해 주십시오."
+            return text
+        }
+        var text = "Screen sharing is on, sir. I can see Jarvis' screen live."
+        text += watchingScreenshots ? " For other apps, take a screenshot and I'll look at it straight away."
+                                    : " To show me other apps, allow photo access so I can see your screenshots."
+        return text
+    }
+
+    func stop() {
+        guard isSharing else { return }
+        if liveCapture {
+            RPScreenRecorder.shared().stopCapture { _ in }
+        }
+        snapshotTimer?.invalidate()
+        snapshotTimer = nil
+        if observing {
+            PHPhotoLibrary.shared().unregisterChangeObserver(self)
+            observing = false
+        }
+        isSharing = false
+        liveCapture = false
+        snapshotFallback = false
+        watchingScreenshots = false
+        Log.agent.info("Screen share: stopped")
+    }
+
+    /// A fresh, full look at what is shared: the newest screenshot if it is recent, else Jarvis' screen.
+    func describeNow() async -> SceneSummary? {
+        if latestOrigin == "screenshot", let latest, Date().timeIntervalSince(latest.date) < 120 { return latest }
+        guard let image = Self.windowSnapshot() else { return latest }
+        let summary = await analyzer.analyze(image: image, source: "screen")
+        latest = summary
+        latestOrigin = "jarvis"
+        return summary
+    }
+
+    // MARK: Jarvis' own screen
+
+    private func startReplayKit() async -> Bool {
+        let recorder = RPScreenRecorder.shared()
+        guard recorder.isAvailable else { return false }
+        recorder.isMicrophoneEnabled = false
+        let analyzer = self.analyzer
+        return await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+            recorder.startCapture(handler: { @Sendable (buffer: CMSampleBuffer, type: RPSampleBufferType, error: Error?) in
+                guard error == nil, type == .video else { return }
+                analyzer.offer(buffer)
+            }, completionHandler: { @Sendable (error: Error?) in
+                if let error {
+                    Log.agent.error("Screen share: ReplayKit refused (\(error.localizedDescription, privacy: .public))")
+                }
+                c.resume(returning: error == nil)
+            })
+        }
+    }
+
+    private func startSnapshots() {
+        snapshotFallback = true
+        liveCapture = false
+        snapshotTimer?.invalidate()
+        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.takeSnapshot() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        snapshotTimer = timer
+        takeSnapshot()
+    }
+
+    private func takeSnapshot() {
+        guard isSharing || snapshotFallback, let image = Self.windowSnapshot() else { return }
+        analyzer.offer(image: image)
+    }
+
+    /// Jarvis' window as a picture (drawn at 1x to keep it cheap).
+    static func windowSnapshot() -> CGImage? {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+        guard let window = windows.first(where: { $0.isKeyWindow }) ?? windows.first(where: { !($0 is PassthroughWindow) }) else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(bounds: window.bounds, format: format)
+        let image = renderer.image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: false) }
+        return image.cgImage
+    }
+
+    private func receiveLive(_ summary: SceneSummary) {
+        // A screenshot just shared stays the main subject for a while.
+        if latestOrigin == "screenshot", let latest, Date().timeIntervalSince(latest.date) < 60 { return }
+        latest = summary
+        latestOrigin = "jarvis"
+    }
+
+    // MARK: Other apps, through screenshots
+
+    private func startScreenshotWatch() async -> Bool {
+        let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        guard status == .authorized || status == .limited else { return false }
+        if !observing {
+            PHPhotoLibrary.shared().register(self)
+            observing = true
+        }
+        return true
+    }
+
+    nonisolated func photoLibraryDidChange(_ changeInstance: PHChange) {
+        Task { @MainActor in await self.checkForScreenshot() }
+    }
+
+    private func checkForScreenshot() async {
+        guard isSharing, watchingScreenshots else { return }
+        let options = PHFetchOptions()
+        options.predicate = NSPredicate(format: "(mediaSubtypes & %d) != 0 AND creationDate > %@",
+                                        Int(PHAssetMediaSubtype.photoScreenshot.rawValue), since as NSDate)
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        options.fetchLimit = 1
+        guard let asset = PHAsset.fetchAssets(with: .image, options: options).firstObject, asset.localIdentifier != lastScreenshotID else { return }
+        lastScreenshotID = asset.localIdentifier
+        guard let image = await Self.image(for: asset), let cg = image.cgImage else { return }
+        let summary = await analyzer.analyze(image: cg, source: "screen")
+        latest = summary
+        latestOrigin = "screenshot"
+        Log.agent.info("Screen share: new screenshot understood")
+        onScreenshot?(summary)
+    }
+
+    private static func image(for asset: PHAsset) async -> UIImage? {
+        let options = PHImageRequestOptions()
+        options.deliveryMode = .highQualityFormat
+        options.isNetworkAccessAllowed = true
+        options.isSynchronous = false
+        let target = CGSize(width: 1800, height: 1800)
+        return await withCheckedContinuation { (c: CheckedContinuation<UIImage?, Never>) in
+            let once = OnceFlag()
+            PHImageManager.default().requestImage(for: asset, targetSize: target, contentMode: .aspectFit, options: options) { @Sendable image, info in
+                let degraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
+                if degraded { return }
+                if once.claim() { c.resume(returning: image) }
+            }
+        }
+    }
+}
+
+/// Lets a callback resume a continuation only once.
+final class OnceFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var used = false
+    func claim() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if used { return false }
+        used = true
+        return true
+    }
+}
+
+/// Analyses shared-screen frames off the main thread, at most one every 2 s.
+final class ScreenAnalyzer: @unchecked Sendable {
+    var onScene: (@Sendable (SceneSummary) -> Void)?
+    private let lock = NSLock()
+    private let queue = DispatchQueue(label: "jarvis.screen-vision", qos: .utility)
+    private var busy = false
+    private var lastRun = Date.distantPast
+
+    private func claim() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard !busy, Date().timeIntervalSince(lastRun) >= 2 else { return false }
+        busy = true
+        lastRun = Date()
+        return true
+    }
+
+    private func done() {
+        lock.lock(); busy = false; lock.unlock()
+    }
+
+    func offer(_ sampleBuffer: CMSampleBuffer) {
+        guard let pixels = CMSampleBufferGetImageBuffer(sampleBuffer), claim() else { return }
+        let holder = BufferBox(pixels)
+        queue.async {
+            let summary = VisionEngine.analyze(pixelBuffer: holder.buffer, source: "screen")
+            self.done()
+            self.onScene?(summary)
+        }
+    }
+
+    func offer(image: CGImage) {
+        guard claim() else { return }
+        let box = ImageBox(image)
+        queue.async {
+            let summary = VisionEngine.analyze(cgImage: box.image, source: "screen")
+            self.done()
+            self.onScene?(summary)
+        }
+    }
+
+    func analyze(image: CGImage, source: String) async -> SceneSummary {
+        let box = ImageBox(image)
+        return await withCheckedContinuation { (c: CheckedContinuation<SceneSummary, Never>) in
+            queue.async { c.resume(returning: VisionEngine.analyze(cgImage: box.image, source: source)) }
+        }
+    }
+}
+
+private final class BufferBox: @unchecked Sendable {
+    let buffer: CVPixelBuffer
+    init(_ buffer: CVPixelBuffer) { self.buffer = buffer }
+}
+
+final class ImageBox: @unchecked Sendable {
+    let image: CGImage
+    init(_ image: CGImage) { self.image = image }
+}

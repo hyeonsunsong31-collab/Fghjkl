@@ -19,6 +19,36 @@ final class FastCommandExecutor {
 
     init(controller: JarvisController) { c = controller }
 
+    /// "What do you see?", "read this", "how many fingers?", "what's on my screen?".
+    private func describeScene(_ p: [String: String], korean ko: Bool) async -> CommandOutcome {
+        let focus: String = p["focus"] ?? "what"
+        let target: String = p["target"] ?? "auto"
+        let screen: Bool = target == "screen" || (target == "auto" && c.screenShare.isSharing && !c.vision.isOn)
+        let summary: SceneSummary?
+        if screen {
+            summary = await c.screenShare.describeNow()
+        } else {
+            summary = await c.vision.describeNow()
+        }
+        guard let summary else {
+            let why: String = c.vision.status.isEmpty ? (ko ? "카메라를 켤 수 없습니다." : "I couldn't open the camera, sir.") : c.vision.status
+            return CommandOutcome(success: false, detail: why)
+        }
+        let reply: String
+        switch focus {
+        case "text": reply = summary.readOut(korean: ko)
+        case "fingers": reply = summary.fingerAnswer(korean: ko)
+        case "color": reply = summary.colorAnswer(korean: ko)
+        default: reply = summary.sentence(korean: ko)
+        }
+        if let code = summary.barcodes.first, let url = URL(string: code), url.scheme == "https" || url.scheme == "http" {
+            c.offerLink(url, title: ko ? "QR 링크 열기" : "Open the QR link")
+        }
+        let shown: String = screen ? "screen" : "camera"
+        Log.agent.info("Vision: described the \(shown, privacy: .public) (\(focus, privacy: .public))")
+        return CommandOutcome(success: true, detail: reply, spokenOverride: reply)
+    }
+
     func execute(_ command: Command, language: DetectedLanguage, runID: String?) async -> CommandOutcome {
         let p = command.parameters
         let ko = language == .korean
@@ -198,6 +228,25 @@ final class FastCommandExecutor {
         case .openStudio:
             c.showPanel(.studio)
             return CommandOutcome(success: true)
+        // MARK: Vision
+        case .cameraOn:
+            let ok = await c.vision.start()
+            return ok ? CommandOutcome(success: true) : CommandOutcome(success: false, detail: c.vision.status)
+        case .cameraOff:
+            c.vision.stop()
+            return CommandOutcome(success: true)
+        case .switchCamera:
+            let (ok, message) = await c.vision.switchCamera(p["position"], handTracking: c.handTrackingEnabled, korean: ko)
+            return CommandOutcome(success: ok, detail: message, spokenOverride: ok ? message : nil)
+        case .screenShareOn:
+            let snapshotsOnly: Bool = UserDefaults.standard.bool(forKey: "JarvisScreenTest")
+            let message = await c.screenShare.start(korean: ko, replayKit: !snapshotsOnly)
+            return CommandOutcome(success: true, detail: message, spokenOverride: message)
+        case .screenShareOff:
+            c.screenShare.stop()
+            return CommandOutcome(success: true)
+        case .describeScene:
+            return await describeScene(p, korean: ko)
         case .buildProgram:
             c.showPanel(.studio)
             StudioController.shared.request(p["request"] ?? command.text, korean: ko)

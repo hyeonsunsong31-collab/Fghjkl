@@ -11,6 +11,8 @@ enum ContextBuilder {
         out.append(deviceChannel(language: language, encoder: encoder))
         if let task = taskChannel(c, language: language, encoder: encoder) { out.append(task) }
         out.append(contentsOf: screenChannels(c, encoder: encoder))
+        out.append(contentsOf: visionChannels(c, encoder: encoder))
+        out.append(contentsOf: attachmentChannels(c, encoder: encoder))
         out.append(contentsOf: toolChannels(encoder: encoder))
         out.append(profileChannel(language: language, encoder: encoder))
         return out
@@ -69,6 +71,39 @@ enum ContextBuilder {
         }
         if let song = c.music.nowPlaying {
             out.append(ContextChannel(id: "music", kind: .screen, text: "Now playing: \(song)", salience: 0.3, recency: 0.7, encoder: encoder))
+        }
+        return out
+    }
+
+    /// What the camera sees and what the shared screen shows, right now.
+    private static func visionChannels(_ c: JarvisController, encoder: TextEncoder) -> [ContextChannel] {
+        var out: [ContextChannel] = []
+        if c.vision.isOn, let scene = c.vision.latest {
+            out.append(ContextChannel(id: "camera", kind: .screen, text: scene.contextText(), salience: 0.85, recency: 1, pinned: true,
+                                      encoder: encoder))
+        }
+        if c.screenShare.isSharing, let screen = c.screenShare.latest {
+            out.append(ContextChannel(id: "shared-screen", kind: .screen, text: screen.contextText(), salience: 0.85, recency: 1,
+                                      pinned: true, encoder: encoder))
+        }
+        return out
+    }
+
+    /// Files sent with this message (always included), or with the last ones (for follow-ups).
+    private static func attachmentChannels(_ c: JarvisController, encoder: TextEncoder) -> [ContextChannel] {
+        var out: [ContextChannel] = []
+        let current: [ChatAttachment] = c.turnAttachments
+        if !current.isEmpty {
+            let budget: Int = max(400, 2400 / current.count)
+            for (i, f) in current.enumerated() {
+                out.append(ContextChannel(id: "file-\(i)", kind: .toolResult, text: f.contextText(limit: budget), salience: 0.95,
+                                          recency: 1, pinned: true, encoder: encoder))
+            }
+            return out
+        }
+        for (i, f) in c.recentAttachments.prefix(3).enumerated() {
+            out.append(ContextChannel(id: "recent-file-\(i)", kind: .toolResult, text: f.contextText(limit: 600), salience: 0.55,
+                                      recency: 0.6, encoder: encoder))
         }
         return out
     }

@@ -34,7 +34,9 @@ final class Orchestrator {
     // MARK: Turn
 
     /// `alreadyShown`: the request is already in the chat (shown the moment it was submitted).
-    func handle(_ raw: String, modality: InputModality, languageHint: DetectedLanguage?, confidence: Double?, alreadyShown: Bool = false) async {
+    /// `attachments`: files sent with the message.
+    func handle(_ raw: String, modality: InputModality, languageHint: DetectedLanguage?, confidence: Double?, alreadyShown: Bool = false,
+                attachments: [ChatAttachment] = []) async {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         turnCounter += 1
@@ -89,13 +91,41 @@ final class Orchestrator {
         c.records.logMessage(role: "user", text: text, language: language, runID: nil)
         c.phase = .thinking
 
+        // Files sent with the message: questions about them are answered with their contents in
+        // context; work on them (convert, pack, patch, fix, modify…) goes to the studio.
+        var files: [ChatAttachment] = []
+        if !attachments.isEmpty {
+            CrashLog.breadcrumb("turn: reading attachments")
+            files = await c.waitForAttachments(attachments)
+            let korean = language == .korean
+            let wordless = text == AttachmentRouting.defaultRequest(korean: korean, count: files.count)
+                || text == AttachmentRouting.defaultRequest(korean: !korean, count: files.count)
+            let route = AttachmentRouting.route(text: wordless ? "" : text, kinds: files.map(\.category))
+            Log.agent.info("Attachments: \(files.count, privacy: .public) file(s) → \(route == .studio ? "studio" : "conversation", privacy: .public)")
+            if route == .studio {
+                c.showPanel(.studio)
+                let reply = await StudioController.shared.importAttachments(files.map(\.url), request: wordless ? "" : text, korean: korean)
+                finish(reply: reply, language: language, runID: nil)
+                c.rememberAttachments(files)
+                return
+            }
+            c.turnAttachments = files
+            if !c.appleFM.isAvailable && !(c.deepThinkEnabled && c.deepThink.isAvailable) {
+                // No language model here: say what the files contain.
+                finish(reply: AttachmentAnswer.describe(files, question: text, korean: korean), language: language, runID: nil)
+                c.rememberAttachments(files)
+                return
+            }
+        }
+        defer { c.rememberAttachments(files) }
+
         // Deterministic grammar + neural decision.
         CrashLog.breadcrumb("turn: grammar")
         let parsed = grammar.parse(text)
 
         // With the studio open, edits are work for the studio's queue ("make the snake faster",
         // "add a timer", "배경을 검게 바꿔"); assistant commands, music, apps and questions are not.
-        if c.activePanel == .studio, StudioController.shared.active?.product != nil, StudioRouting.isStudioWork(text, parsed: parsed) {
+        if files.isEmpty, c.activePanel == .studio, StudioController.shared.active?.product != nil, StudioRouting.isStudioWork(text, parsed: parsed) {
             StudioController.shared.request(text, korean: language == .korean)
             let reply = language == .korean ? "스튜디오 작업 대기열에 추가했습니다. 적용되면 알려 드리겠습니다." : "Added to the studio's queue, sir. I'll tell you when it's done."
             finish(reply: reply, language: language, runID: nil)
@@ -108,13 +138,14 @@ final class Orchestrator {
                                channels: channels, body: DeviceState.body(),
                                deepThinkAvailable: c.deepThink.isAvailable,
                                deepThinkRequested: c.deepThinkEnabled,
-                               tokenBudget: 900)
+                               tokenBudget: files.isEmpty ? 900 : 1600)
         CrashLog.breadcrumb("turn: brain")
         let decision = c.brain.process(input)
         c.stimulateLattice(decision.activeNeurons)
         CrashLog.breadcrumb("turn: route")
 
-        let useFast = !parsed.isEmpty && parsed.confidence >= 0.75 && (decision.action == .fastCommand || parsed.confidence >= 0.88)
+        // Questions about attached files always go to the language model, with the files in context.
+        let useFast = files.isEmpty && !parsed.isEmpty && parsed.confidence >= 0.75 && (decision.action == .fastCommand || parsed.confidence >= 0.88)
         let routeKey = useFast ? (parsed.commands.first.map { $0.intent.rawValue } ?? "fastCommand") : decision.action.rawValue
         let estimate = c.timeEstimator.estimate(key: routeKey, cerebellar: decision.cerebellar.predictedSeconds)
         let runID = c.records.beginRun(commandID: commandID, title: String(text.prefix(80)), action: useFast ? "fastCommand" : decision.action.rawValue, estimated: estimate)

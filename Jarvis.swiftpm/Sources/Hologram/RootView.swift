@@ -61,6 +61,16 @@ struct RootView: View {
                 .padding(.horizontal, wide ? 18 : 10)
                 .padding(.vertical, 8)
 
+                // Live vision and screen sharing, beside the command deck when the 3D space is open.
+                if jarvis.vision.isOn || jarvis.screenShare.isSharing {
+                    VisionWindow()
+                        .padding(.top, 56)
+                        .padding(.trailing, (jarvis.spaceOpen && wide ? 318 : 0) + (wide ? 18 : 10))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .transition(.opacity)
+                        .zIndex(4)
+                }
+
                 // Side panels.
                 if let panel = jarvis.activePanel {
                     panelView(panel)

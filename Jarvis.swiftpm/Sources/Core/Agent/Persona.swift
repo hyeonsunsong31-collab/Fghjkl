@@ -158,6 +158,14 @@ enum Persona {
         case .nextTrack: return ko ? "다음 곡으로 넘깁니다." : "Next track, sir."
         case .openBrowser: return ko ? "브라우저를 열었습니다." : "The browser is open, sir."
         case .openStudio: return ko ? "스튜디오를 열었습니다. 무엇을 만들거나 고칠까요?" : "The studio is open, sir. What shall we build or improve?"
+        case .cameraOn: return ko ? "카메라를 켰습니다. 보여 주실 것이 있으면 카메라 앞에 보여 주십시오." : "My eyes are open, sir. Show me anything you like."
+        case .cameraOff: return ko ? "카메라를 껐습니다." : "Camera off, sir."
+        case .switchCamera: return ko ? "카메라를 바꿨습니다." : "Switched cameras, sir."
+        case .screenShareOn:
+            if let d = detail, !d.isEmpty { return d }
+            return ko ? "화면 공유를 시작했습니다." : "Screen sharing is on, sir."
+        case .screenShareOff: return ko ? "화면 공유를 중지했습니다." : "I've stopped watching your screen, sir."
+        case .describeScene: return detail ?? ""
         case .buildProgram: return ko ? "스튜디오에서 만들겠습니다. 제대로 작동하는지 확인한 뒤 알려 드리겠습니다."
                                       : "I'll build it in the studio, sir, and check that it works before I hand it over."
         case .webSearch: return ko ? "\(p["query"] ?? "")\(Hangul.objectParticle(for: p["query"] ?? "")) 검색하겠습니다." : "Searching for \(p["query"] ?? "that"), sir."

@@ -10,6 +10,7 @@ enum StudioRouting {
         .playMusic, .pauseMusic, .resumeMusic, .stopMusic, .nextTrack, .openBrowser, .webSearch, .openURL, .openApp, .flashlightOn,
         .flashlightOff, .setBrightness, .setVolume, .batteryStatus, .timeQuery, .dateQuery, .setTimer, .setAlarm, .runShortcut,
         .systemSetting, .call, .message, .openStudio, .handTrackingOn, .handTrackingOff,
+        .cameraOn, .cameraOff, .switchCamera, .describeScene, .screenShareOn, .screenShareOff,
     ]
 
     /// Words of an edit or a build request.

@@ -352,6 +352,47 @@ jobs:
           done
           echo "THE STUDIO BUILDS, CHECKS, SERVES, ADJUSTS AND EXPORTS ✅"
           t 60 xcrun simctl terminate "$DEVICE" "$BUNDLE" || true
+
+          phase "2g vision and screen sharing"
+          # 2g) On-device vision: a picture with text, a QR code and colours; "what's on my screen";
+          #     screen sharing during the conversation (window snapshots: CI cannot answer the system
+          #     prompt); and the camera request on a machine without a camera (must be explained).
+          xcrun simctl spawn "$DEVICE" log stream --level info --style compact \
+            --predicate 'subsystem == "com.jarvis.local.assistant"' > ../app-log-vision.txt 2>&1 &
+          LOGPID=$!
+          t 300 xcrun simctl launch "$DEVICE" "$BUNDLE" -JarvisSkipOnboarding YES -JarvisNoMic YES -JarvisResetScene YES \
+            -JarvisVisionTest YES -JarvisScreenTest YES
+          sleep 60
+          shot ../screenshot-vision.png
+          kill $LOGPID || true
+          echo "---- app log (vision) ----"; grep -E "Vision|Screen share|Turn" ../app-log-vision.txt | tail -30 || true
+          grep -q "Vision test: text='.*JARVIS VISION 42" ../app-log-vision.txt && echo "TEXT READ ✅" || { echo "TEXT NOT READ ❌"; exit 1; }
+          grep -q "Vision test: .*codes='.*example.com/jarvis" ../app-log-vision.txt && echo "QR CODE READ ✅" || { echo "QR CODE NOT READ ❌"; exit 1; }
+          grep -qE "Vision test: .*colours=[a-z,]*(red|white)" ../app-log-vision.txt && echo "COLOURS SEEN ✅" || { echo "COLOURS NOT SEEN ❌"; exit 1; }
+          grep -q "Vision test: screen reply='.\{8,\}" ../app-log-vision.txt && echo "OWN SCREEN DESCRIBED ✅" || { echo "OWN SCREEN NOT DESCRIBED ❌"; exit 1; }
+          grep -q "Vision test: sharing=true live=true" ../app-log-vision.txt && echo "SCREEN SHARED LIVE ✅" || { echo "SCREEN NOT SHARED ❌"; exit 1; }
+          grep -q "Vision test: stopped=true" ../app-log-vision.txt && echo "SHARING STOPPED ✅" || { echo "SHARING DID NOT STOP ❌"; exit 1; }
+          grep -q "Vision test: camera reply='.\{8,\}" ../app-log-vision.txt && echo "NO CAMERA EXPLAINED ✅" || { echo "CAMERA REQUEST UNANSWERED ❌"; exit 1; }
+          t 60 xcrun simctl terminate "$DEVICE" "$BUNDLE" || true
+
+          phase "2h attachments"
+          # 2h) Files sent with a message: text, Word, PDF and a picture are read and answered; an INI
+          #     file sent with "convert this to json" comes back as JSON from the studio.
+          xcrun simctl spawn "$DEVICE" log stream --level info --style compact \
+            --predicate 'subsystem == "com.jarvis.local.assistant"' > ../app-log-attach.txt 2>&1 &
+          LOGPID=$!
+          t 300 xcrun simctl launch "$DEVICE" "$BUNDLE" -JarvisSkipOnboarding YES -JarvisNoMic YES -JarvisResetScene YES -JarvisAttachmentTest YES
+          sleep 55
+          shot ../screenshot-attach.png
+          kill $LOGPID || true
+          echo "---- app log (attachments) ----"; grep -E "Attachment|Attachments|Studio|Turn" ../app-log-attach.txt | tail -30 || true
+          for EXPECT in "Attachment test: notes.txt .*Meeting at 3 pm" "Attachment test: report.docx .*Quarterly report" \
+                        "Attachment test: doc.pdf .*PDF CONTENT 7" "Attachment test: picture.png .*HELLO ATTACHMENT" \
+                        "Attachment test: reply='.\{20,\}" "Attachment test: converted=true"; do
+            if grep -q "$EXPECT" ../app-log-attach.txt; then echo "$EXPECT ✅"; else echo "MISSING: $EXPECT ❌"; exit 1; fi
+          done
+          echo "FILES ARE READ, ANSWERED AND CONVERTED ✅"
+          t 60 xcrun simctl terminate "$DEVICE" "$BUNDLE" || true
           phase "3 Begin button"
           # 3) The onboarding "Begin" button: wake with spoken reply and microphone capture,
           #    forcing the direct-synthesizer fallback that used to crash on devices.
@@ -402,6 +443,8 @@ jobs:
             screenshot-input.png
             screenshot-audio.png
             screenshot-studio.png
+            screenshot-vision.png
+            screenshot-attach.png
             app-log.txt
             app-log-begin.txt
             app-log-music.txt
@@ -410,3 +453,5 @@ jobs:
             app-log-input.txt
             app-log-audio.txt
             app-log-studio.txt
+            app-log-vision.txt
+            app-log-attach.txt

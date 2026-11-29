@@ -245,6 +245,68 @@ final class StudioController {
         delivery = Delivery(url: url, title: (out as NSString).lastPathComponent)
     }
 
+    /// Files sent to Jarvis with a request for work: copied into the active workspace, then
+    /// patched (ROM + IPS/BPS/UPS), converted ("to json", "into an exe"), inspected, or the
+    /// request is queued for the workspace's product. Returns what Jarvis says.
+    func importAttachments(_ urls: [URL], request instruction: String, korean: Bool) async -> String {
+        guard let id = activeID else { return "" }
+        var imported: [String] = []
+        for url in urls {
+            guard let data = try? Data(contentsOf: url),
+                  let paths = try? store.importFile(named: url.lastPathComponent, data: [UInt8](data), into: id, unpack: false) else { continue }
+            imported += paths
+        }
+        refresh()
+        guard let first = imported.first else {
+            return korean ? "파일을 작업 공간에 넣지 못했습니다." : "I couldn't bring the files into the workspace, sir."
+        }
+        for p in imported { log("imported \(p)", .output) }
+        let names = imported.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")
+        if store.workspace(id)?.product == nil {
+            store.setProduct(ProductInfo(kind: "file", title: ((first as NSString).lastPathComponent as NSString).deletingPathExtension,
+                                         entry: first, origin: "attached: \(names)"), in: id)
+        }
+        func ext(_ p: String) -> String { (p as NSString).pathExtension.lowercased() }
+        // A ROM and its patch: apply it.
+        if let patch = imported.first(where: { ["ips", "bps", "ups"].contains(ext($0)) }), let rom = imported.first(where: { $0 != patch }) {
+            let out = (rom as NSString).deletingPathExtension + "-patched." + ext(rom)
+            await run("\(ext(patch)) apply \(Self.quote(patch)) \(Self.quote(rom)) \(Self.quote(out))")
+            if deliverFile(out) {
+                return korean ? "패치를 적용했습니다: \((out as NSString).lastPathComponent). 스튜디오에서 저장하거나 보낼 수 있습니다."
+                              : "Patched, sir: \((out as NSString).lastPathComponent). You can save or send it from the studio."
+            }
+            return korean ? "패치를 적용하지 못했습니다. 터미널에 이유가 있습니다." : "The patch didn't apply, sir. The terminal shows why."
+        }
+        // "convert this to json", "turn it into an exe", "json으로 바꿔줘".
+        if let format = AttachmentRouting.targetFormat(in: instruction) {
+            let before = Set(store.files(id).walk())
+            await run("convert \(Self.quote(first)) --to \(format)")
+            let made = store.files(id).walk().filter { !before.contains($0) }.sorted()
+            if let out = made.first, deliverFile(out) {
+                if out.lowercased().hasSuffix(".html") { await showPreview(of: id) }
+                return korean ? "변환했습니다: \((out as NSString).lastPathComponent). 스튜디오에서 저장하거나 보낼 수 있습니다."
+                              : "Converted, sir: \((out as NSString).lastPathComponent). You can save or send it from the studio."
+            }
+            return korean ? "\(format) 형식으로 변환하지 못했습니다. 터미널에 이유가 있습니다." : "I couldn't convert it to \(format), sir. The terminal shows why."
+        }
+        if instruction.trimmingCharacters(in: .whitespaces).isEmpty {
+            for p in imported { await run("inspect \(Self.quote(p))") }
+            return korean ? "\(names)을(를) 스튜디오에 넣고 분석했습니다. 자세한 내용은 터미널에 있습니다."
+                          : "I've put \(names) into the studio and inspected it, sir. The details are in the terminal."
+        }
+        request(instruction, korean: korean)
+        return korean ? "\(names)을(를) 스튜디오에 넣고 요청을 대기열에 추가했습니다." : "I've put \(names) into the studio and queued your request, sir."
+    }
+
+    /// Offer a workspace file to save or send. False when it does not exist.
+    @discardableResult
+    private func deliverFile(_ path: String) -> Bool {
+        guard let id = activeID, store.files(id).exists(path), let url = try? store.files(id).url(path) else { return false }
+        delivery = Delivery(url: url, title: (path as NSString).lastPathComponent)
+        Log.agent.info("Studio: delivered \((path as NSString).lastPathComponent, privacy: .public)")
+        return true
+    }
+
     /// Bring a file the user picked into the active workspace (archives are unpacked too).
     func importFile(_ url: URL) async {
         guard let id = activeID else { return }

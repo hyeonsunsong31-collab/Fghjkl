@@ -37,8 +37,8 @@ let package = Package(
             capabilities: [
                 .microphone(purposeString: "Jarvis listens for the wake phrase and your voice commands."),
                 .speechRecognition(purposeString: "Jarvis turns your speech into text on this device."),
-                .camera(purposeString: "Jarvis follows your hand gestures to move 3D objects."),
-                .photoLibrary(purposeString: "Jarvis keeps a Jarvis Space album for wallpaper snapshots."),
+                .camera(purposeString: "Jarvis sees what you show it during a conversation and follows your hand gestures in 3D."),
+                .photoLibrary(purposeString: "Jarvis looks at the screenshots and photos you share with it and keeps a Jarvis Space album."),
                 .photoLibraryAdd(purposeString: "Jarvis saves 3D workspace snapshots to your photos."),
                 .contacts(purposeString: "Jarvis finds the people you ask it to call or message."),
                 .calendars(purposeString: "Jarvis reads and adds calendar events when you ask."),

@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import PhotosUI
+import UniformTypeIdentifiers
 
 /// Text + voice chat hologram: conversation, live transcript, input field,
 /// user-microphone and AI-voice mute toggles, and the 3D-space button.
@@ -8,6 +10,10 @@ struct ChatHologram: View {
     @Environment(JarvisController.self) private var jarvis
     @State private var draft = ""
     @FocusState private var focused: Bool
+    @State private var pickingFiles = false
+    @State private var pickingPhotos = false
+    @State private var photoItems: [PhotosPickerItem] = []
+    @State private var dropTargeted = false
     var compact = false
 
     var body: some View {
@@ -33,16 +39,69 @@ struct ChatHologram: View {
             PartialTranscriptRow()
             if jarvis.pendingConfirmation != nil { confirmationBar }
             InputStatusLine()
+            if !jarvis.attachments.isEmpty { AttachmentChips() }
             inputBar
         }
         .padding(12)
         .holoPanel()
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Holo.green.opacity(dropTargeted ? 0.9 : 0), lineWidth: 2).allowsHitTesting(false))
+        // Files dropped on the chat (Files, Photos, Safari… on iPad) are attached.
+        .onDrop(of: [UTType.item], isTargeted: $dropTargeted) { providers in
+            AttachmentDrop.load(providers) { urls in jarvis.attach(urls: urls) }
+            return true
+        }
+        .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [UTType.item], allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result { jarvis.attach(urls: urls) }
+        }
+        .photosPicker(isPresented: $pickingPhotos, selection: $photoItems, maxSelectionCount: 10, matching: .any(of: [.images, .videos]))
+        .onChange(of: photoItems) { _, items in
+            guard !items.isEmpty else { return }
+            photoItems = []
+            Task { await AttachmentDrop.loadPhotos(items) { urls in jarvis.attach(urls: urls) } }
+        }
+    }
+
+    /// Attach files, photos, the pasteboard or the camera's view; camera vision; screen sharing.
+    private var plusMenu: some View {
+        let ko: Bool = jarvis.currentLanguage == .korean
+        let cameraOn: Bool = jarvis.vision.isOn
+        let sharing: Bool = jarvis.screenShare.isSharing
+        return Menu {
+            Button { pickingFiles = true } label: { Label(ko ? "파일 첨부" : "Attach files", systemImage: "doc.badge.plus") }
+            Button { pickingPhotos = true } label: { Label(ko ? "사진·동영상 첨부" : "Attach photos or videos", systemImage: "photo.on.rectangle") }
+            Button { AttachmentDrop.paste(into: jarvis, draft: $draft) } label: { Label(ko ? "붙여넣기" : "Paste", systemImage: "doc.on.clipboard") }
+            Button { Task { await jarvis.attachCameraPhoto() } } label: { Label(ko ? "카메라 화면 첨부" : "Attach what the camera sees", systemImage: "camera") }
+            Divider()
+            Button {
+                jarvis.submit(cameraOn ? (ko ? "카메라 꺼" : "turn off the camera") : (ko ? "카메라 켜" : "turn on the camera"), modality: .button)
+            } label: {
+                Label(cameraOn ? (ko ? "카메라 끄기" : "Turn the camera off") : (ko ? "실시간 카메라 비전" : "Live camera vision"),
+                      systemImage: cameraOn ? "eye.slash" : "eye")
+            }
+            Button {
+                jarvis.submit(sharing ? (ko ? "화면 공유 중지" : "stop sharing") : (ko ? "화면 공유해줘" : "share my screen"), modality: .button)
+            } label: {
+                Label(sharing ? (ko ? "화면 공유 중지" : "Stop screen sharing") : (ko ? "화면 공유" : "Share screen"),
+                      systemImage: sharing ? "rectangle.slash" : "rectangle.on.rectangle")
+            }
+        } label: {
+            VStack(spacing: 2) {
+                Image(systemName: "plus.circle.fill").font(.system(size: 19, weight: .semibold))
+                Text(ko ? "첨부" : "ADD").font(Holo.mono(7, .bold))
+            }
+            .foregroundStyle(cameraOn || sharing || !jarvis.attachments.isEmpty ? Holo.green : Holo.cyan)
+            .frame(width: 44, height: 42)
+            .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.03)))
+            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Holo.cyan.opacity(0.3)).allowsHitTesting(false))
+        }
+        .accessibilityLabel(ko ? "첨부와 비전" : "Attachments and vision")
     }
 
     private var inputBar: some View {
         HStack(spacing: 8) {
             micToggle
             voiceToggle
+            plusMenu
             inputField
             sendButton
             HoldToTalkButton()
@@ -103,8 +162,8 @@ struct ChatHologram: View {
     }
 
     private var sendButton: some View {
-        let empty: Bool = draft.isEmpty
-        let blank: Bool = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let empty: Bool = draft.isEmpty && jarvis.attachments.isEmpty
+        let blank: Bool = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && jarvis.attachments.isEmpty
         let tint: Color = empty ? Holo.ice.opacity(0.3) : Holo.cyan
         let glow: Color = empty ? Color.clear : Holo.cyan
         return Button(action: send) {
@@ -120,7 +179,7 @@ struct ChatHologram: View {
 
     private func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty || !jarvis.attachments.isEmpty else { return }
         draft = ""
         jarvis.submit(text, modality: .text)
         // Keep the keyboard up for the next message.
@@ -208,6 +267,18 @@ struct MessageBubble: View {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .strokeBorder((message.role == .user ? Holo.amber : Holo.cyan).opacity(0.35))
                     )
+                if !message.attachmentNames.isEmpty {
+                    HStack(spacing: 4) {
+                        ForEach(message.attachmentNames.prefix(6), id: \.self) { name in
+                            Label(name, systemImage: "paperclip")
+                                .font(Holo.mono(9))
+                                .lineLimit(1)
+                                .foregroundStyle(Holo.amber)
+                                .padding(.horizontal, 6).padding(.vertical, 3)
+                                .background(Capsule().fill(Holo.amber.opacity(0.12)))
+                        }
+                    }
+                }
                 if let link = message.link { linkButton(link) }
             }
             if message.role != .user { Spacer(minLength: 40) }

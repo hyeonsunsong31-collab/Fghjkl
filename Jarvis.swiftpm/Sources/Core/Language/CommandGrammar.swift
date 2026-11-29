@@ -20,6 +20,8 @@ enum CommandIntent: String, Codable, CaseIterable {
     case runShortcut, systemSetting, call, message
     // Development studio
     case openStudio, buildProgram
+    // Vision: the camera and a shared screen
+    case cameraOn, cameraOff, switchCamera, describeScene, screenShareOn, screenShareOff
 
     /// Coarse class used to teach the cortex.
     var intentClass: IntentClass {
@@ -41,6 +43,8 @@ enum CommandIntent: String, Codable, CaseIterable {
         case .timeQuery, .dateQuery: return .question
         case .openStudio: return .systemControl
         case .buildProgram: return .creative
+        case .cameraOn, .cameraOff, .switchCamera, .screenShareOn, .screenShareOff: return .deviceControl
+        case .describeScene: return .question
         }
     }
 
@@ -349,6 +353,51 @@ struct CommandGrammar {
         if c.has(deep) {
             if c.has(off) && !c.has(["think harder"]) { consider(.deepThinkOff, 0.92) } else { consider(.deepThinkOn, 0.92) }
         }
+
+        // --- Vision: the camera and a shared screen -----------------------------------
+        let screenWords = ["screen", "화면"]
+        let notVision = c.has(["reset", "tracking", "camera app", "카메라 앱", "초기화", "카메라 인식", "손 인식"])
+        if c.has(["camera", "vision", "your eyes", "카메라", "비전"]) && !notVision {
+            // "make the camera on the robot black" edits a 3D design, not Jarvis' camera.
+            let aboutDesign: Bool = !Lexed(c.original).matches(DesignVocabulary.subjects).isEmpty
+            let weight: Float = aboutDesign ? 0.9 : 0.95
+            if c.has(["back camera", "rear camera", "front camera", "selfie camera", "switch camera", "switch the camera", "flip the camera",
+                      "flip camera", "other camera", "후면", "전면", "셀카", "카메라 전환", "카메라 바꿔", "카메라를 바꿔"]) {
+                let back: Bool = c.has(["back", "rear", "후면"])
+                let front: Bool = c.has(["front", "selfie", "전면", "셀카"])
+                consider(.switchCamera, 0.96, ["position": back ? "back" : (front ? "front" : "toggle")])
+            } else if c.has(close) || (c.has(off) && !c.has(on)) {
+                consider(.cameraOff, weight)
+            } else if c.has(open) || c.has(on) || c.tokens.count <= 3 {
+                consider(.cameraOn, weight)
+            }
+        }
+        let seeing = ["what do you see", "what can you see", "what are you seeing", "what is this", "what's this", "what am i holding",
+                      "what's in front of", "look at this", "describe what you see", "can you see", "do you see", "what is that", "what's that",
+                      "이게 뭐야", "이거 뭐야", "이건 뭐야", "이게 뭔지", "뭐가 보여", "무엇이 보여", "뭐 보여", "보이는 거", "이것 좀 봐", "이거 봐",
+                      "봐봐", "뭐가 보이"]
+        let reading = ["read this", "read it", "read that", "what does it say", "what does this say", "what does that say",
+                       "이거 읽어", "읽어줘", "읽어 줘", "뭐라고 써", "뭐라고 적혀", "뭐라고 쓰여"]
+        let onScreen = ["what's on my screen", "what is on my screen", "what's on the screen", "what is on the screen", "read my screen",
+                        "read the screen", "화면에 뭐", "화면 읽어", "화면에 무엇", "화면을 읽어"]
+        if c.has(["how many fingers", "손가락 몇"]) {
+            consider(.describeScene, 0.95, ["focus": "fingers"])
+        } else if c.has(onScreen) {
+            consider(.describeScene, 0.94, ["focus": c.has(["read", "읽어"]) ? "text" : "what", "target": "screen"])
+        } else if c.has(reading) {
+            consider(.describeScene, 0.9, ["focus": "text", "target": c.has(screenWords) ? "screen" : "auto"])
+        } else if c.has(["what color is this", "what colour is this", "what color is it", "what colour is it", "what color am i",
+                         "what colour am i", "무슨 색이야", "무슨 색이에요", "어떤 색이야", "이거 무슨 색"]) {
+            consider(.describeScene, 0.9, ["focus": "color"])
+        } else if c.has(seeing) {
+            consider(.describeScene, 0.92, ["focus": "what", "target": c.has(screenWords) ? "screen" : "auto"])
+        }
+        let sharing = ["share my screen", "share the screen", "share screen", "screen share", "screen sharing", "look at my screen",
+                       "watch my screen", "see my screen", "화면 공유", "내 화면 봐", "화면 봐줘", "내 화면을 봐"]
+        if c.has(sharing) || (c.has(screenWords) && c.has(["share", "공유"])) {
+            if c.has(["stop", "end", "turn off", "그만", "중지", "꺼", "끝"]) { consider(.screenShareOff, 0.94) } else { consider(.screenShareOn, 0.94) }
+        }
+        if c.has(["stop sharing", "stop screen", "end sharing", "공유 중지", "공유 그만", "공유 꺼", "공유 끝"]) { consider(.screenShareOff, 0.94) }
 
         // --- Development studio ----------------------------------------------------
         let studioWords = ["studio", "coding studio", "dev studio", "terminal", "vibe coding", "coding workspace", "workspace slots",
