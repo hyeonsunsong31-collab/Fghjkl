@@ -72,6 +72,18 @@ enum ProgramLibrary {
                      pad: ["left", "up", "down", "right", "action"],
                      controlsEN: "← → move · ↑ turn · ↓ drop faster · Space drop · tap to turn, swipe down to drop · P pause",
                      controlsKO: "← → 이동 · ↑ 회전 · ↓ 빨리 내리기 · 스페이스 바로 내리기 · 탭하면 회전, 아래로 스와이프하면 내리기 · P 일시정지", defaults: [:]),
+        TemplateInfo(id: "todo", kind: "app", nameEN: "To-Do List", nameKO: "할 일 목록", features: ["save", "search", "categories", "export"],
+                     pad: [], controlsEN: "Type a task and press Enter · tick it when done · ☆ marks it important",
+                     controlsKO: "할 일을 입력하고 Enter · 끝나면 체크 · ☆로 중요 표시", defaults: [:]),
+        TemplateInfo(id: "calculator", kind: "app", nameEN: "Calculator", nameKO: "계산기", features: ["history", "save"],
+                     pad: [], controlsEN: "Tap the keys or type · Enter = · Esc clears", controlsKO: "버튼을 누르거나 키보드로 입력 · Enter는 = · Esc는 지우기",
+                     defaults: [:]),
+        TemplateInfo(id: "timer", kind: "app", nameEN: "Timer", nameKO: "타이머", features: ["timer", "sound", "save"],
+                     pad: [], controlsEN: "Countdown, stopwatch with laps, and a focus timer", controlsKO: "타이머, 랩 기록 스톱워치, 뽀모도로 집중 타이머",
+                     defaults: [:]),
+        TemplateInfo(id: "notes", kind: "app", nameEN: "Notes", nameKO: "메모장", features: ["save", "search", "export"],
+                     pad: [], controlsEN: "New note · write · search · save as a text file", controlsKO: "새 메모 · 쓰기 · 검색 · 텍스트 파일로 저장",
+                     defaults: [:]),
     ]
 
     /// "Five in a row" / "gomoku" / "오목": the tic-tac-toe template on a 15 × 15 board.
@@ -102,6 +114,13 @@ enum ProgramLibrary {
             files["/kit.js"] = JarvisGameKit.js
             files["/config.js"] = config(b, info: info, title: title)
             files["/game.js"] = code
+        case "app":
+            guard let code = appCode(t) else { return nil }
+            files["/index.html"] = JarvisAppKit.html(title: title, korean: b.korean)
+            files["/style.css"] = JarvisAppKit.css
+            files["/appkit.js"] = JarvisAppKit.js
+            files["/config.js"] = config(b, info: info, title: title)
+            files["/app.js"] = code
         default:
             return nil
         }
@@ -127,6 +146,16 @@ enum ProgramLibrary {
         case "tictactoe": return GamesThree.tictactoe
         case "merge": return GamesThree.merge
         case "blocks": return GamesThree.blocks
+        default: return nil
+        }
+    }
+
+    static func appCode(_ id: String) -> String? {
+        switch id {
+        case "todo": return AppsOne.todo
+        case "calculator": return AppsOne.calculator
+        case "timer": return AppsOne.timer
+        case "notes": return AppsOne.notes
         default: return nil
         }
     }
@@ -173,6 +202,14 @@ enum ProgramLibrary {
             if let v = b.numbers[key] ?? defaults[key] { put(key, .int(Int(v))) }
         }
         if b.request.lowercased().contains("wrap") || b.request.lowercased().contains("no walls") || b.request.contains("벽 없") { put("wrap", .bool(true)) }
+        let lower = b.request.lowercased()
+        if info.id == "calculator" && ["scientific", "engineering", "trig", "공학", "과학", "삼각함수"].contains(where: { lower.contains($0) }) {
+            put("scientific", .bool(true))
+        }
+        if info.id == "timer" {
+            if ["pomodoro", "focus timer", "뽀모도로", "집중 타이머"].contains(where: { lower.contains($0) }) { put("mode", .string("pomodoro")) }
+            else if ["stopwatch", "stop watch", "lap", "스톱워치", "초시계"].contains(where: { lower.contains($0) }) { put("mode", .string("stopwatch")) }
+        }
         var colors: [DataPair] = []
         for (role, key) in b.colors.sorted(by: { $0.key < $1.key }) {
             guard let h = hex[key] else { continue }
@@ -258,8 +295,13 @@ enum ProgramLibrary {
         }
         lines.append("")
         lines.append(ko ? "## 파일" : "## Files")
-        lines.append(ko ? "- index.html — 열면 바로 실행됩니다 (인터넷 불필요)\n- config.js — 색, 속도, 목숨 같은 설정\n- game.js — 게임 규칙\n- kit.js — 화면, 입력, 소리, 저장\n- style.css — 모양"
-                     : "- index.html — open it to play (works offline)\n- config.js — colours, speed, lives and other settings\n- game.js — the game rules\n- kit.js — screen, input, sound, saving\n- style.css — the look")
+        if info.kind == "app" {
+            lines.append(ko ? "- index.html — 열면 바로 실행됩니다 (인터넷 불필요, 데이터는 이 기기에 저장)\n- config.js — 색, 테마 같은 설정\n- app.js — 앱의 동작\n- appkit.js — 저장, 테마, 소리\n- style.css — 모양"
+                         : "- index.html — open it to use the app (works offline, data stays on this device)\n- config.js — colours, theme and other settings\n- app.js — what the app does\n- appkit.js — saving, themes, sounds\n- style.css — the look")
+        } else {
+            lines.append(ko ? "- index.html — 열면 바로 실행됩니다 (인터넷 불필요)\n- config.js — 색, 속도, 목숨 같은 설정\n- game.js — 게임 규칙\n- kit.js — 화면, 입력, 소리, 저장\n- style.css — 모양"
+                         : "- index.html — open it to play (works offline)\n- config.js — colours, speed, lives and other settings\n- game.js — the game rules\n- kit.js — screen, input, sound, saving\n- style.css — the look")
+        }
         return lines.joined(separator: "\n") + "\n"
     }
 }

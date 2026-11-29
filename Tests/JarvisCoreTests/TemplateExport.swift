@@ -18,18 +18,23 @@ final class TemplateExport: XCTestCase {
         "오목 게임 만들어줘",
         "make a 2048 game",
         "테트리스 같은 블록 게임 만들어줘",
+        "make a to do list app with categories",
+        "공학용 계산기 만들어줘",
+        "뽀모도로 타이머 앱 만들어줘",
+        "make a notes app with search",
     ]
 
     /// Every request above picks the intended template and builds a complete product.
     func testRequestsPickTheirTemplates() {
         let expected = ["snake", "breakout", "pong", "hopper", "shooter", "runner", "dodge", "platformer",
-                        "memory", "tictactoe", "tictactoe", "merge", "blocks"]
+                        "memory", "tictactoe", "tictactoe", "merge", "blocks", "todo", "calculator", "timer", "notes"]
         for (request, template) in zip(Self.requests, expected) {
             let brief = ProgramBrief.parse(request)
             XCTAssertEqual(brief.template, template, request)
             let build = ProgramLibrary.build(brief)
             XCTAssertNotNil(build, request)
-            for file in ["/index.html", "/kit.js", "/config.js", "/game.js", "/README.md"] {
+            let code = build?.kind == "app" ? ["/appkit.js", "/app.js"] : ["/kit.js", "/game.js"]
+            for file in ["/index.html", "/config.js", "/README.md"] + code {
                 XCTAssertFalse((build?.files[file] ?? "").isEmpty, "\(request): \(file)")
             }
         }
@@ -46,6 +51,9 @@ final class TemplateExport: XCTestCase {
                                     ("어려운 틱택토", "tictactoe"), ("2048 게임 만들어줘", "merge"), ("카드 짝 맞추기 게임", "memory")] {
             XCTAssertEqual(ProgramBrief.parse(request).template, template, request)
         }
+        XCTAssertTrue(ProgramLibrary.build(ProgramBrief.parse("공학용 계산기 만들어줘"))?.files["/config.js"]?.contains("\"scientific\": true") ?? false)
+        XCTAssertTrue(ProgramLibrary.build(ProgramBrief.parse("뽀모도로 타이머 앱 만들어줘"))?.files["/config.js"]?.contains("\"mode\": \"pomodoro\"") ?? false)
+        XCTAssertTrue(ProgramLibrary.build(ProgramBrief.parse("a stopwatch app"))?.files["/config.js"]?.contains("\"mode\": \"stopwatch\"") ?? false)
         let three = ProgramLibrary.build(ProgramBrief.parse("make a tic tac toe game"))
         XCTAssertFalse(three?.files["/config.js"]?.contains("\"grid\"") ?? true)
     }
