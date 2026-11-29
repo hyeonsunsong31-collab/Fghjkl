@@ -14,6 +14,7 @@ struct ChatHologram: View {
     @State private var pickingPhotos = false
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var dropTargeted = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
     var compact = false
 
     var body: some View {
@@ -84,6 +85,15 @@ struct ChatHologram: View {
                 Label(sharing ? (ko ? "화면 공유 중지" : "Stop screen sharing") : (ko ? "화면 공유" : "Share screen"),
                       systemImage: sharing ? "rectangle.slash" : "rectangle.on.rectangle")
             }
+            if sizeClass == .compact {
+                Divider()
+                Button { jarvis.setSpaceOpen(!jarvis.spaceOpen) } label: {
+                    Label(jarvis.spaceOpen ? (ko ? "3D 공간 닫기" : "Close the 3D space") : (ko ? "3D 공간" : "3D space"), systemImage: "cube.transparent")
+                }
+                Button { jarvis.showPanel(jarvis.activePanel == .studio ? nil : .studio) } label: {
+                    Label(ko ? "스튜디오" : "Studio", systemImage: "hammer.fill")
+                }
+            }
         } label: {
             VStack(spacing: 2) {
                 Image(systemName: "plus.circle.fill").font(.system(size: 19, weight: .semibold))
@@ -105,11 +115,14 @@ struct ChatHologram: View {
             inputField
             sendButton
             HoldToTalkButton()
-            HoloIconToggle(icon: "cube.transparent", active: jarvis.spaceOpen, tint: Holo.amber, label: "3D") {
-                jarvis.setSpaceOpen(!jarvis.spaceOpen)
-            }
-            HoloIconToggle(icon: "hammer.fill", active: jarvis.activePanel == .studio, tint: Holo.green, label: "STUDIO") {
-                jarvis.showPanel(jarvis.activePanel == .studio ? nil : .studio)
+            // On a phone the 3D and studio buttons live in the + menu, so the bar fits.
+            if sizeClass != .compact {
+                HoloIconToggle(icon: "cube.transparent", active: jarvis.spaceOpen, tint: Holo.amber, label: "3D") {
+                    jarvis.setSpaceOpen(!jarvis.spaceOpen)
+                }
+                HoloIconToggle(icon: "hammer.fill", active: jarvis.activePanel == .studio, tint: Holo.green, label: "STUDIO") {
+                    jarvis.showPanel(jarvis.activePanel == .studio ? nil : .studio)
+                }
             }
         }
     }
