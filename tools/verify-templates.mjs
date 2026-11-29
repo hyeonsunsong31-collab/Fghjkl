@@ -33,13 +33,16 @@ for (const engineName of engines) {
       if (api === 'game') {
         result = await page.evaluate(() => window.__game.selfTest());
         // Liveness: start a fresh game and see the picture change over time.
+        // A cold browser can start animating late, so look several times over about 3 s.
         await page.evaluate(() => { window.__game.begin(); });
         const a = await page.evaluate(() => document.getElementById('game').toDataURL());
-        await page.waitForTimeout(700);
-        await page.evaluate(() => { window.__game.tap('action'); window.__game.tap('right'); });
-        await page.waitForTimeout(500);
-        const b = await page.evaluate(() => document.getElementById('game').toDataURL());
-        animated = a !== b;
+        animated = false;
+        for (let i = 0; i < 6 && !animated; i++) {
+          await page.waitForTimeout(500);
+          if (i === 1) await page.evaluate(() => { window.__game.tap('action'); window.__game.tap('right'); });
+          const b = await page.evaluate(() => document.getElementById('game').toDataURL());
+          animated = a !== b;
+        }
       } else if (api === 'app') {
         result = await page.evaluate(() => window.__app.selfTest());
       } else {
