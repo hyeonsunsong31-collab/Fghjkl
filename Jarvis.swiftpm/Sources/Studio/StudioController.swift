@@ -232,9 +232,17 @@ final class StudioController {
         }
         guard result.rounds > 0 else { return Outcome(ok: false, summary: result.summary) }
         let files = fs.walk()
-        var product = existing ?? ProductInfo(kind: brief.kind, title: brief.title ?? (r.korean ? "새 프로그램" : "New program"), origin: "agent")
-        if product.entry.map({ !fs.exists($0) }) ?? true {
-            product.entry = fs.exists("/index.html") ? "/index.html" : files.first(where: { $0.lowercased().hasSuffix(".html") }) ?? files.first
+        let fallbackTitle: String = r.korean ? "새 프로그램" : "New program"
+        var product = existing ?? ProductInfo(kind: brief.kind, title: brief.title ?? fallbackTitle, origin: "agent")
+        let entryMissing: Bool = product.entry.map { !fs.exists($0) } ?? true
+        if entryMissing {
+            if fs.exists("/index.html") {
+                product.entry = "/index.html"
+            } else if let page = files.first(where: { $0.lowercased().hasSuffix(".html") }) {
+                product.entry = page
+            } else {
+                product.entry = files.first
+            }
         }
         product.brief = nil
         product.template = nil
@@ -242,11 +250,11 @@ final class StudioController {
         let version = try? store.snapshot(id, summary: r.text, requestID: r.id)
         refresh()
         await showPreview(of: id)
-        let tail: String
+        var tail = ""
         if let v = version?.number {
-            tail = r.korean ? " (버전 \(v), \(result.rounds)회 시도)" : " (version \(v), \(result.rounds) round\(result.rounds == 1 ? "" : "s"))"
-        } else {
-            tail = ""
+            let rounds: Int = result.rounds
+            let plural: String = rounds == 1 ? "" : "s"
+            tail = r.korean ? " (버전 \(v), \(rounds)회 시도)" : " (version \(v), \(rounds) round\(plural))"
         }
         return Outcome(ok: result.ok, summary: result.summary + tail, checks: result.checks, version: version?.number)
     }

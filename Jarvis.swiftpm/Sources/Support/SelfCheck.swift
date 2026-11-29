@@ -222,7 +222,7 @@ enum SelfCheck {
     private static func lastSession(_ c: JarvisController, _ ko: Bool) -> [Item] {
         var items: [Item] = []
         if let report = CrashLog.previousReport, !report.isEmpty {
-            let where_: String = report.split(separator: "\n").first.map(String.init) ?? ""
+            let where_: String = report.split(separator: "\n").first.map { String($0) } ?? ""
             items.append(Item(level: .warning, text: ko ? "지난 세션이 비정상 종료되었습니다 (기록: \(where_)) — 기록 패널에 자세한 내용이 있습니다"
                                                         : "The last session ended abnormally (\(where_)) — details are in the history panel"))
         }

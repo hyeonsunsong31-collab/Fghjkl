@@ -49,7 +49,8 @@ final class StudioHost: ShellHost {
         let korean = Hangul.hangulRatio(request) > 0.3
         if request.hasPrefix("Explain what ") {
             let answer = await CodeAgent.explain(request, fs: shell.fs, korean: korean)
-            return answer.ok ? .ok(answer.text) : .fail(answer.text)
+            let output: ShellOutput = answer.ok ? ShellOutput.ok(answer.text) : ShellOutput.fail(answer.text)
+            return output
         }
         controller.request(request, korean: korean, forceAgent: true)
         return .ok(korean ? "요청을 작업 대기열에 추가했습니다 (코딩 에이전트)." : "Request queued for the coding agent.")
