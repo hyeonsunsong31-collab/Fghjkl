@@ -191,3 +191,50 @@ final class StudioShellTests: XCTestCase {
         XCTAssertEqual(paths, ["/pack/rom/readme.txt"])
     }
 }
+
+final class CodeEditTests: XCTestCase {
+    func workspace() throws -> SandboxFS {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("code-edit-\(UUID().uuidString)")
+        let fs = SandboxFS(root: root)
+        try fs.writeText("/index.html", "<html>\n  <body>\n    <h1>Old title</h1>\n    <script src=\"game.js\"></script>\n  </body>\n</html>\n")
+        try fs.writeText("/game.js", "let speed = 1;\nfunction tick() {\n    move(speed);\n}\n")
+        return fs
+    }
+
+    func testCreatePatchDelete() throws {
+        let fs = try workspace()
+        let result = CodeEditApplier.apply([
+            CodeEdit(path: "/style.css", action: .create, replacement: "body { background: black; }\n"),
+            CodeEdit(path: "game.js", action: .patch, search: "let speed = 1;", replacement: "let speed = 2;"),
+            CodeEdit(path: "/index.html", action: .patch, search: "<h1>Old title</h1>", replacement: "<h1>New title</h1>"),
+        ], to: fs)
+        XCTAssertEqual(result.failed, [])
+        XCTAssertEqual(result.applied.count, 3)
+        XCTAssertTrue(try fs.readText("/game.js").hasPrefix("let speed = 2;"))
+        XCTAssertTrue(try fs.readText("/index.html").contains("<h1>New title</h1>"))
+        XCTAssertEqual(try fs.readText("/style.css"), "body { background: black; }\n")
+        let removed = CodeEditApplier.apply([CodeEdit(path: "/style.css", action: .delete)], to: fs)
+        XCTAssertEqual(removed.applied, ["delete /style.css"])
+        XCTAssertFalse(fs.exists("/style.css"))
+    }
+
+    func testPatchToleratesWhitespace() throws {
+        let fs = try workspace()
+        // The model re-indented the quoted lines and used different line breaks.
+        let search = "function tick() {\n  move(speed);\n}"
+        let result = CodeEditApplier.apply([CodeEdit(path: "/game.js", action: .patch, search: search,
+                                                      replacement: "function tick() {\n    move(speed * 2);\n}")], to: fs)
+        XCTAssertEqual(result.failed, [])
+        XCTAssertEqual(try fs.readText("/game.js"), "let speed = 1;\nfunction tick() {\n    move(speed * 2);\n}\n")
+    }
+
+    func testMissingTextIsReported() throws {
+        let fs = try workspace()
+        let result = CodeEditApplier.apply([CodeEdit(path: "/game.js", action: .patch, search: "no such line", replacement: "x")], to: fs)
+        XCTAssertEqual(result.applied, [])
+        XCTAssertEqual(result.failed.count, 1)
+        XCTAssertEqual(CodeEdit.action(from: "Modify"), .patch)
+        XCTAssertEqual(CodeEdit.action(from: "remove"), .delete)
+        XCTAssertNil(CodeEdit.action(from: "dance"))
+    }
+}

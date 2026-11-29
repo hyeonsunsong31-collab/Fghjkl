@@ -42,6 +42,8 @@ final class StudioController {
     /// A request finished: the request, its outcome and the product's link (web products).
     @ObservationIgnored var onFinished: ((WorkRequest, Outcome, URL?) -> Void)?
     @ObservationIgnored private var queueTask: Task<Void, Never>?
+    /// Requests that go to the coding agent even when a template would fit ("ai …", "fix", files sent with work).
+    @ObservationIgnored private var agentRequests: Set<String> = []
 
     private init() {
         store = WorkspaceStore(root: JarvisPaths.root.appendingPathComponent("Workspaces", isDirectory: true))
@@ -134,11 +136,11 @@ final class StudioController {
 
     /// Stack a build or adjustment request on the active workspace and work through the queue.
     @discardableResult
-    func request(_ text: String, korean: Bool) -> String {
+    func request(_ text: String, korean: Bool, forceAgent: Bool = false) -> String {
         guard let id = activeID else { return "" }
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return "" }
-        store.enqueue(clean, in: id, korean: korean)
+        if let r = store.enqueue(clean, in: id, korean: korean), forceAgent { agentRequests.insert(r.id) }
         log("▶ " + clean, .input)
         refresh()
         processQueue()
@@ -177,21 +179,29 @@ final class StudioController {
         var version: Int?
     }
 
-    /// Build a new product from the request, or apply it to the product already here.
+    /// Build a new product from the request, or apply it to the product already here: tested
+    /// templates first, the coding agent for everything else (and for code Jarvis did not make).
     private func carryOut(_ r: WorkRequest, in id: String) async -> Outcome {
         let fs = store.files(id)
         let existing = store.workspace(id)?.product
+        let forced = agentRequests.remove(r.id) != nil
         var brief = ProgramBrief.parse(r.text)
-        if let json = existing?.brief, let old = try? JSONDecoder().decode(ProgramBrief.self, from: Data(json.utf8)),
-           brief.template == nil || brief.template == old.template {
+        let old: ProgramBrief? = existing?.brief.flatMap { try? JSONDecoder().decode(ProgramBrief.self, from: Data($0.utf8)) }
+        if let old, brief.template == nil || brief.template == old.template {
             // An adjustment of what is already here ("make the snake faster", "add a timer").
             brief = old.refined(by: brief, editText: r.text)
         }
-        guard let build = ProgramLibrary.build(brief) else {
+        // Imported, attached or agent-written code is changed by the agent, not replaced by a template.
+        let foreign = existing != nil && old == nil && !fs.walk().isEmpty
+        let build = ProgramLibrary.build(brief)
+        if forced || foreign || build == nil, CodeAgent.isAvailable {
+            return await agentWork(r, in: id, existing: existing, brief: brief)
+        }
+        guard let build else {
             let what: String = brief.template ?? brief.kind
             let msg = r.korean
-                ? "아직 '\(what)'(을)를 직접 만들 수 있는 템플릿이 없습니다. 터미널에서 파일을 직접 편집하거나 'ai 요청'으로 코딩 에이전트를 사용할 수 있습니다."
-                : "I have no tested template for '\(what)' yet. You can edit the files in the terminal, or use 'ai <request>' for the coding agent."
+                ? "아직 '\(what)'(을)를 만드는 검증된 템플릿이 없고, 코딩 에이전트에는 Apple Intelligence가 필요합니다 (설정 › Apple Intelligence 및 Siri). 그동안 터미널에서 파일을 직접 편집할 수 있습니다."
+                : "I have no tested template for '\(what)' yet, and the coding agent needs Apple Intelligence (Settings › Apple Intelligence & Siri). Meanwhile the files can be edited in the terminal."
             return Outcome(ok: false, summary: msg)
         }
         do {
@@ -211,6 +221,34 @@ final class StudioController {
         } catch {
             return Outcome(ok: false, summary: "\(error)")
         }
+    }
+
+    /// The coding agent writes or changes the files, runs the product and repairs what fails.
+    private func agentWork(_ r: WorkRequest, in id: String, existing: ProductInfo?, brief: ProgramBrief) async -> Outcome {
+        let fs = store.files(id)
+        log(r.korean ? "코딩 에이전트가 작업합니다 (Apple Intelligence, 기기 안)…" : "The coding agent is at work (Apple Intelligence, on device)…")
+        let result = await CodeAgent.run(r.text, korean: r.korean, fs: fs, entry: existing?.entry, host: host) { [weak self] line in
+            self?.log(line)
+        }
+        guard result.rounds > 0 else { return Outcome(ok: false, summary: result.summary) }
+        let files = fs.walk()
+        var product = existing ?? ProductInfo(kind: brief.kind, title: brief.title ?? (r.korean ? "새 프로그램" : "New program"), origin: "agent")
+        if product.entry.map({ !fs.exists($0) }) ?? true {
+            product.entry = fs.exists("/index.html") ? "/index.html" : files.first(where: { $0.lowercased().hasSuffix(".html") }) ?? files.first
+        }
+        product.brief = nil
+        product.template = nil
+        store.setProduct(product, in: id)
+        let version = try? store.snapshot(id, summary: r.text, requestID: r.id)
+        refresh()
+        await showPreview(of: id)
+        let tail: String
+        if let v = version?.number {
+            tail = r.korean ? " (버전 \(v), \(result.rounds)회 시도)" : " (version \(v), \(result.rounds) round\(result.rounds == 1 ? "" : "s"))"
+        } else {
+            tail = ""
+        }
+        return Outcome(ok: result.ok, summary: result.summary + tail, checks: result.checks, version: version?.number)
     }
 
     /// A path as one shell word.
@@ -294,7 +332,7 @@ final class StudioController {
             return korean ? "\(names)을(를) 스튜디오에 넣고 분석했습니다. 자세한 내용은 터미널에 있습니다."
                           : "I've put \(names) into the studio and inspected it, sir. The details are in the terminal."
         }
-        request(instruction, korean: korean)
+        request(instruction + (korean ? " (첨부 파일: \(names))" : " (attached: \(names))"), korean: korean, forceAgent: true)
         return korean ? "\(names)을(를) 스튜디오에 넣고 요청을 대기열에 추가했습니다." : "I've put \(names) into the studio and queued your request, sir."
     }
 

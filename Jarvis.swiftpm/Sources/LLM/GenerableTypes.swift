@@ -583,3 +583,103 @@ extension GeneratedModelSpec: Generable {
         self.parts = try content.value(forProperty: "parts")
     }
 }
+
+// MARK: - Studio coding agent
+
+/// One file change proposed by the on-device model.
+struct GeneratedCodeEdit {
+    var path: String
+    var action: String
+    var search: String
+    var replacement: String
+
+    static var generationSchema: GenerationSchema {
+        GenerationSchema(
+            type: Self.self,
+            properties: [
+                GenerationSchema.Property(name: "path", description: "File path in the project, starting with /, e.g. /index.html", type: String.self),
+                GenerationSchema.Property(name: "action", description: "create (new file), replace (rewrite a small file completely), patch (change part of a file), or delete", type: String.self),
+                GenerationSchema.Property(name: "search", description: "For patch only: a few lines copied exactly from the current file, to be replaced. Empty otherwise.", type: String.self),
+                GenerationSchema.Property(name: "replacement", description: "For patch: the new lines. For create or replace: the complete file content. Empty for delete.", type: String.self)
+            ]
+        )
+    }
+
+    var generatedContent: GeneratedContent {
+        let properties: [(name: String, value: any ConvertibleToGeneratedContent)] = [
+            (name: "path", value: self.path),
+            (name: "action", value: self.action),
+            (name: "search", value: self.search),
+            (name: "replacement", value: self.replacement)
+        ]
+        return GeneratedContent(properties: properties, uniquingKeysWith: { _, second in second })
+    }
+
+    struct PartiallyGenerated: Identifiable, ConvertibleFromGeneratedContent {
+        var id: GenerationID
+        var path: String.PartiallyGenerated?
+        var action: String.PartiallyGenerated?
+        var search: String.PartiallyGenerated?
+        var replacement: String.PartiallyGenerated?
+
+        init(_ content: GeneratedContent) throws {
+            self.id = content.id ?? GenerationID()
+            self.path = try content.value(forProperty: "path")
+            self.action = try content.value(forProperty: "action")
+            self.search = try content.value(forProperty: "search")
+            self.replacement = try content.value(forProperty: "replacement")
+        }
+    }
+}
+
+extension GeneratedCodeEdit: Generable {
+    init(_ content: GeneratedContent) throws {
+        self.path = try content.value(forProperty: "path")
+        self.action = try content.value(forProperty: "action")
+        self.search = try content.value(forProperty: "search")
+        self.replacement = try content.value(forProperty: "replacement")
+    }
+}
+
+/// The model's plan for one round of the coding agent.
+struct GeneratedCodePlan {
+    var summary: String
+    var edits: [GeneratedCodeEdit]
+
+    static var generationSchema: GenerationSchema {
+        GenerationSchema(
+            type: Self.self,
+            properties: [
+                GenerationSchema.Property(name: "summary", description: "One or two sentences: what you changed and why, in the user's language.", type: String.self),
+                GenerationSchema.Property(name: "edits", description: "The file changes that do exactly what was asked and leave the product fully working.", type: [GeneratedCodeEdit].self, guides: [.maximumCount(8)])
+            ]
+        )
+    }
+
+    var generatedContent: GeneratedContent {
+        let properties: [(name: String, value: any ConvertibleToGeneratedContent)] = [
+            (name: "summary", value: self.summary),
+            (name: "edits", value: self.edits)
+        ]
+        return GeneratedContent(properties: properties, uniquingKeysWith: { _, second in second })
+    }
+
+    struct PartiallyGenerated: Identifiable, ConvertibleFromGeneratedContent {
+        var id: GenerationID
+        var summary: String.PartiallyGenerated?
+        var edits: [GeneratedCodeEdit].PartiallyGenerated?
+
+        init(_ content: GeneratedContent) throws {
+            self.id = content.id ?? GenerationID()
+            self.summary = try content.value(forProperty: "summary")
+            self.edits = try content.value(forProperty: "edits")
+        }
+    }
+}
+
+extension GeneratedCodePlan: Generable {
+    init(_ content: GeneratedContent) throws {
+        self.summary = try content.value(forProperty: "summary")
+        self.edits = try content.value(forProperty: "edits")
+    }
+}

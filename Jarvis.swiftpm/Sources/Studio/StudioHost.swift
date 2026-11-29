@@ -47,8 +47,12 @@ final class StudioHost: ShellHost {
     func agent(_ request: String, shell: Shell) async -> ShellOutput? {
         guard let controller else { return nil }
         let korean = Hangul.hangulRatio(request) > 0.3
-        controller.request(request, korean: korean)
-        return .ok(korean ? "요청을 작업 대기열에 추가했습니다." : "Request queued for this workspace.")
+        if request.hasPrefix("Explain what ") {
+            let answer = await CodeAgent.explain(request, fs: shell.fs, korean: korean)
+            return answer.ok ? .ok(answer.text) : .fail(answer.text)
+        }
+        controller.request(request, korean: korean, forceAgent: true)
+        return .ok(korean ? "요청을 작업 대기열에 추가했습니다 (코딩 에이전트)." : "Request queued for the coding agent.")
     }
 
     func fetch(_ url: URL) async throws -> (data: Data, mime: String?) {
