@@ -128,12 +128,31 @@ final class AudioEngineHub: @unchecked Sendable {
         return scheduledBuffers > 0
     }
 
+    /// Session options from the richest to the plainest: if the device (or the Swift Playground
+    /// host) refuses one, the next is tried, so the microphone still starts.
+    private static let sessionOptions: [AVAudioSession.CategoryOptions] = [
+        [.defaultToSpeaker, .allowBluetoothA2DP, .mixWithOthers],
+        [.defaultToSpeaker, .mixWithOthers],
+        [.defaultToSpeaker],
+        [],
+    ]
+
     private func configureSession() throws {
         let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .default,
-                                options: [.defaultToSpeaker, .allowBluetoothA2DP, .mixWithOthers])
-        try session.setPreferredIOBufferDuration(0.02)
-        try session.setActive(true, options: [])
+        var lastError: Error?
+        for (i, options) in Self.sessionOptions.enumerated() {
+            do {
+                try session.setCategory(.playAndRecord, mode: .default, options: options)
+                try? session.setPreferredIOBufferDuration(0.02)
+                try session.setActive(true, options: [])
+                if i > 0 { Log.voice.error("Audio session: started with simpler options (choice \(i + 1, privacy: .public))") }
+                return
+            } catch {
+                lastError = error
+                Log.voice.error("Audio session refused (choice \(i + 1, privacy: .public)): \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        throw lastError ?? HubError.notRunning
     }
 
     // MARK: Lifecycle (audio queue)
