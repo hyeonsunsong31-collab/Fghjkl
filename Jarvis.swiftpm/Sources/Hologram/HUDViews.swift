@@ -5,30 +5,65 @@ struct StatusBar: View {
     @Environment(JarvisController.self) private var jarvis
 
     var body: some View {
-        HStack(spacing: 14) {
-            HStack(spacing: 6) {
-                Circle().fill(Holo.phaseColor(jarvis.phase)).frame(width: 8, height: 8).holoGlow(Holo.phaseColor(jarvis.phase), radius: 6)
-                HUDLabel(text: "J.A.R.V.I.S", color: Holo.cyan, size: 12)
-                // Which build is running (to tell an old copy of the project from the latest).
-                HUDLabel(text: BuildInfo.label, color: Holo.ice.opacity(0.55), size: 8)
-            }
-            HUDLabel(text: phaseText, color: Holo.phaseColor(jarvis.phase))
-            Spacer()
-            if jarvis.deepThinkEnabled { HUDLabel(text: "DEEP THINK", color: Holo.amber) }
-            if let song = jarvis.music.nowPlaying {
-                Label(song, systemImage: jarvis.music.isPlaying ? "music.note" : "pause")
-                    .font(Holo.mono(10)).foregroundStyle(Holo.ice.opacity(0.8)).lineLimit(1).frame(maxWidth: 180)
-            }
-            HUDLabel(text: languageText, color: Holo.ice)
-            HUDLabel(text: "CTRL \(Int(jarvis.brain.controlScore * 100))%", color: Holo.green)
-            TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                Text(ctx.date, format: .dateTime.hour().minute().second())
-                    .font(Holo.mono(11, .semibold)).foregroundStyle(Holo.ice.opacity(0.8))
-            }
+        // The widest layout that fits: a narrow window (the Swift Playground preview pane, Split
+        // View, a phone) drops the extras instead of wrapping every label letter by letter.
+        ViewThatFits(in: .horizontal) {
+            full
+            medium
+            compact
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .holoPanel(corner: 10)
+    }
+
+    private var full: some View {
+        HStack(spacing: 14) {
+            identity
+            HUDLabel(text: phaseText, color: Holo.phaseColor(jarvis.phase)).fixedSize()
+            Spacer(minLength: 8)
+            if jarvis.deepThinkEnabled { HUDLabel(text: "DEEP THINK", color: Holo.amber).fixedSize() }
+            if let song = jarvis.music.nowPlaying {
+                Label(song, systemImage: jarvis.music.isPlaying ? "music.note" : "pause")
+                    .font(Holo.mono(10)).foregroundStyle(Holo.ice.opacity(0.8)).lineLimit(1).frame(maxWidth: 180)
+            }
+            HUDLabel(text: languageText, color: Holo.ice).fixedSize()
+            HUDLabel(text: "CTRL \(Int(jarvis.brain.controlScore * 100))%", color: Holo.green).fixedSize()
+            clock
+        }
+    }
+
+    private var medium: some View {
+        HStack(spacing: 10) {
+            identity
+            HUDLabel(text: phaseText, color: Holo.phaseColor(jarvis.phase)).lineLimit(1)
+            Spacer(minLength: 6)
+            clock
+        }
+    }
+
+    private var compact: some View {
+        HStack(spacing: 8) {
+            identity
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// Status light, name and the running build (to tell an old copy of the project from the latest).
+    private var identity: some View {
+        HStack(spacing: 6) {
+            Circle().fill(Holo.phaseColor(jarvis.phase)).frame(width: 8, height: 8).holoGlow(Holo.phaseColor(jarvis.phase), radius: 6)
+            HUDLabel(text: "J.A.R.V.I.S", color: Holo.cyan, size: 12).fixedSize()
+            HUDLabel(text: BuildInfo.label, color: Holo.ice.opacity(0.55), size: 8).fixedSize()
+        }
+    }
+
+    private var clock: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { (ctx: TimelineViewDefaultContext) in
+            Text(ctx.date, format: .dateTime.hour().minute().second())
+                .font(Holo.mono(11, .semibold)).foregroundStyle(Holo.ice.opacity(0.8))
+                .fixedSize()
+        }
     }
 
     private var phaseText: String {
