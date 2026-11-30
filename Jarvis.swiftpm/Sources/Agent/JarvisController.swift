@@ -80,6 +80,15 @@ final class JarvisController {
     /// Why the last speech was set aside, or a microphone problem.
     var voiceNote = ""
     var pushToTalkActive = false
+    /// Speech that was heard but set aside (and why), shown briefly under the chat.
+    struct IgnoredSpeech: Equatable {
+        var text: String
+        var reason: String
+    }
+    var recentlyIgnored: IgnoredSpeech?
+    @ObservationIgnored private var ignoredClear: Task<Void, Never>?
+    @ObservationIgnored private var listenSupervisor: Task<Void, Never>?
+    @ObservationIgnored private var lastListenAttempt = Date.distantPast
     @ObservationIgnored private var lastTypingActivity = Date.distantPast
     @ObservationIgnored private var lastUtteranceText = ""
     @ObservationIgnored private var lastUtteranceTime = Date.distantPast
@@ -127,6 +136,7 @@ final class JarvisController {
     @ObservationIgnored var currentTask: Task<Void, Never>?
     @ObservationIgnored private var idleTask: Task<Void, Never>?
     @ObservationIgnored private var latticeTask: Task<Void, Never>?
+    @ObservationIgnored private let latticeQueue = DispatchQueue(label: "jarvis.lattice", qos: .utility)
     @ObservationIgnored private var possibleBargeIn = false
     @ObservationIgnored private var started = false
     @ObservationIgnored var lastInteraction = Date()
@@ -167,10 +177,13 @@ final class JarvisController {
             appendMessage(.assistant, "\u{26A0}\u{FE0E} 지난 실행이 비정상 종료되었습니다 · Previous session crashed: \(reason)\n(파일 앱 › Jarvis › Logs › previous-crash.txt)",
                           language: currentLanguage)
         }
+        StallSampler.shared.start()
+        // Listening starts at once whenever it is allowed: no wake phrase, no button to hold.
+        // (Permissions are asked from the onboarding screen; once granted they are not asked again.)
+        let permitted: Bool = SpeechInputService.permissionsGranted
         Task {
-            // Permissions are requested from the onboarding screen, not on first launch.
             CrashLog.breadcrumb("launch: speech input")
-            if !micMuted && onboarded { await speechInput.start() }
+            if !micMuted && (onboarded || permitted) { await speechInput.start() }
             CrashLog.breadcrumb("launch: Apple Intelligence prewarm")
             appleFM.prewarm()
             CrashLog.breadcrumb("launch: Kokoro")
@@ -182,6 +195,9 @@ final class JarvisController {
         CrashLog.breadcrumb("launch: lattice")
         startLatticeLoop()
         startStallMonitor()
+        startListeningSupervisor()
+        // Awake from the start: just talk (or type) to Jarvis. "Go to sleep" still works.
+        if onboarded && !defaults.bool(forKey: "JarvisStartAsleep") { wake(source: .button, speak: false) }
         // Automated tests of the real input paths: typing into the actual text field, and speech
         // results fed through the same gate as the microphone's.
         if let text = defaults.string(forKey: "JarvisTypeTest"), !text.isEmpty { runTypeTest(text) }
@@ -214,8 +230,56 @@ final class JarvisController {
     /// The app came to the foreground: make sure Jarvis is listening again.
     func appBecameActive() {
         start()
-        guard records.setting("onboarded") == "1", !micMuted else { return }
+        guard !micMuted, records.setting("onboarded") == "1" || SpeechInputService.permissionsGranted else { return }
         speechInput.ensureListening()
+    }
+
+    /// Keeps the microphone listening: if it is off while it should be on (a failed start, iOS
+    /// taking the audio away, a permission granted later), it is started again.
+    private func startListeningSupervisor() {
+        listenSupervisor?.cancel()
+        listenSupervisor = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                guard let self else { return }
+                self.superviseListening()
+            }
+        }
+    }
+
+    private func superviseListening() {
+        guard !micMuted, !pushToTalkActive else { return }
+        guard records.setting("onboarded") == "1" || SpeechInputService.permissionsGranted else { return }
+        guard !speechInput.isRunning, !speechInput.isStarting else { return }
+        if case .denied = voiceState { return }
+        var wait: Double = 3
+        if case .failed = voiceState { wait = 20 }
+        guard Date().timeIntervalSince(lastListenAttempt) >= wait else { return }
+        lastListenAttempt = Date()
+        Log.voice.info("Listening supervisor: the microphone was off; starting it")
+        Task { await speechInput.start() }
+    }
+
+    /// TALK tapped: listen now, hands-free — wake up, microphone on, a fresh recognition session.
+    /// Then the user just speaks; the end of the sentence is found automatically.
+    func listenNow() {
+        lastInteraction = Date()
+        speech.stop()
+        voiceNote = ""
+        recentlyIgnored = nil
+        if records.setting("onboarded") != "1" {
+            records.setSetting("onboarded", "1")
+            if activePanel == .onboarding { showPanel(nil) }
+        }
+        if micMuted {
+            micMuted = false
+            records.setSetting("micMuted", "0")
+            PresenceManager.shared.refresh()
+        }
+        if !isAwake { wake(source: .button, speak: false) }
+        speechInput.mode = .conversation
+        speechInput.ensureListening(restart: true)
+        Log.voice.info("TALK tapped: listening hands-free")
     }
 
     /// Submits each `||`-separated command in turn, waiting for the previous turn
@@ -418,7 +482,7 @@ final class JarvisController {
         speechInput.onNothingHeard = { [weak self] in
             guard let self else { return }
             let ko = self.currentLanguage == .korean
-            self.appendMessage(.assistant, ko ? "잘 듣지 못했습니다. 버튼을 누른 채로 다시 말씀해 주십시오." : "I didn't catch that, sir. Hold the button while you speak.", language: self.currentLanguage)
+            self.appendMessage(.assistant, ko ? "잘 듣지 못했습니다. 다시 한 번 말씀해 주십시오." : "I didn't catch that, sir. Please say it again.", language: self.currentLanguage)
         }
         speechInput.onSpeechActivity = { [weak self] speaking in
             guard let self else { return }
@@ -543,7 +607,10 @@ final class JarvisController {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 30_000_000_000)
                 guard let self, self.isAwake else { return }
-                let limit = Double(self.records.setting("idleMinutes").flatMap(Double.init) ?? 10) * 60
+                // 0 (the default) = stay awake: Jarvis keeps listening until told to sleep.
+                let minutes: Double = self.records.setting("idleMinutes").flatMap(Double.init) ?? 0
+                guard minutes > 0 else { continue }
+                let limit = minutes * 60
                 if Date().timeIntervalSince(self.lastInteraction) > limit && !self.speech.isSpeaking && self.currentTask == nil {
                     self.sleep()
                     return
@@ -612,6 +679,7 @@ final class JarvisController {
         if case .drop(let reason) = VoiceGate.utterance(text, confidence: confidence, context: context) {
             Log.voice.info("Voice gate: dropped (\(reason, privacy: .public))")
             voiceNote = reason
+            noteIgnored(text, reason: reason)
             return
         }
         // While a song plays the microphone hears it too: only take speech meant for Jarvis.
@@ -619,14 +687,28 @@ final class JarvisController {
         if music.isPlaying && !answersQuestion && !context.pushToTalk && !JarvisController.isMeantForJarvis(text) {
             Log.voice.info("Voice gate: dropped (music)")
             voiceNote = "music"
+            noteIgnored(text, reason: "music")
             return
         }
+        recentlyIgnored = nil
         lastUtteranceText = text
         lastUtteranceTime = Date()
         lastHeard = text
         voiceNote = ""
         Log.voice.info("Voice gate: accepted")
         submit(text, modality: .voice, language: language, confidence: confidence)
+    }
+
+    private func noteIgnored(_ text: String, reason: String) {
+        // Jarvis' own voice is expected and not worth showing.
+        guard reason != "echo" && reason != "filler" && reason != "empty" else { return }
+        recentlyIgnored = IgnoredSpeech(text: text, reason: reason)
+        ignoredClear?.cancel()
+        ignoredClear = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.recentlyIgnored = nil
+        }
     }
 
     private func voiceContext() -> VoiceGate.Context {
@@ -932,7 +1014,7 @@ final class JarvisController {
         }
         for scene in UIApplication.shared.connectedScenes {
             guard let ws = scene as? UIWindowScene else { continue }
-            for window in ws.windows where !(window is PassthroughWindow) {
+            for window in ws.windows {
                 if let f = search(window) { return f }
             }
         }
@@ -1124,19 +1206,26 @@ final class JarvisController {
 
     // MARK: Neural lattice (visualisation + background activity)
 
+    /// The lattice runs on its own serial queue: its work never competes with touches, the
+    /// keyboard and speech callbacks on the main thread.
     private func startLatticeLoop() {
         latticeTask?.cancel()
+        let lattice = self.lattice
+        let queue = latticeQueue
         latticeTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 250_000_000)
                 guard let self else { return }
+                // Typing or speaking: the lattice waits (the screen and the voice come first).
+                if self.typing || self.speech.isSpeaking { continue }
                 let budget = self.brain.hypothalamus.budget(for: DeviceState.body())
-                let events = self.activePanel == .brain ? min(budget.latticeEventsPerTick, 60_000) : min(budget.latticeEventsPerTick, 4_000)
+                let showing: Bool = self.activePanel == .brain
+                let events = showing ? min(budget.latticeEventsPerTick, 60_000) : min(budget.latticeEventsPerTick, 4_000)
                 guard events > 0 else { continue }
-                CrashLog.breadcrumb("lattice step")
-                let stats = self.lattice.step(eventBudget: events, synapsesPerSpike: 48)
-                CrashLog.breadcrumb("main idle")
-                if self.activePanel == .brain {
+                let stats: LatticeTickStats = await withCheckedContinuation { (c: CheckedContinuation<LatticeTickStats, Never>) in
+                    queue.async { c.resume(returning: lattice.step(eventBudget: events, synapsesPerSpike: 48)) }
+                }
+                if showing && self.activePanel == .brain {
                     self.latticeStats = stats
                     self.latticeSample = stats.sample
                 }
@@ -1145,7 +1234,8 @@ final class JarvisController {
     }
 
     func stimulateLattice(_ ids: [NeuronID]) {
-        lattice.inject(ids)
+        let lattice = self.lattice
+        latticeQueue.async { lattice.inject(ids) }
     }
 
     func saveBrain() {

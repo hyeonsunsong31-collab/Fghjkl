@@ -215,6 +215,14 @@ final class SpeechInputService {
 
     // MARK: Permissions
 
+    /// Microphone and speech recognition are both allowed already (asking would show nothing).
+    static var permissionsGranted: Bool {
+        SFSpeechRecognizer.authorizationStatus() == .authorized && AVAudioApplication.shared.recordPermission == .granted
+    }
+
+    /// `start()` is under way (asking for permission or starting the microphone).
+    var isStarting: Bool { starting }
+
     func requestAuthorization() async -> Bool {
         let speech = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
             SFSpeechRecognizer.requestAuthorization { status in c.resume(returning: status == .authorized) }
@@ -261,6 +269,11 @@ final class SpeechInputService {
                 attempt += 1
                 let reason = error.localizedDescription
                 Log.voice.error("Microphone start failed (attempt \(attempt, privacy: .public)): \(reason, privacy: .public)")
+                if AudioEngineHub.voiceProcessingPreferred {
+                    // Echo cancellation is the usual reason the engine refuses to start: go without it.
+                    AudioEngineHub.voiceProcessingPreferred = false
+                    Log.voice.error("Microphone: retrying without echo cancellation")
+                }
                 if attempt >= 6 {
                     state = .failed(reason)
                     onError?("마이크를 시작하지 못했습니다 · Microphone unavailable: \(reason)")

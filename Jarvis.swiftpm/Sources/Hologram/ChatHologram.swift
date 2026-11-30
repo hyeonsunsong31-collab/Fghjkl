@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 struct ChatHologram: View {
     @Environment(JarvisController.self) private var jarvis
     @State private var draft = ""
-    @FocusState private var focused: Bool
+    @State private var focused = false
     @State private var pickingFiles = false
     @State private var pickingPhotos = false
     @State private var photoItems: [PhotosPickerItem] = []
@@ -114,7 +114,7 @@ struct ChatHologram: View {
             plusMenu
             inputField
             sendButton
-            HoldToTalkButton()
+            TalkButton()
             // On a phone the 3D and studio buttons live in the + menu, so the bar fits.
             if sizeClass != .compact {
                 HoloIconToggle(icon: "cube.transparent", active: jarvis.spaceOpen, tint: Holo.amber, label: "3D") {
@@ -149,29 +149,18 @@ struct ChatHologram: View {
 
     private var inputField: some View {
         let border: Color = Holo.cyan.opacity(focused ? 0.8 : 0.3)
-        return ZStack(alignment: .leading) {
-            if draft.isEmpty {
-                Text(placeholder)
-                    .font(Holo.mono(13))
-                    .foregroundStyle(Holo.ice.opacity(0.4))
-            }
-            // Single line: Return (software or hardware keyboard) sends. A vertical text field
-            // would insert a newline instead and never submit.
-            TextField("", text: $draft)
-                .font(Holo.mono(14))
-                .foregroundStyle(.white)
-                .focused($focused)
-                .textInputAutocapitalization(.sentences)
-                .submitLabel(.send)
-                .onSubmit(send)
-                .onChange(of: focused) { _, on in jarvis.setTyping(on) }
-                .onChange(of: draft) { _, text in jarvis.noteTyping(hasText: !text.trimmingCharacters(in: .whitespaces).isEmpty) }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.35)))
-        // Decoration only: it must never take the taps meant for the text field.
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(border).allowsHitTesting(false))
+        // A UIKit text field: Return (software or hardware keyboard) sends exactly what is in it.
+        return JarvisTextField(text: $draft, focused: $focused, placeholder: placeholder) { text in send(text) }
+            .frame(minHeight: 24)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.35)))
+            // Decoration only: it must never take the taps meant for the text field.
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(border).allowsHitTesting(false))
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+            .onTapGesture { focused = true }
+            .onChange(of: focused) { _, on in jarvis.setTyping(on) }
+            .onChange(of: draft) { _, text in jarvis.noteTyping(hasText: !text.trimmingCharacters(in: .whitespaces).isEmpty) }
     }
 
     private var sendButton: some View {
@@ -179,7 +168,7 @@ struct ChatHologram: View {
         let blank: Bool = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && jarvis.attachments.isEmpty
         let tint: Color = empty ? Holo.ice.opacity(0.3) : Holo.cyan
         let glow: Color = empty ? Color.clear : Holo.cyan
-        return Button(action: send) {
+        return Button { send(draft) } label: {
             Image(systemName: "arrow.up.circle.fill")
                 .font(.system(size: 30))
                 .foregroundStyle(tint)
@@ -190,13 +179,13 @@ struct ChatHologram: View {
         .keyboardShortcut(.return, modifiers: .command)
     }
 
-    private func send() {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Send what was typed (the field's own text, so a binding update still in flight cannot
+    /// lose it). The keyboard stays up for the next message.
+    private func send(_ typed: String) {
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !jarvis.attachments.isEmpty else { return }
         draft = ""
         jarvis.submit(text, modality: .text)
-        // Keep the keyboard up for the next message.
-        focused = true
     }
 
     /// Yes / No buttons while Jarvis waits for a confirmation ("Shall I call …?").
@@ -341,7 +330,7 @@ struct InputStatusLine: View {
             return Status(icon: "mic.fill", text: ko ? "듣고 있습니다 — 말씀이 끝나면 버튼에서 손을 떼십시오" : "Listening — let go when you're done", color: Holo.green)
         }
         if jarvis.micMuted {
-            return Status(icon: "mic.slash", text: ko ? "마이크가 꺼져 있습니다 — 입력하거나 말하기 버튼을 누르십시오" : "Microphone off — type, or hold TALK", color: Holo.ice.opacity(0.6))
+            return Status(icon: "mic.slash", text: ko ? "마이크가 꺼져 있습니다 — MIC 또는 말하기 버튼을 한 번 누르면 켜집니다" : "Microphone off — tap MIC or TALK once to turn it on", color: Holo.ice.opacity(0.6))
         }
         switch jarvis.voiceState {
         case .denied:
@@ -352,7 +341,7 @@ struct InputStatusLine: View {
         case .starting:
             return Status(icon: "mic", text: ko ? "마이크를 켜는 중…" : "Starting the microphone…", color: Holo.ice.opacity(0.7))
         case .off:
-            return Status(icon: "mic.slash", text: ko ? "음성 인식이 꺼져 있습니다 — 말하기 버튼을 길게 누르십시오" : "Voice is off — hold TALK to speak", color: Holo.ice.opacity(0.6))
+            return Status(icon: "mic", text: ko ? "듣기를 켜는 중입니다 — 바로 켜려면 말하기 버튼을 한 번 누르십시오" : "Turning listening on — tap TALK once to start now", color: Holo.ice.opacity(0.7))
         case .listening:
             break
         }
@@ -362,10 +351,30 @@ struct InputStatusLine: View {
         if !jarvis.isAwake {
             return Status(icon: "moon.zzz", text: ko ? "대기 중 — \"Wake up Jarvis\" 또는 \"자비스, …\"라고 말씀하십시오" : "Asleep — say \"Wake up Jarvis\" or \"Jarvis, …\"", color: Holo.ice.opacity(0.6))
         }
+        if let ignored = jarvis.recentlyIgnored {
+            let why: String = InputStatusLine.reason(ignored.reason, korean: ko)
+            return Status(icon: "ear", text: (ko ? "무시한 말 (" + why + "): " : "Ignored (" + why + "): ") + ignored.text,
+                          color: Holo.amber.opacity(0.85))
+        }
         if !jarvis.lastHeard.isEmpty {
             return Status(icon: "ear", text: (ko ? "들은 말: " : "Heard: ") + jarvis.lastHeard, color: Holo.cyan.opacity(0.8))
         }
         return Status(icon: "waveform", text: ko ? "듣고 있습니다 — 그냥 말씀하시면 됩니다" : "Listening — just talk", color: Holo.cyan.opacity(0.8))
+    }
+
+    /// Why heard speech was set aside, in a few words.
+    static func reason(_ code: String, korean ko: Bool) -> String {
+        switch code {
+        case "echo": return ko ? "제 목소리" : "my own voice"
+        case "while speaking": return ko ? "제가 말하는 중" : "while I spoke"
+        case "speech tail": return ko ? "제 말 끝부분" : "end of my sentence"
+        case "typing": return ko ? "입력 중" : "you were typing"
+        case "duplicate": return ko ? "반복" : "repeated"
+        case "unclear": return ko ? "불분명" : "unclear"
+        case "music": return ko ? "음악 재생 중" : "music playing"
+        case "filler": return ko ? "추임새" : "filler"
+        default: return code
+        }
     }
 
     var body: some View {
@@ -386,19 +395,23 @@ struct InputStatusLine: View {
     }
 }
 
-/// Hold to talk: listens while held (no wake phrase, no waiting for silence), then carries out
-/// what was said. The dependable way to speak when the room is noisy.
-struct HoldToTalkButton: View {
+/// TALK: one tap and Jarvis listens — just speak, no need to hold anything (the end of the sentence
+/// is found automatically). Holding it still works as push-to-talk for noisy rooms: Jarvis listens
+/// while it is held and carries out what was said on release.
+struct TalkButton: View {
     @Environment(JarvisController.self) private var jarvis
-    @GestureState private var pressing = false
+    @State private var pressedAt: Date?
+    @State private var holding = false
+    @State private var holdTimer: Task<Void, Never>?
 
     var body: some View {
-        let active: Bool = jarvis.pushToTalkActive
-        let tint: Color = active ? Holo.green : Holo.cyan
-        let fill: Color = tint.opacity(active ? 0.22 : 0.08)
+        let ko: Bool = jarvis.currentLanguage == .korean
+        let live: Bool = jarvis.pushToTalkActive || (jarvis.voiceState == .listening && jarvis.isAwake && !jarvis.micMuted)
+        let tint: Color = live ? Holo.green : Holo.cyan
+        let fill: Color = tint.opacity(live ? 0.22 : 0.08)
         let edge: Color = tint.opacity(0.5)
-        let icon: String = active ? "mic.circle.fill" : "mic.circle"
-        let label: String = jarvis.currentLanguage == .korean ? "말하기" : "TALK"
+        let icon: String = jarvis.pushToTalkActive ? "mic.circle.fill" : (live ? "waveform.circle.fill" : "mic.circle")
+        let label: String = live ? (ko ? "듣는 중" : "LIVE") : (ko ? "말하기" : "TALK")
         VStack(spacing: 2) {
             Image(systemName: icon)
                 .font(.system(size: 24, weight: .semibold))
@@ -412,10 +425,36 @@ struct HoldToTalkButton: View {
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 0)
-                .updating($pressing) { _, state, _ in state = true }
+                .onChanged { _ in pressBegan() }
+                .onEnded { _ in pressEnded() }
         )
-        .onChange(of: pressing) { _, down in jarvis.pushToTalk(down) }
-        .accessibilityLabel(jarvis.currentLanguage == .korean ? "누르고 있는 동안 말하기" : "Hold to talk")
+        .accessibilityLabel(ko ? "누르면 듣기 시작 · 길게 누르면 누르는 동안 듣기" : "Tap to listen · hold to talk while held")
         .accessibilityAddTraits(.isButton)
+        .accessibilityAction { jarvis.listenNow() }
+    }
+
+    private func pressBegan() {
+        guard pressedAt == nil else { return }
+        pressedAt = Date()
+        holdTimer?.cancel()
+        holdTimer = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled, pressedAt != nil else { return }
+            holding = true
+            jarvis.pushToTalk(true)
+        }
+    }
+
+    private func pressEnded() {
+        holdTimer?.cancel()
+        holdTimer = nil
+        if holding {
+            jarvis.pushToTalk(false)
+        } else {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            jarvis.listenNow()
+        }
+        holding = false
+        pressedAt = nil
     }
 }

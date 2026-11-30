@@ -3,7 +3,7 @@ import SwiftUI
 /// Settings: language, voices, models, background behaviour and setup guides.
 struct SettingsPanel: View {
     @Environment(JarvisController.self) private var jarvis
-    @State private var idleMinutes: Double = 5
+    @State private var idleMinutes: Double = 0
     @State private var showGuide = false
     @State private var echoCancellation = AudioEngineHub.voiceProcessingPreferred
     private var ko: Bool { jarvis.currentLanguage == .korean }
@@ -24,7 +24,7 @@ struct SettingsPanel: View {
                 .foregroundStyle(.white)
             }
         }
-        .onAppear { idleMinutes = Double(jarvis.records.setting("idleMinutes") ?? "5") ?? 5 }
+        .onAppear { idleMinutes = Double(jarvis.records.setting("idleMinutes") ?? "0") ?? 0 }
         .sheet(isPresented: $showGuide) { SetupGuideView().environment(jarvis) }
     }
 
@@ -118,11 +118,11 @@ struct SettingsPanel: View {
     }
 
     private var presenceSection: some View {
-        let minutes: String = "\(Int(idleMinutes))" + (ko ? "분" : " min")
+        let minutes: String = idleMinutes < 1 ? (ko ? "안 함" : "never") : "\(Int(idleMinutes))" + (ko ? "분" : " min")
         return group(ko ? "상주·백그라운드" : "Presence") {
             HStack {
                 Text(ko ? "대화 후 대기 전환까지" : "Return to standby after").font(.system(size: 13))
-                Slider(value: $idleMinutes, in: 1...60, step: 1) { _ in jarvis.records.setSetting("idleMinutes", String(Int(idleMinutes))) }
+                Slider(value: $idleMinutes, in: 0...60, step: 1) { _ in jarvis.records.setSetting("idleMinutes", String(Int(idleMinutes))) }
                 Text(minutes).font(Holo.mono(11))
             }
             Toggle(ko ? "앱 밖에서 떠 있는 홀로그램(PiP)" : "Floating hologram outside the app (PiP)", isOn: pipBinding)

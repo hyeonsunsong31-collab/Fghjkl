@@ -11,8 +11,10 @@ struct JarvisApp: App {
         WindowGroup {
             RootView()
                 .environment(jarvis)
-                .background(WindowSceneReader { scene in
-                    EmergencyWakeOverlay.shared.install(in: scene, controller: jarvis)
+                // The hidden system volume slider (the only way an app can set the volume) needs
+                // a window: the app's own one. No other window is ever created.
+                .background(WindowReader { window in
+                    DeviceControls.installVolumeView(in: window)
                 })
                 .onOpenURL { url in handle(url) }
                 .onAppear { jarvis.start() }
@@ -68,25 +70,26 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     }
 }
 
-/// Gives access to the hosting `UIWindowScene` (needed for the always-on-top wake button window).
-struct WindowSceneReader: UIViewRepresentable {
-    let onScene: (UIWindowScene) -> Void
+/// Gives access to the app's window once SwiftUI has put the view in it.
+struct WindowReader: UIViewRepresentable {
+    let onWindow: (UIWindow) -> Void
 
-    func makeUIView(context: Context) -> SceneProbeView {
-        let v = SceneProbeView()
-        v.onScene = onScene
+    func makeUIView(context: Context) -> WindowProbeView {
+        let v = WindowProbeView()
+        v.isUserInteractionEnabled = false
+        v.onWindow = onWindow
         return v
     }
 
-    func updateUIView(_ uiView: SceneProbeView, context: Context) {}
+    func updateUIView(_ uiView: WindowProbeView, context: Context) {}
 
-    final class SceneProbeView: UIView {
-        var onScene: ((UIWindowScene) -> Void)?
+    final class WindowProbeView: UIView {
+        var onWindow: ((UIWindow) -> Void)?
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if let scene = window?.windowScene {
-                let callback = onScene
-                DispatchQueue.main.async { callback?(scene) }
+            if let window {
+                let callback = onWindow
+                DispatchQueue.main.async { callback?(window) }
             }
         }
     }

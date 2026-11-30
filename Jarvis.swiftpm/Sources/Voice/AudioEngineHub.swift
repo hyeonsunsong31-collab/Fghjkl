@@ -28,11 +28,13 @@ final class AudioEngineHub: @unchecked Sendable {
         var errorDescription: String? { "The audio engine did not start" }
     }
 
-    /// User preference: echo cancellation (voice-processing I/O). On by default; the
-    /// speech watchdog turns it off when it leaves the microphone silent.
+    /// User preference: echo cancellation (voice-processing I/O). **Off by default**: on some
+    /// devices it leaves the microphone silent or keeps the engine from starting, and listening
+    /// must work everywhere. Jarvis' own voice is filtered out by the voice gate instead; the
+    /// option stays in Settings.
     static let voiceProcessingKey = "JarvisVoiceProcessing"
     static var voiceProcessingPreferred: Bool {
-        get { UserDefaults.standard.object(forKey: voiceProcessingKey) as? Bool ?? true }
+        get { UserDefaults.standard.object(forKey: voiceProcessingKey) as? Bool ?? false }
         set { UserDefaults.standard.set(newValue, forKey: voiceProcessingKey) }
     }
 

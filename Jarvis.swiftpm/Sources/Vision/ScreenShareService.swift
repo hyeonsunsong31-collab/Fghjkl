@@ -171,7 +171,7 @@ final class ScreenShareService: NSObject, PHPhotoLibraryChangeObserver {
     /// Jarvis' window as a picture (drawn at 1x to keep it cheap).
     static func windowSnapshot() -> CGImage? {
         let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
-        guard let window = windows.first(where: { $0.isKeyWindow }) ?? windows.first(where: { !($0 is PassthroughWindow) }) else { return nil }
+        guard let window = windows.first(where: { $0.isKeyWindow }) ?? windows.first else { return nil }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let renderer = UIGraphicsImageRenderer(bounds: window.bounds, format: format)

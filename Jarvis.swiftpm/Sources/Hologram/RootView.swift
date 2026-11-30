@@ -39,6 +39,10 @@ struct RootView: View {
                                 CommandDeck().frame(width: 300).frame(maxHeight: geo.size.height * 0.62)
                             }
                         }
+                    } else if jarvis.typing {
+                        // The keyboard is up: the decoration folds away so the chat and the text
+                        // field always fit above the keyboard, on any screen size.
+                        Spacer(minLength: 0)
                     } else {
                         Spacer(minLength: 0)
                         // Tap: wake up / listen afresh (never sleep). Long press: go to sleep.
@@ -82,6 +86,8 @@ struct RootView: View {
                         .zIndex(5)
                 }
             }
+            // The emergency wake button: in this window, above everything (no second window).
+            .overlay(alignment: .bottomTrailing) { EmergencyWakeLayer() }
         }
         .preferredColorScheme(.dark)
         .tint(Holo.cyan)
@@ -102,7 +108,7 @@ struct RootView: View {
     private func bottomArea(wide: Bool, height: CGFloat) -> some View {
         HStack(alignment: .bottom, spacing: 10) {
             VStack(alignment: .leading, spacing: 8) {
-                TurnCards().frame(maxHeight: height * 0.3, alignment: .bottom)
+                if !jarvis.typing { TurnCards().frame(maxHeight: height * 0.3, alignment: .bottom) }
                 ChatHologram(compact: jarvis.spaceOpen && !wide)
             }
             .frame(maxWidth: wide ? 640 : .infinity)

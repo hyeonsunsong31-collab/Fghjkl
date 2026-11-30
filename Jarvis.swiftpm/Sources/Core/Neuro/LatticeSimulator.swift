@@ -15,7 +15,8 @@ struct LatticeTickStats: Equatable {
 /// membrane potentials live in a sparse map. Activity is bounded by the
 /// hypothalamic event budget, so the whole brain can "idle", replay and
 /// visualise on a phone while honouring battery and thermal limits.
-final class LatticeSimulator {
+/// Confined to one serial queue by its owner (it runs off the main thread).
+final class LatticeSimulator: @unchecked Sendable {
     let connectome: ProceduralConnectome
     var threshold: Float = 0.06
     var leak: Float = 0.6
