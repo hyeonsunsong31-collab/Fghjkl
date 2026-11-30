@@ -565,6 +565,26 @@ jobs:
           if [ -n "$CRASHES" ]; then echo "CRASH REPORTS:"; for f in $CRASHES; do head -120 ~/Library/Logs/DiagnosticReports/$f; done; exit 1; fi
           echo "---- every main-thread stall sample of the run ----"
           grep -h -E "Stall sample|Stall frame" ../app-log*.txt | head -200 || true
+
+          phase "5 safe start after a crash"
+          # A start-up step that ends the app is skipped at the next launch, which starts and says so
+          # (crash-loop protection). The crash here is deliberate (CI-only launch argument).
+          t 300 xcrun simctl launch "$DEVICE" "$BUNDLE" -JarvisSkipOnboarding YES -JarvisNoMic YES -JarvisCrashTest "brain activity" || true
+          sleep 20
+          xcrun simctl spawn "$DEVICE" log stream --level info --style compact \
+            --predicate 'subsystem == "com.jarvis.local.assistant"' > ../app-log-safestart.txt 2>&1 &
+          LOGPID=$!
+          t 300 xcrun simctl launch "$DEVICE" "$BUNDLE" -JarvisSkipOnboarding YES -JarvisNoMic YES -JarvisTypeTest "make a red cube"
+          sleep 30
+          shot ../screenshot-safestart.png
+          kill $LOGPID || true
+          echo "---- app log (safe start) ----"; grep -E "Startup guard|Type test|Input handled|crash" ../app-log-safestart.txt | head -20 || true
+          echo "---- the crash report the app kept ----"; head -12 "$DATA/Documents/Jarvis/Logs/previous-crash.txt" 2>/dev/null || true
+          grep -q "Startup guard: the previous launch ended during brain activity" ../app-log-safestart.txt && echo "CRASHED STEP FOUND ✅" || { echo "CRASHED STEP NOT FOUND ❌"; exit 1; }
+          grep -q "Startup guard: skipping brain activity" ../app-log-safestart.txt && echo "CRASHED STEP SKIPPED ✅" || { echo "CRASHED STEP NOT SKIPPED ❌"; exit 1; }
+          grep -q "Input handled (text)" ../app-log-safestart.txt && echo "THE APP WORKS AFTER THE CRASH ✅" || { echo "THE APP DOES NOT WORK AFTER THE CRASH ❌"; exit 1; }
+          grep -q "Fatal error" "$DATA/Documents/Jarvis/Logs/previous-crash.txt" && echo "SWIFT'S CRASH MESSAGE KEPT ✅" || echo "::warning::the crash report has no Swift fatal-error line"
+          t 60 xcrun simctl terminate "$DEVICE" "$BUNDLE" || true
       - name: Upload build log and screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -588,6 +608,7 @@ jobs:
             screenshot-touch-typed.png
             screenshot-touch-check.png
             screenshot-analyzer.png
+            screenshot-safestart.png
             app-log.txt
             app-log-begin.txt
             app-log-music.txt
@@ -601,4 +622,5 @@ jobs:
             app-log-narrow.txt
             app-log-touch.txt
             app-log-analyzer.txt
+            app-log-safestart.txt
             axe-install.txt
