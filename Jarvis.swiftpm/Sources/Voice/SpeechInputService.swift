@@ -216,6 +216,8 @@ final class SpeechInputService {
     private var automaticSwitches = 0
     private var unavailableSince: [DetectedLanguage: Date] = [:]
     private var analyzerFailures = 0
+    /// SpeechAnalyzer lacked the preferred language once and listens in the other one (once only).
+    private var analyzerSwitchedLanguage = false
     /// Speech onsets the level detector found, and when listening (re)started: speech that is
     /// heard as sound but never becomes words means the recogniser is not working.
     private var speechOnsets = 0
@@ -578,6 +580,14 @@ final class SpeechInputService {
         analyzerFailures += 1
         Log.voice.error("SpeechAnalyzer failed: \(problem, privacy: .public)")
         onDiagnostic?("SpeechAnalyzer problem: " + problem)
+        // A language it cannot do (in automatic mode): listen in the other one rather than not at all.
+        if problem.contains("does not support"), languageMode == .auto, session.language == preferredLanguage, !analyzerSwitchedLanguage {
+            analyzerSwitchedLanguage = true
+            preferredLanguage = Self.other(session.language)
+            onDiagnostic?("SpeechAnalyzer: listening in \(preferredLanguage.rawValue) instead")
+            restartAll()
+            return
+        }
         if analyzerFailures >= 3 && engineChoice != "analyzer" && automaticSwitches < 3 && SFSpeechRecognizer.authorizationStatus() == .authorized {
             // Back to the classic recogniser (it may have become available again).
             automaticSwitches += 1
