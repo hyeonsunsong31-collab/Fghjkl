@@ -23,7 +23,7 @@ private final class AudioRouter: @unchecked Sendable {
     }
 
     private let lock = NSLock()
-    private var requests: [DetectedLanguage: SFSpeechAudioBufferRecognitionRequest] = [:]
+    private var requests: [DetectedLanguage: RecognitionAudioSink] = [:]
     private var vad = VoiceActivityDetector()
     private var lastMeterTime: Double = 0
     private var lastBufferTime: Double = 0
@@ -32,7 +32,7 @@ private final class AudioRouter: @unchecked Sendable {
     var onVAD: ((VoiceActivityDetector.Event) -> Void)?
     var onLevel: ((Float) -> Void)?
 
-    func setRequest(_ request: SFSpeechAudioBufferRecognitionRequest?, for language: DetectedLanguage) {
+    func setRequest(_ request: RecognitionAudioSink?, for language: DetectedLanguage) {
         lock.lock(); requests[language] = request; lock.unlock()
     }
 
@@ -82,6 +82,12 @@ private final class AudioRouter: @unchecked Sendable {
     }
 }
 
+/// Lets a recogniser be read on another thread (its properties, not its tasks).
+private final class RecognizerBox: @unchecked Sendable {
+    let recognizer: SFSpeechRecognizer
+    init(_ recognizer: SFSpeechRecognizer) { self.recognizer = recognizer }
+}
+
 /// A recognition error reduced to plain values (safe to pass between threads and to log).
 private struct SpeechFailure {
     let domain: String
@@ -93,6 +99,12 @@ private struct SpeechFailure {
         domain = ns.domain
         code = ns.code
         message = ns.localizedDescription
+    }
+
+    init(domain: String, code: Int, message: String) {
+        self.domain = domain
+        self.code = code
+        self.message = message
     }
 
     /// "No speech detected": the normal end of a session that heard silence.
@@ -130,17 +142,38 @@ final class SpeechInputService {
 
     private final class Session: @unchecked Sendable {
         let language: DetectedLanguage
-        let request: SFSpeechAudioBufferRecognitionRequest
+        /// Classic recogniser (SFSpeechRecognizer) …
+        let request: SFSpeechAudioBufferRecognitionRequest?
+        /// … or iOS 26's SpeechAnalyzer.
+        let analyzer: AnalyzerSession?
         let onDevice: Bool
         var task: SFSpeechRecognitionTask?
         var latest: Hypothesis?
         var ended = false
         let started = Date()
-        init(language: DetectedLanguage, request: SFSpeechAudioBufferRecognitionRequest, onDevice: Bool) {
+        init(language: DetectedLanguage, request: SFSpeechAudioBufferRecognitionRequest?, analyzer: AnalyzerSession? = nil, onDevice: Bool) {
             self.language = language
             self.request = request
+            self.analyzer = analyzer
             self.onDevice = onDevice
         }
+        func endAudio() {
+            request?.endAudio()
+            analyzer?.endAudio()
+        }
+        func cancel() {
+            task?.cancel()
+            analyzer?.cancel()
+        }
+    }
+
+    /// Which recogniser turns speech into words.
+    enum Engine: String {
+        /// SFSpeechRecognizer: Korean and English side by side.
+        case classic
+        /// iOS 26 SpeechAnalyzer: one language at a time; used when the classic one is unavailable
+        /// or keeps failing on this device (or when chosen in the input check).
+        case analyzer
     }
 
     /// Per-language recovery state.
@@ -173,6 +206,24 @@ final class SpeechInputService {
     var onSpeechActivity: ((Bool) -> Void)?
     var onLevel: ((Float) -> Void)?
     var onError: ((String) -> Void)?
+    /// One line for the input check (what the recogniser is doing; never the user's words).
+    var onDiagnostic: ((String) -> Void)?
+
+    /// The recogniser in use, and what the user chose ("auto", "classic", "analyzer").
+    private(set) var engine: Engine = .classic
+    static let engineKey = "JarvisRecogniser"
+    private var engineChoice: String { UserDefaults.standard.string(forKey: Self.engineKey) ?? "auto" }
+    private var automaticSwitches = 0
+    private var unavailableSince: [DetectedLanguage: Date] = [:]
+    private var analyzerFailures = 0
+    /// Speech onsets the level detector found, and when listening (re)started: speech that is
+    /// heard as sound but never becomes words means the recogniser is not working.
+    private var speechOnsets = 0
+    private var listeningSince = Date()
+    /// `supportsOnDeviceRecognition` per language. Reading it asks the speech service
+    /// synchronously (CI caught it holding the main thread for 1.6 s, on every new session), so it
+    /// is read once, off the main thread, and kept.
+    private var onDeviceSupport: [DetectedLanguage: Bool] = [:]
 
     var mode: ListeningMode = .wakeOnly { didSet { if oldValue != mode && isRunning { restartAll() } } }
     var languageMode: LanguageMode = .auto { didSet { if oldValue != languageMode && isRunning { restartAll() } } }
@@ -209,6 +260,7 @@ final class SpeechInputService {
         if let en = SFSpeechRecognizer(locale: Locale(identifier: "en-GB")) { r[.english] = en }
         if let ko = SFSpeechRecognizer(locale: Locale(identifier: "ko-KR")) { r[.korean] = ko }
         recognizers = r
+        if UserDefaults.standard.string(forKey: Self.engineKey) == "analyzer" && AnalyzerSupport.deviceSupported { engine = .analyzer }
         router.onVAD = { [weak self] event in self?.handleVAD(event) }
         router.onLevel = { [weak self] level in self?.onLevel?(level) }
     }
@@ -248,10 +300,20 @@ final class SpeechInputService {
         state = .starting
         if !isAuthorized { _ = await requestAuthorization() }
         guard wantsRunning else { state = .off; return }
-        guard isAuthorized else {
-            state = .denied
-            onError?("음성 인식·마이크 권한이 꺼져 있습니다 (설정 › Swift Playground) · Speech or microphone permission denied")
-            return
+        if !isAuthorized {
+            let micAllowed: Bool = AVAudioApplication.shared.recordPermission == .granted
+            // Without the speech permission the classic recogniser cannot run; SpeechAnalyzer may.
+            if micAllowed && AnalyzerSupport.deviceSupported && engineChoice != "classic" {
+                if engine != .analyzer {
+                    engine = .analyzer
+                    onDiagnostic?("Speech permission is off: trying SpeechAnalyzer")
+                }
+            } else {
+                state = .denied
+                onDiagnostic?("Permission missing: microphone=\(micAllowed) speech=\(SFSpeechRecognizer.authorizationStatus() == .authorized)")
+                onError?("음성 인식·마이크 권한이 꺼져 있습니다 (설정 › Swift Playground) · Speech or microphone permission denied")
+                return
+            }
         }
         let hub = AudioEngineHub.shared
         let router = self.router
@@ -290,15 +352,43 @@ final class SpeechInputService {
             state = .off
             return
         }
+        if onDeviceSupport.isEmpty { await loadOnDeviceSupport() }
+        guard wantsRunning else {
+            hub.setMicrophoneCapture(false)
+            state = .off
+            return
+        }
         isRunning = true
         state = .listening
         router.resetHealth()
+        speechOnsets = 0
+        listeningSince = Date()
         let languages: String = wantedLanguages.map { $0.rawValue }.joined(separator: "+")
-        Log.voice.info("Listening started (\(languages, privacy: .public))")
+        let engineName: String = engine.rawValue
+        Log.voice.info("Listening started (\(languages, privacy: .public), \(engineName, privacy: .public))")
+        onDiagnostic?("Listening started: \(languages), recogniser \(engineName)")
         CrashLog.breadcrumb("speech: starting recognizers")
         beginAll()
         startWatchdog()
         CrashLog.breadcrumb("speech: listening")
+    }
+
+    /// Read each recogniser's on-device support on a background thread.
+    private func loadOnDeviceSupport() async {
+        var found: [DetectedLanguage: Bool] = [:]
+        for (language, recognizer) in recognizers {
+            let box = RecognizerBox(recognizer)
+            let supported: Bool = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    c.resume(returning: box.recognizer.supportsOnDeviceRecognition)
+                }
+            }
+            found[language] = supported
+        }
+        onDeviceSupport = found
+        let summary: String = found.keys.sorted { $0.rawValue < $1.rawValue }.map { "\($0.rawValue)=\(found[$0] == true)" }.joined(separator: " ")
+        Log.voice.info("On-device recognition: \(summary, privacy: .public)")
+        onDiagnostic?("On-device recognition: " + summary)
     }
 
     /// Make sure Jarvis is listening (start it, or with `restart` begin recognition afresh).
@@ -344,16 +434,18 @@ final class SpeechInputService {
     /// Languages to listen for right now.
     private var wantedLanguages: [DetectedLanguage] {
         var list: [DetectedLanguage]
+        // SpeechAnalyzer gives no confidence to choose between two languages: one at a time.
+        let single: Bool = oneLanguageAtATime || engine == .analyzer
         switch languageMode {
         case .english:
             list = [.english]
         case .korean:
             // While asleep also catch the English wake phrase, unless only one recogniser can run.
-            list = (mode == .wakeOnly && !oneLanguageAtATime) ? [.korean, .english] : [.korean]
+            list = (mode == .wakeOnly && !single) ? [.korean, .english] : [.korean]
         case .auto:
-            list = oneLanguageAtATime ? [preferredLanguage] : [preferredLanguage, Self.other(preferredLanguage)]
+            list = single ? [preferredLanguage] : [preferredLanguage, Self.other(preferredLanguage)]
         }
-        list = list.filter { recognizers[$0] != nil }
+        if engine == .classic { list = list.filter { recognizers[$0] != nil } }
         let now = Date()
         let enabled = list.filter { (health[$0]?.disabledUntil ?? .distantPast) <= now }
         return enabled.isEmpty ? Array(list.prefix(1)) : enabled
@@ -368,15 +460,31 @@ final class SpeechInputService {
     private func begin(_ language: DetectedLanguage) {
         pendingBegins[language]?.cancel()
         pendingBegins[language] = nil
-        guard isRunning, !finalizing, sessions[language] == nil, let recognizer = recognizers[language] else { return }
+        guard isRunning, !finalizing, sessions[language] == nil else { return }
+        if engine == .analyzer {
+            beginAnalyzer(language)
+            return
+        }
+        guard let recognizer = recognizers[language] else { return }
         guard recognizer.isAvailable else {
+            // Unavailable (Dictation off, no speech model and no network…): never wait silently.
+            let since: Date = unavailableSince[language] ?? Date()
+            unavailableSince[language] = since
+            let waited: Double = Date().timeIntervalSince(since)
+            if waited > 4 {
+                unavailableSince[language] = Date()
+                classicUnavailable(language, waited: waited)
+                // Switched to SpeechAnalyzer: its sessions are already on their way.
+                if engine != .classic { return }
+            }
             scheduleBegin(language, after: 1.5)
             return
         }
+        unavailableSince[language] = nil
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         let useServer: Bool = health[language]?.useServer ?? false
-        let onDevice: Bool = recognizer.supportsOnDeviceRecognition && !useServer
+        let onDevice: Bool = (onDeviceSupport[language] ?? false) && !useServer
         request.requiresOnDeviceRecognition = onDevice
         request.addsPunctuation = true
         request.taskHint = .dictation
@@ -414,8 +522,123 @@ final class SpeechInputService {
     private func end(_ language: DetectedLanguage) {
         guard let s = sessions.removeValue(forKey: language) else { return }
         router.setRequest(nil, for: language)
-        s.request.endAudio()
-        s.task?.cancel()
+        s.endAudio()
+        s.cancel()
+    }
+
+    /// A SpeechAnalyzer session for one utterance.
+    private func beginAnalyzer(_ language: DetectedLanguage) {
+        let analyzer = AnalyzerSession(language: language)
+        let session = Session(language: language, request: nil, analyzer: analyzer, onDevice: true)
+        sessions[language] = session
+        router.setRequest(analyzer, for: language)
+        analyzer.start(onUpdate: { [weak self] (text: String, isFinal: Bool) in
+            let hypothesis = Hypothesis(text: text, confidence: 0.8, isFinal: isFinal)
+            DispatchQueue.main.async {
+                self?.handle(hypothesis, failure: nil, session: session)
+            }
+        }, onEnd: { [weak self] (problem: String?) in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let problem {
+                    self.analyzerFailed(problem, session: session)
+                } else if self.sessions[language] === session, !session.ended {
+                    // Finished without a final result (nothing heard): a normal end.
+                    self.handle(Hypothesis(text: "", confidence: 0, isFinal: true), failure: nil, session: session)
+                }
+            }
+        })
+    }
+
+    /// The classic recogniser stayed unavailable: say so, and use SpeechAnalyzer if possible.
+    private func classicUnavailable(_ language: DetectedLanguage, waited: Double) {
+        let secs = Int(waited)
+        Log.voice.error("Speech \(language.rawValue, privacy: .public): recogniser unavailable for \(secs, privacy: .public) s")
+        onDiagnostic?("Classic recogniser \(language.rawValue) unavailable for \(secs) s")
+        if switchToAnalyzer(reason: "the classic recogniser is unavailable") { return }
+        onError?("음성 인식기를 쓸 수 없습니다. 설정 › 일반 › 키보드 › 받아쓰기를 켜 주십시오 · The speech recogniser is unavailable; please turn on Dictation (Settings › General › Keyboard).")
+    }
+
+    /// Automatic switch to SpeechAnalyzer (at most twice per launch, never against the user's choice).
+    @discardableResult
+    private func switchToAnalyzer(reason: String) -> Bool {
+        guard engine == .classic, engineChoice != "classic", AnalyzerSupport.deviceSupported, automaticSwitches < 2 else { return false }
+        automaticSwitches += 1
+        engine = .analyzer
+        analyzerFailures = 0
+        Log.voice.error("Switching to SpeechAnalyzer: \(reason, privacy: .public)")
+        onDiagnostic?("Switched to SpeechAnalyzer: " + reason)
+        restartAll()
+        return true
+    }
+
+    /// A SpeechAnalyzer session failed.
+    private func analyzerFailed(_ problem: String, session: Session) {
+        guard sessions[session.language] === session else { return }
+        analyzerFailures += 1
+        Log.voice.error("SpeechAnalyzer failed: \(problem, privacy: .public)")
+        onDiagnostic?("SpeechAnalyzer problem: " + problem)
+        if analyzerFailures >= 3 && engineChoice != "analyzer" && automaticSwitches < 3 && SFSpeechRecognizer.authorizationStatus() == .authorized {
+            // Back to the classic recogniser (it may have become available again).
+            automaticSwitches += 1
+            engine = .classic
+            onDiagnostic?("Back to the classic recogniser")
+            restartAll()
+            return
+        }
+        if analyzerFailures == 3 {
+            state = .failed("SpeechAnalyzer")
+            onError?("음성 인식이 계속 실패합니다: \(problem) · Speech recognition keeps failing: \(problem)")
+        }
+        sessionEnded(session, failure: SpeechFailure(domain: "SpeechAnalyzer", code: analyzerFailures, message: problem))
+    }
+
+    /// The input check's "switch recogniser": the other engine, remembered from now on.
+    func switchEngine() {
+        let next: Engine = engine == .classic ? .analyzer : .classic
+        if next == .analyzer && !AnalyzerSupport.deviceSupported {
+            onDiagnostic?("SpeechAnalyzer is not available on this device")
+            onError?("이 기기에서는 SpeechAnalyzer를 쓸 수 없습니다 · SpeechAnalyzer is not available on this device.")
+            return
+        }
+        engine = next
+        analyzerFailures = 0
+        UserDefaults.standard.set(next.rawValue, forKey: Self.engineKey)
+        onDiagnostic?("Recogniser switched by hand: " + next.rawValue)
+        if isRunning { restartAll() } else { Task { await start() } }
+    }
+
+    /// The recogniser, for the input check.
+    var diagnosticsSummary: String {
+        var parts: [String] = [engine == .classic ? "classic (SFSpeechRecognizer)" : "SpeechAnalyzer (iOS 26)"]
+        if engine == .classic {
+            let available: String = recognizers.keys.sorted { $0.rawValue < $1.rawValue }
+                .map { "\($0.rawValue)=\(recognizers[$0]?.isAvailable == true ? "ok" : "UNAVAILABLE")" }
+                .joined(separator: " ")
+            parts.append(available)
+        } else {
+            parts.append(AnalyzerSupport.deviceSupported ? "device ok" : "device NOT supported")
+            parts.append(AnalyzerSupport.status)
+        }
+        let active: String = sessions.keys.map { $0.rawValue }.sorted().joined(separator: "+")
+        parts.append("sessions: " + (active.isEmpty ? "none" : active))
+        if oneLanguageAtATime { parts.append("one language at a time") }
+        parts.append("choice: " + engineChoice)
+        return parts.joined(separator: " · ")
+    }
+
+    /// The microphone signal, for the input check.
+    var microphoneSummary: String {
+        let h = router.health()
+        let hub = AudioEngineHub.shared
+        var parts: [String] = [hub.isCapturing ? "capturing" : (hub.isRunning ? "engine on, mic tap OFF" : "engine OFF")]
+        parts.append("\(h.buffers) buffers")
+        parts.append(String(format: "last %.1f s ago", h.sinceLastBuffer))
+        parts.append(String(format: "sound %.1f s ago", h.sinceLastSound))
+        if h.speaking { parts.append("speech now") }
+        if hub.voiceProcessingEnabled { parts.append("echo cancellation on") }
+        parts.append("onsets \(speechOnsets)")
+        return parts.joined(separator: " · ")
     }
 
     private func cancelAll() {
@@ -425,8 +648,8 @@ final class SpeechInputService {
         pendingBegins.removeAll()
         router.clearRequests()
         for s in sessions.values {
-            s.request.endAudio()
-            s.task?.cancel()
+            s.endAudio()
+            s.cancel()
         }
         sessions.removeAll()
     }
@@ -573,12 +796,16 @@ final class SpeechInputService {
     /// CI: listen to audio given to `feedTestAudio` instead of the microphone (the CI machine
     /// has none) — the real recognisers, endpointing, language choice and delivery. False when
     /// speech recognition is not authorised here.
-    func startFeedOnly() -> Bool {
+    func startFeedOnly() async -> Bool {
         let status = SFSpeechRecognizer.authorizationStatus()
         let raw: Int = status.rawValue
         let available: String = recognizers.map { "\($0.key.rawValue)=\($0.value.isAvailable)" }.sorted().joined(separator: " ")
-        Log.voice.info("Audio test: speech permission \(raw, privacy: .public), recognisers \(available, privacy: .public)")
-        guard status == .authorized else { return false }
+        let engineName: String = engine.rawValue
+        let analyzerOK: Bool = AnalyzerSupport.deviceSupported
+        Log.voice.info("Audio test: speech permission \(raw, privacy: .public), recognisers \(available, privacy: .public), engine \(engineName, privacy: .public), SpeechAnalyzer \(analyzerOK, privacy: .public)")
+        if engine == .analyzer && !analyzerOK { return false }
+        guard status == .authorized || engine == .analyzer else { return false }
+        if onDeviceSupport.isEmpty { await loadOnDeviceSupport() }
         wantsRunning = true
         isRunning = true
         state = .listening
@@ -624,6 +851,7 @@ final class SpeechInputService {
             let secs = String(format: "%.1f", lived)
             let count: Int = h.quickFailures
             Log.voice.error("Speech \(language.rawValue, privacy: .public) stopped after \(secs, privacy: .public)s: \(what, privacy: .public) (x\(count, privacy: .public))")
+            onDiagnostic?("Recognition \(language.rawValue) stopped after \(secs) s: \(what) (x\(count))")
             // A recogniser that dies right away while the other one runs: they may be cancelling each other.
             if !sessions.isEmpty { noteConflict() }
             if h.quickFailures >= 3 && session.onDevice && !h.useServer {
@@ -668,6 +896,8 @@ final class SpeechInputService {
 
     private func reportFailure(_ failure: SpeechFailure?) {
         let code: String = failure?.summary ?? "-"
+        onDiagnostic?("Classic recogniser keeps failing: " + code)
+        if engine == .classic && switchToAnalyzer(reason: "the classic recogniser keeps failing (\(code))") { return }
         state = .failed(code)
         onError?("음성 인식이 계속 실패합니다 (\(code)). 설정 › 일반 › 키보드 › 받아쓰기가 켜져 있는지 확인해 주십시오 · Speech recognition keeps failing; make sure Dictation is on.")
     }
@@ -680,11 +910,24 @@ final class SpeechInputService {
             onSpeechActivity?(true)
         case .speechEnded(let duration):
             onSpeechActivity?(false)
+            if duration > 0.4 { noteSpeechOnset() }
             guard isRunning, !pushToTalkActive else { return }
             // Wake-only sessions keep running: the wake phrase is matched on partial results as
             // they arrive, and cutting a session at the end of speech could drop a slow
             // recogniser's "…Jarvis". The watchdog recycles long sessions instead.
             if mode == .conversation && duration > 0.25 { finalize() }
+        }
+    }
+
+    /// Sound that looked like speech ended. Several of them and still no words at all: the
+    /// recogniser is deaf on this device, so try the other one.
+    private func noteSpeechOnset() {
+        speechOnsets += 1
+        guard isRunning, !heardAnything, speechOnsets >= 6, Date().timeIntervalSince(listeningSince) > 45 else { return }
+        if engine == .classic {
+            switchToAnalyzer(reason: "speech was heard as sound but no words came back")
+        } else if speechOnsets == 6 {
+            onDiagnostic?("SpeechAnalyzer hears sound but returns no words")
         }
     }
 
@@ -704,7 +947,7 @@ final class SpeechInputService {
         guard mode == .conversation, !finalizing, !sessions.isEmpty else { return }
         finalizing = true
         router.clearRequests()
-        for s in sessions.values { s.request.endAudio() }
+        for s in sessions.values { s.endAudio() }
         finalizeDeadline?.cancel()
         finalizeDeadline = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 1_400_000_000)

@@ -10,11 +10,16 @@ struct JarvisApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                // CI: emulate a narrow window (the Swift Playground preview pane, Split View).
+                .frame(maxWidth: Self.testWidth)
                 .environment(jarvis)
                 // The hidden system volume slider (the only way an app can set the volume) needs
                 // a window: the app's own one. No other window is ever created.
                 .background(WindowReader { window in
                     DeviceControls.installVolumeView(in: window)
+                    KeyboardWatcher.shared.start(window: window)
+                    let size = window.bounds.size
+                    InputDiagnostics.shared.note("Window \(Int(size.width))×\(Int(size.height)) pt")
                 })
                 .onOpenURL { url in handle(url) }
                 .onAppear { jarvis.start() }
@@ -31,6 +36,12 @@ struct JarvisApp: App {
                 break
             }
         }
+    }
+
+    /// `-JarvisNarrowWidth 400` lays the app out in a window that narrow (tests); otherwise full width.
+    static var testWidth: CGFloat {
+        let width = UserDefaults.standard.double(forKey: "JarvisNarrowWidth")
+        return width > 0 ? CGFloat(width) : .infinity
     }
 
     /// jarvis://wake · jarvis://ask?text=… · jarvis://open3d · jarvis://bridge?status=…

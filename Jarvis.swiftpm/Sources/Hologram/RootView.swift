@@ -12,6 +12,9 @@ struct RootView: View {
     var body: some View {
         GeometryReader { geo in
             let wide = geo.size.width > 760
+            // While typing: if the keyboard still covers the bottom of the app (a host that does not
+            // make room for it), lift the content above it.
+            let lift: CGFloat = jarvis.typing ? min(geo.size.height * 0.55, KeyboardWatcher.shared.overlap(with: geo.frame(in: .global))) : 0
             ZStack {
                 // Background: 3D workshop or animated hex field.
                 if jarvis.spaceOpen {
@@ -64,6 +67,11 @@ struct RootView: View {
                 }
                 .padding(.horizontal, wide ? 18 : 10)
                 .padding(.vertical, 8)
+                .padding(.bottom, lift)
+                .onChange(of: lift) { _, value in
+                    InputDiagnostics.shared.keyboardLift = value
+                    if value > 0 { InputDiagnostics.shared.note("Keyboard covered the app: content lifted \(Int(value)) pt") }
+                }
 
                 // Live vision and screen sharing, beside the command deck when the 3D space is open.
                 if jarvis.vision.isOn || jarvis.screenShare.isSharing {
@@ -87,12 +95,19 @@ struct RootView: View {
                 }
             }
             // The emergency wake button: in this window, above everything (no second window).
-            .overlay(alignment: .bottomTrailing) { EmergencyWakeLayer() }
+            // On a narrow screen the chat spans the width: the button sits above its input rows.
+            .overlay(alignment: .bottomTrailing) { EmergencyWakeLayer(bottom: wide ? 116 : 160) }
         }
         .preferredColorScheme(.dark)
         .tint(Holo.cyan)
         // SwiftUI's own URL opener is the most reliable route out of a Swift Playground-hosted app.
         .onAppear { URLOpener.swiftUIOpen = openURL }
+        // The input check: tap the status line under the chat.
+        .sheet(isPresented: inputCheckBinding) { InputCheckView().environment(jarvis) }
+    }
+
+    private var inputCheckBinding: Binding<Bool> {
+        Binding(get: { jarvis.showInputCheck }, set: { jarvis.showInputCheck = $0 })
     }
 
     /// Screen area the HUD covers while the 3D space is open (status bar, command deck,

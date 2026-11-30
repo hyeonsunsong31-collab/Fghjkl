@@ -36,10 +36,12 @@ enum SelfCheck {
 
     static func run(_ c: JarvisController, korean ko: Bool) async -> Report {
         var items: [Item] = []
+        items.append(Item(level: .ok, text: (ko ? "실행 중인 빌드: " : "Running build: ") + BuildInfo.version))
         items.append(microphone(ko))
         items.append(speechPermission(ko))
-        items += recognisers(ko)
+        items += await recognisers(ko)
         items.append(await listening(c, ko))
+        items += input(c, ko)
         items.append(languageModel(ko))
         items += await vision(c, ko)
         items.append(photos(ko))
@@ -77,25 +79,58 @@ enum SelfCheck {
         }
     }
 
-    private static func recognisers(_ ko: Bool) -> [Item] {
+    struct RecogniserProbe: Sendable {
+        var exists: Bool
+        var available: Bool
+        var onDevice: Bool
+    }
+
+    /// The classic recognisers' state, read off the main thread (asking whether on-device
+    /// recognition is supported waits for the speech service).
+    private static func recognisers(_ ko: Bool) async -> [Item] {
         var items: [Item] = []
         let languages: [(id: String, en: String, ko: String)] = [("ko-KR", "Korean", "한국어"), ("en-GB", "English", "영어")]
         for lang in languages {
             let name: String = ko ? lang.ko : lang.en
-            guard let recogniser = SFSpeechRecognizer(locale: Locale(identifier: lang.id)) else {
+            let id: String = lang.id
+            let found: RecogniserProbe = await withCheckedContinuation { (c: CheckedContinuation<RecogniserProbe, Never>) in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    guard let r = SFSpeechRecognizer(locale: Locale(identifier: id)) else {
+                        c.resume(returning: RecogniserProbe(exists: false, available: false, onDevice: false))
+                        return
+                    }
+                    c.resume(returning: RecogniserProbe(exists: true, available: r.isAvailable, onDevice: r.supportsOnDeviceRecognition))
+                }
+            }
+            guard found.exists else {
                 items.append(Item(level: .problem, text: ko ? "\(name) 음성 인식기가 이 기기에 없습니다" : "No \(name) speech recogniser on this device"))
                 continue
             }
-            if !recogniser.isAvailable {
+            if !found.available {
                 items.append(Item(level: .warning, text: ko ? "\(name) 음성 인식기를 지금 쓸 수 없습니다 (잠시 후 다시 시도합니다)"
                                                             : "The \(name) recogniser is unavailable right now (it is retried)"))
-            } else if !recogniser.supportsOnDeviceRecognition {
+            } else if !found.onDevice {
                 items.append(Item(level: .warning, text: ko ? "\(name) 기기 내 인식 모델이 아직 없습니다 — 설정 › 일반 › 키보드 › 받아쓰기를 켜면 내려받습니다"
                                                             : "The on-device \(name) model is missing — turning on Settings › General › Keyboard › Dictation downloads it"))
             } else {
                 items.append(Item(level: .ok, text: ko ? "\(name) 음성 인식: 기기 안에서 작동" : "\(name) speech recognition: on device"))
             }
         }
+        return items
+    }
+
+    /// What the input check shows: the recogniser in use, the microphone signal, the text field.
+    private static func input(_ c: JarvisController, _ ko: Bool) -> [Item] {
+        let d = InputDiagnostics.shared
+        var items: [Item] = []
+        items.append(Item(level: .ok, text: (ko ? "인식기: " : "Recogniser: ") + c.speechInput.diagnosticsSummary))
+        items.append(Item(level: .ok, text: (ko ? "마이크 신호: " : "Microphone signal: ") + c.speechInput.microphoneSummary))
+        let words: String = d.lastWords.map { d.stamp($0) } ?? (ko ? "아직 없음" : "none yet")
+        items.append(Item(level: d.lastWords == nil ? .warning : .ok, text: (ko ? "마지막으로 알아들은 말: " : "Last words recognised: ") + words))
+        let narrow: Bool = d.fieldSize.contains("narrow")
+        items.append(Item(level: narrow ? .problem : .ok, text: (ko ? "입력칸: " : "Text field: ") + d.fieldSize))
+        items.append(Item(level: .ok, text: ko ? "자세한 입력 점검: 대화창 아래 상태 줄을 누르십시오 (Logs › input.txt)"
+                                                : "Full input check: tap the status line under the chat (Logs › input.txt)"))
         return items
     }
 

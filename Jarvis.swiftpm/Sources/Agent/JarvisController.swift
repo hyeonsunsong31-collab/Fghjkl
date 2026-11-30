@@ -86,6 +86,8 @@ final class JarvisController {
         var reason: String
     }
     var recentlyIgnored: IgnoredSpeech?
+    /// The input check sheet (tap the status line under the chat).
+    var showInputCheck = false
     @ObservationIgnored private var ignoredClear: Task<Void, Never>?
     @ObservationIgnored private var listenSupervisor: Task<Void, Never>?
     @ObservationIgnored private var lastListenAttempt = Date.distantPast
@@ -205,6 +207,7 @@ final class JarvisController {
         if let text = defaults.string(forKey: "JarvisAudioTest"), !text.isEmpty { runAudioTest(text) }
         if let text = defaults.string(forKey: "JarvisStudioTest"), !text.isEmpty { runStudioTest(text) }
         if defaults.bool(forKey: "JarvisVisionTest") { runVisionTest() }
+        if defaults.bool(forKey: "JarvisLogTargets") { logTouchTargets() }
         if defaults.bool(forKey: "JarvisAttachmentTest") { runAttachmentTest() }
         // Scripted conversation for automated end-to-end tests, e.g.
         // `-JarvisScript "open the 3D space || make three red cubes || clone it twice"`.
@@ -476,11 +479,15 @@ final class JarvisController {
         speechInput.onPartial = { [weak self] text in
             guard let self else { return }
             self.partialTranscript = text
+            self.noteWordsHeard()
             self.checkBargeIn(partial: text)
         }
         speechInput.onUtterance = { [weak self] text, language, confidence in
             guard let self else { return }
             self.partialTranscript = ""
+            self.noteWordsHeard()
+            let conf = String(format: "%.2f", confidence)
+            InputDiagnostics.shared.note("Speech recognised: \(text.count) characters, \(language.rawValue), confidence \(conf)")
             self.handleHeard(text, language: language, confidence: confidence)
         }
         speechInput.onState = { [weak self] state in
@@ -488,6 +495,7 @@ final class JarvisController {
             self.voiceState = state
             let name: String = String(describing: state)
             Log.voice.info("Voice state: \(name, privacy: .public)")
+            InputDiagnostics.shared.note("Voice: " + name)
         }
         speechInput.onNothingHeard = { [weak self] in
             guard let self else { return }
@@ -499,7 +507,12 @@ final class JarvisController {
             if speaking && self.speech.isSpeaking { self.possibleBargeIn = true }
         }
         speechInput.onLevel = { [weak self] level in self?.updateLevel(level) }
-        speechInput.onError = { [weak self] message in self?.reportVoiceProblem(message) }
+        speechInput.onError = { [weak self] message in
+            InputDiagnostics.shared.lastError = message
+            InputDiagnostics.shared.note("Voice problem: " + message)
+            self?.reportVoiceProblem(message)
+        }
+        speechInput.onDiagnostic = { line in InputDiagnostics.shared.note(line) }
 
         speech.onSpeakingChanged = { [weak self] speaking in
             guard let self else { return }
@@ -517,6 +530,15 @@ final class JarvisController {
         }
 
         hands.onEvents = { [weak self] events in self?.handleHandEvents(events) }
+    }
+
+    /// Words came from the recogniser (for the input check; at most one entry every 3 s).
+    private func noteWordsHeard() {
+        let diagnostics = InputDiagnostics.shared
+        let now = Date()
+        let previous: Date = diagnostics.lastWords ?? .distantPast
+        diagnostics.lastWords = now
+        if now.timeIntervalSince(previous) > 3 { diagnostics.note("Hearing words") }
     }
 
     /// Without echo cancellation the microphone heard Jarvis' own sentence: once it has finished
@@ -563,12 +585,13 @@ final class JarvisController {
         CrashLog.breadcrumb("awake")
     }
 
-    /// The onboarding "Begin" button: remember onboarding, close the card and wake up.
+    /// The onboarding "Begin" button: remember onboarding, close the card, wake up and answer
+    /// ("Jarvis at your service, sir." — also when Jarvis was already awake).
     func completeOnboarding() {
         CrashLog.breadcrumb("onboarding: begin")
         records.setSetting("onboarded", "1")
         showPanel(nil)
-        wake(source: .button)
+        respondToWake(source: .button)
     }
 
     /// Speak "Jarvis at your service, sir." — always, even when already awake
@@ -651,6 +674,7 @@ final class JarvisController {
         guard !clean.isEmpty || !files.isEmpty else { return }
         if clean.isEmpty { clean = AttachmentRouting.defaultRequest(korean: currentLanguage == .korean, count: files.count) }
         if !files.isEmpty { attachments = [] }
+        InputDiagnostics.shared.note("Request received (\(modality.rawValue), \(clean.count) characters)")
         lastInteraction = Date()
         pendingLink = nil
         if !isAwake && modality != .voice { wake(source: modality, speak: false) }
@@ -689,6 +713,7 @@ final class JarvisController {
             let secs = String(format: "%.2f", Date().timeIntervalSince(started))
             let source: String = modality.rawValue
             Log.agent.info("Input handled (\(source, privacy: .public)) in \(secs, privacy: .public)s")
+            InputDiagnostics.shared.note("Request done (\(source)) in \(secs) s")
             if !self.queuedVoice.isEmpty {
                 let next = self.queuedVoice.removeFirst()
                 self.submit(next.text, modality: .voice, language: next.language, confidence: next.confidence)
@@ -701,6 +726,7 @@ final class JarvisController {
         let context = voiceContext()
         if case .drop(let reason) = VoiceGate.utterance(text, confidence: confidence, context: context) {
             Log.voice.info("Voice gate: dropped (\(reason, privacy: .public))")
+            InputDiagnostics.shared.note("Speech set aside: " + reason)
             voiceNote = reason
             noteIgnored(text, reason: reason)
             return
@@ -709,6 +735,7 @@ final class JarvisController {
         let answersQuestion: Bool = pendingConfirmation != nil && ConfirmationReply.classify(text) != nil
         if music.isPlaying && !answersQuestion && !context.pushToTalk && !JarvisController.isMeantForJarvis(text) {
             Log.voice.info("Voice gate: dropped (music)")
+            InputDiagnostics.shared.note("Speech set aside: music playing")
             voiceNote = "music"
             noteIgnored(text, reason: "music")
             return
@@ -1022,10 +1049,27 @@ final class JarvisController {
             }
             let key: Bool = window?.isKeyWindow ?? false
             let hitName: String = hit.map { String(describing: type(of: $0)) } ?? "nil"
-            Log.agent.info("Type test: field=true tappable=\(tappable, privacy: .public) hit=\(hitName, privacy: .public) keyWindow=\(key, privacy: .public) focused=\(focused, privacy: .public) typed=\(typed, privacy: .public) submitted=\(submitted, privacy: .public) via=\(method, privacy: .public)")
+            let width = Int(field.bounds.width.rounded())
+            Log.agent.info("Type test: field=true tappable=\(tappable, privacy: .public) hit=\(hitName, privacy: .public) keyWindow=\(key, privacy: .public) focused=\(focused, privacy: .public) typed=\(typed, privacy: .public) submitted=\(submitted, privacy: .public) via=\(method, privacy: .public) width=\(width, privacy: .public)")
             try? await Task.sleep(nanoseconds: 6_000_000_000)
             let worst = String(format: "%.2f", self.worstStall)
             Log.agent.info("Main thread: worst stall \(worst, privacy: .public)s")
+        }
+    }
+
+    /// CI: where to touch (window points = simulator screen points) for the real-touch test.
+    private func logTouchTargets() {
+        Task { @MainActor in
+            // Every few seconds: the layout moves while typing and when the 3D space opens.
+            for _ in 0..<12 {
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                guard let field = Self.findTextField(), let window = field.window else { continue }
+                let f: CGPoint = field.convert(CGPoint(x: field.bounds.midX, y: field.bounds.midY), to: window)
+                let t: CGRect = InputDiagnostics.shared.talkFrame
+                let s: CGRect = InputDiagnostics.shared.statusFrame
+                let line: String = "field=\(Int(f.x)),\(Int(f.y)) talk=\(Int(t.midX)),\(Int(t.midY)) status=\(Int(s.minX + 40)),\(Int(s.midY)) window=\(Int(window.bounds.width))x\(Int(window.bounds.height))"
+                Log.agent.info("Touch targets: \(line, privacy: .public)")
+            }
         }
     }
 
@@ -1108,7 +1152,7 @@ final class JarvisController {
             guard let self else { return }
             if !self.isAwake { self.wake(source: .button, speak: false) }
             self.speechInput.mode = .conversation
-            guard self.speechInput.startFeedOnly() else {
+            guard await self.speechInput.startFeedOnly() else {
                 Log.agent.info("Audio test: recognition not authorised here")
                 return
             }

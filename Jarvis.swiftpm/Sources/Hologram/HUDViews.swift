@@ -9,6 +9,8 @@ struct StatusBar: View {
             HStack(spacing: 6) {
                 Circle().fill(Holo.phaseColor(jarvis.phase)).frame(width: 8, height: 8).holoGlow(Holo.phaseColor(jarvis.phase), radius: 6)
                 HUDLabel(text: "J.A.R.V.I.S", color: Holo.cyan, size: 12)
+                // Which build is running (to tell an old copy of the project from the latest).
+                HUDLabel(text: BuildInfo.label, color: Holo.ice.opacity(0.55), size: 8)
             }
             HUDLabel(text: phaseText, color: Holo.phaseColor(jarvis.phase))
             Spacer()

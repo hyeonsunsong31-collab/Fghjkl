@@ -13,6 +13,8 @@ import os
 /// that only asked UIKit's hit-testing passed. Now there is one window and nothing above it.
 struct EmergencyWakeLayer: View {
     @Environment(JarvisController.self) private var jarvis
+    /// Distance from the bottom: above the chat's input rows and status line.
+    var bottom: CGFloat = 116
 
     var body: some View {
         // Out of the way while typing (the keyboard needs the room; Jarvis is awake anyway).
@@ -20,7 +22,7 @@ struct EmergencyWakeLayer: View {
             EmergencyWakeButton()
                 .frame(width: 64, height: 64)
                 .padding(.trailing, 14)
-                .padding(.bottom, 116)
+                .padding(.bottom, bottom)
                 .transition(.opacity)
                 .onAppear { Self.logPlacement() }
         }

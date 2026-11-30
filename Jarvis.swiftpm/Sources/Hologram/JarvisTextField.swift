@@ -30,6 +30,7 @@ struct JarvisTextField: UIViewRepresentable {
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.addTarget(context.coordinator, action: #selector(Coordinator.edited(_:)), for: .editingChanged)
+        field.onLayout = { size in InputDiagnostics.shared.fieldLaidOut(size) }
         Self.applyPlaceholder(placeholder, to: field)
         return field
     }
@@ -64,24 +65,39 @@ struct JarvisTextField: UIViewRepresentable {
         func textFieldShouldReturn(_ field: UITextField) -> Bool {
             let value = field.text ?? ""
             Log.agent.info("Input: Return pressed (\(value.count, privacy: .public) characters)")
+            InputDiagnostics.shared.note("Return pressed (\(value.count) characters)")
             parent.onSubmit(value)
             return false
         }
 
         func textFieldDidBeginEditing(_ field: UITextField) {
             Log.agent.info("Input: text field focused")
+            InputDiagnostics.shared.note("Text field focused (keyboard requested)")
             if !parent.focused { parent.focused = true }
         }
 
         func textFieldDidEndEditing(_ field: UITextField) {
+            InputDiagnostics.shared.note("Text field lost focus")
             if parent.focused { parent.focused = false }
         }
     }
 }
 
-/// A text field whose whole box takes the tap (the SwiftUI frame around it may be taller).
+/// A text field whose whole box takes the tap (the SwiftUI frame around it may be taller), and
+/// which reports its size (a field squeezed to nothing cannot be tapped).
 private final class InputTextField: UITextField {
+    var onLayout: ((CGSize) -> Void)?
+    private var reported = CGSize.zero
+
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         bounds.insetBy(dx: -8, dy: -12).contains(point)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let size = bounds.size
+        guard window != nil, abs(size.width - reported.width) > 4 || abs(size.height - reported.height) > 4 else { return }
+        reported = size
+        onLayout?(size)
     }
 }

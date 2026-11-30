@@ -107,21 +107,31 @@ struct ChatHologram: View {
         .accessibilityLabel(ko ? "첨부와 비전" : "Attachments and vision")
     }
 
+    /// Two rows, so the text field always has room: the field with send and TALK on top, the
+    /// toggles below (folded away while typing). In one row with every button, a narrow window
+    /// (the Swift Playground preview pane, Split View, a phone) squeezed the field to nothing.
     private var inputBar: some View {
-        HStack(spacing: 8) {
-            micToggle
-            voiceToggle
-            plusMenu
-            inputField
-            sendButton
-            TalkButton()
-            // On a phone the 3D and studio buttons live in the + menu, so the bar fits.
-            if sizeClass != .compact {
-                HoloIconToggle(icon: "cube.transparent", active: jarvis.spaceOpen, tint: Holo.amber, label: "3D") {
-                    jarvis.setSpaceOpen(!jarvis.spaceOpen)
-                }
-                HoloIconToggle(icon: "hammer.fill", active: jarvis.activePanel == .studio, tint: Holo.green, label: "STUDIO") {
-                    jarvis.showPanel(jarvis.activePanel == .studio ? nil : .studio)
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                plusMenu
+                inputField
+                sendButton
+                TalkButton()
+            }
+            if !jarvis.typing {
+                HStack(spacing: 8) {
+                    micToggle
+                    voiceToggle
+                    Spacer(minLength: 0)
+                    // On a phone the 3D and studio buttons live in the + menu.
+                    if sizeClass != .compact {
+                        HoloIconToggle(icon: "cube.transparent", active: jarvis.spaceOpen, tint: Holo.amber, label: "3D") {
+                            jarvis.setSpaceOpen(!jarvis.spaceOpen)
+                        }
+                        HoloIconToggle(icon: "hammer.fill", active: jarvis.activePanel == .studio, tint: Holo.green, label: "STUDIO") {
+                            jarvis.showPanel(jarvis.activePanel == .studio ? nil : .studio)
+                        }
+                    }
                 }
             }
         }
@@ -151,7 +161,7 @@ struct ChatHologram: View {
         let border: Color = Holo.cyan.opacity(focused ? 0.8 : 0.3)
         // A UIKit text field: Return (software or hardware keyboard) sends exactly what is in it.
         return JarvisTextField(text: $draft, focused: $focused, placeholder: placeholder) { text in send(text) }
-            .frame(minHeight: 24)
+            .frame(minWidth: 96, maxWidth: .infinity, minHeight: 24)
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
             .background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.35)))
@@ -161,6 +171,7 @@ struct ChatHologram: View {
             .onTapGesture { focused = true }
             .onChange(of: focused) { _, on in jarvis.setTyping(on) }
             .onChange(of: draft) { _, text in jarvis.noteTyping(hasText: !text.trimmingCharacters(in: .whitespaces).isEmpty) }
+            .layoutPriority(1)
     }
 
     private var sendButton: some View {
@@ -380,9 +391,18 @@ struct InputStatusLine: View {
     var body: some View {
         let st = status
         HStack(spacing: 6) {
-            Image(systemName: st.icon).font(.system(size: 11, weight: .semibold))
-            Text(st.text).font(Holo.mono(11)).lineLimit(1).truncationMode(.tail)
-            Spacer(minLength: 4)
+            // Tap: the input check (microphone, recogniser, keyboard and text field, right now).
+            HStack(spacing: 6) {
+                Image(systemName: st.icon).font(.system(size: 11, weight: .semibold))
+                Text(st.text).font(Holo.mono(11)).lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 4)
+                Image(systemName: "stethoscope").font(.system(size: 11, weight: .semibold)).opacity(0.7)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { jarvis.showInputCheck = true }
+            .onGeometryChange(for: CGRect.self) { proxy in proxy.frame(in: .global) } action: { frame in
+                InputDiagnostics.shared.statusFrame = frame
+            }
             if st.fixSettings, let url = URL(string: UIApplication.openSettingsURLString) {
                 let label: String = jarvis.currentLanguage == .korean ? "설정 열기" : "Open Settings"
                 Link(label, destination: url)
@@ -431,6 +451,9 @@ struct TalkButton: View {
         .accessibilityLabel(ko ? "누르면 듣기 시작 · 길게 누르면 누르는 동안 듣기" : "Tap to listen · hold to talk while held")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { jarvis.listenNow() }
+        .onGeometryChange(for: CGRect.self) { proxy in proxy.frame(in: .global) } action: { frame in
+            InputDiagnostics.shared.talkFrame = frame
+        }
     }
 
     private func pressBegan() {
