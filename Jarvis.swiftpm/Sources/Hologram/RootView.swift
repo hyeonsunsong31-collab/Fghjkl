@@ -12,9 +12,10 @@ struct RootView: View {
     var body: some View {
         GeometryReader { geo in
             let wide = geo.size.width > 760
-            // While typing: if the keyboard still covers the bottom of the app (a host that does not
-            // make room for it), lift the content above it.
-            let lift: CGFloat = jarvis.typing ? min(geo.size.height * 0.55, KeyboardWatcher.shared.overlap(with: geo.frame(in: .global))) : 0
+            // While typing: if the keyboard keeps covering the bottom of the app (a host that does not
+            // make room for it), the content is lifted above it.
+            let overlap: CGFloat = jarvis.typing ? min(geo.size.height * 0.55, KeyboardWatcher.shared.overlap(with: geo.frame(in: .global))) : 0
+            let lift: CGFloat = jarvis.typing ? KeyboardWatcher.shared.lift : 0
             ZStack {
                 // Background: 3D workshop or animated hex field.
                 if jarvis.spaceOpen {
@@ -68,10 +69,7 @@ struct RootView: View {
                 .padding(.horizontal, wide ? 18 : 10)
                 .padding(.vertical, 8)
                 .padding(.bottom, lift)
-                .onChange(of: lift) { _, value in
-                    InputDiagnostics.shared.keyboardLift = value
-                    if value > 0 { InputDiagnostics.shared.note("Keyboard covered the app: content lifted \(Int(value)) pt") }
-                }
+                .onChange(of: overlap) { _, value in KeyboardWatcher.shared.noteOverlap(value) }
 
                 // Live vision and screen sharing, beside the command deck when the 3D space is open.
                 if jarvis.vision.isOn || jarvis.screenShare.isSharing {

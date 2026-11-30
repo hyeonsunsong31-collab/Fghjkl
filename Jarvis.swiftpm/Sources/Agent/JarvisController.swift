@@ -1057,17 +1057,26 @@ final class JarvisController {
         }
     }
 
-    /// CI: where to touch (window points = simulator screen points) for the real-touch test.
+    /// CI: where to touch (window points = simulator screen points) for the real-touch test,
+    /// every 2 s for a minute and a half (the layout moves while typing and when the 3D space opens).
     private func logTouchTargets() {
         Task { @MainActor in
-            // Every few seconds: the layout moves while typing and when the 3D space opens.
-            for _ in 0..<12 {
-                try? await Task.sleep(nanoseconds: 4_000_000_000)
-                guard let field = Self.findTextField(), let window = field.window else { continue }
-                let f: CGPoint = field.convert(CGPoint(x: field.bounds.midX, y: field.bounds.midY), to: window)
+            for _ in 0..<45 {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                var fx = 0
+                var fy = 0
+                var width = 0
+                var height = 0
+                if let field = Self.findTextField(), let window = field.window {
+                    let f: CGPoint = field.convert(CGPoint(x: field.bounds.midX, y: field.bounds.midY), to: window)
+                    fx = Int(f.x)
+                    fy = Int(f.y)
+                    width = Int(window.bounds.width)
+                    height = Int(window.bounds.height)
+                }
                 let t: CGRect = InputDiagnostics.shared.talkFrame
-                let s: CGRect = InputDiagnostics.shared.statusFrame
-                let line: String = "field=\(Int(f.x)),\(Int(f.y)) talk=\(Int(t.midX)),\(Int(t.midY)) status=\(Int(s.minX + 40)),\(Int(s.midY)) window=\(Int(window.bounds.width))x\(Int(window.bounds.height))"
+                let st: CGRect = InputDiagnostics.shared.statusFrame
+                let line: String = "field=\(fx),\(fy) talk=\(Int(t.midX)),\(Int(t.midY)) status=\(Int(st.minX + 40)),\(Int(st.midY)) window=\(width)x\(height)"
                 Log.agent.info("Touch targets: \(line, privacy: .public)")
             }
         }

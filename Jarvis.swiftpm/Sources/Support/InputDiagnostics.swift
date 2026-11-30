@@ -7,7 +7,7 @@ import os
 /// it is plain whether the iPad runs the latest code (Swift Playground can keep an older copy
 /// of a project with the same name).
 enum BuildInfo {
-    static let version = "2026.11.30-b"
+    static let version = "2026.11.30-c"
     static var label: String { "BUILD " + version }
 }
 
@@ -143,6 +143,11 @@ final class KeyboardWatcher {
     private(set) var frameInWindow: CGRect?
     /// The keyboard has stopped moving (the host has had time to make room for it).
     private(set) var settled = false
+    /// How far to lift the content: the keyboard has covered it for a while (not just for the
+    /// moment while the keyboard and the layout are both moving).
+    private(set) var lift: CGFloat = 0
+    @ObservationIgnored private var latestOverlap: CGFloat = 0
+    @ObservationIgnored private var liftTask: Task<Void, Never>?
     @ObservationIgnored weak var window: UIWindow?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var settleTask: Task<Void, Never>?
@@ -174,6 +179,9 @@ final class KeyboardWatcher {
                 InputDiagnostics.shared.keyboard = "hidden"
                 InputDiagnostics.shared.note("Keyboard: hidden")
             }
+            liftTask?.cancel()
+            if lift != 0 { lift = 0 }
+            InputDiagnostics.shared.keyboardLift = 0
             return
         }
         // Keyboard frames are in the screen's coordinates; the app's window may not fill the screen.
@@ -191,6 +199,26 @@ final class KeyboardWatcher {
         if InputDiagnostics.shared.keyboard != text {
             InputDiagnostics.shared.keyboard = text
             InputDiagnostics.shared.note("Keyboard: " + text)
+        }
+    }
+
+    /// The overlap measured by the layout just now; the lift follows once it has lasted 0.6 s.
+    func noteOverlap(_ overlap: CGFloat) {
+        latestOverlap = overlap
+        liftTask?.cancel()
+        guard overlap > 20 else {
+            if lift != 0 { lift = 0 }
+            return
+        }
+        liftTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard !Task.isCancelled else { return }
+            let watcher = KeyboardWatcher.shared
+            let value: CGFloat = watcher.latestOverlap
+            guard value > 20, watcher.frameInWindow != nil, value != watcher.lift else { return }
+            watcher.lift = value
+            InputDiagnostics.shared.keyboardLift = value
+            InputDiagnostics.shared.note("Keyboard covered the app: content lifted \(Int(value)) pt")
         }
     }
 

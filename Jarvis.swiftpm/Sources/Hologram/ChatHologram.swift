@@ -161,7 +161,8 @@ struct ChatHologram: View {
         let border: Color = Holo.cyan.opacity(focused ? 0.8 : 0.3)
         // A UIKit text field: Return (software or hardware keyboard) sends exactly what is in it.
         return JarvisTextField(text: $draft, focused: $focused, placeholder: placeholder) { text in send(text) }
-            .frame(minWidth: 96, maxWidth: .infinity, minHeight: 24)
+            .frame(height: JarvisTextField.lineHeight)
+            .frame(minWidth: 96, maxWidth: .infinity)
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
             .background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.35)))
