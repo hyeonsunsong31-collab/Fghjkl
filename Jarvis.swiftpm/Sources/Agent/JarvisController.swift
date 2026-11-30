@@ -442,6 +442,16 @@ final class JarvisController {
     }
 
     private func restoreSettings() {
+        // Once, with this version: input settings left by earlier versions (a muted microphone,
+        // echo cancellation on, falling asleep after a few minutes) go back to the defaults that
+        // keep typing and hands-free listening working.
+        if records.setting("inputDefaultsVersion") != "2" {
+            records.setSetting("micMuted", "0")
+            records.setSetting("idleMinutes", "0")
+            UserDefaults.standard.removeObject(forKey: AudioEngineHub.voiceProcessingKey)
+            records.setSetting("inputDefaultsVersion", "2")
+            Log.voice.info("Input settings reset to the hands-free defaults (once)")
+        }
         micMuted = records.setting("micMuted") == "1"
         voiceMuted = records.setting("voiceMuted") == "1"
         if let v = records.setting("voice") { englishVoice = v }

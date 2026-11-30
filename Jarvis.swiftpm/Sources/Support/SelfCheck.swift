@@ -226,7 +226,12 @@ enum SelfCheck {
             items.append(Item(level: .warning, text: ko ? "지난 세션이 비정상 종료되었습니다 (기록: \(where_)) — 기록 패널에 자세한 내용이 있습니다"
                                                         : "The last session ended abnormally (\(where_)) — details are in the history panel"))
         }
-        if c.worstStall > 2 {
+        let stalls = StallSampler.shared.recentReports
+        if let latest = stalls.first {
+            let firstLine: String = latest.split(separator: "\n").first.map { String($0) } ?? latest
+            items.append(Item(level: .warning, text: ko ? "화면 멈춤을 \(stalls.count)번 기록했습니다 (\(firstLine)) — 파일 앱 › Jarvis › Logs › stalls.txt를 보내 주시면 고칠 수 있습니다"
+                                                        : "Recorded \(stalls.count) screen freeze(s) (\(firstLine)) — Files › Jarvis › Logs › stalls.txt shows where"))
+        } else if c.worstStall > 2 {
             let seconds = String(format: "%.1f", c.worstStall)
             items.append(Item(level: .warning, text: ko ? "이번 세션에 화면이 \(seconds)초 멈춘 적이 있습니다 (마지막 단계: \(CrashLog.lastMainStep))"
                                                         : "The screen froze for \(seconds) s once this session (last step: \(CrashLog.lastMainStep))"))
