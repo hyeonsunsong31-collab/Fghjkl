@@ -122,15 +122,22 @@ enum SelfCheck {
     /// What the input check shows: the recogniser in use, the microphone signal, the text field.
     private static func input(_ c: JarvisController, _ ko: Bool) -> [Item] {
         let d = InputDiagnostics.shared
+        let recogniserTitle: String = ko ? "인식기: " : "Recogniser: "
+        let micTitle: String = ko ? "마이크 신호: " : "Microphone signal: "
+        let wordsTitle: String = ko ? "마지막으로 알아들은 말: " : "Last words recognised: "
+        let fieldTitle: String = ko ? "입력칸: " : "Text field: "
+        let none: String = ko ? "아직 없음" : "none yet"
+        let words: String = d.lastWords.map { d.stamp($0) } ?? none
+        let wordsLevel: Item.Level = d.lastWords == nil ? .warning : .ok
+        let fieldLevel: Item.Level = d.fieldSize.contains("narrow") ? .problem : .ok
+        let more: String = ko ? "자세한 입력 점검: 대화창 아래 상태 줄을 누르십시오 (Logs › input.txt)"
+                              : "Full input check: tap the status line under the chat (Logs › input.txt)"
         var items: [Item] = []
-        items.append(Item(level: .ok, text: (ko ? "인식기: " : "Recogniser: ") + c.speechInput.diagnosticsSummary))
-        items.append(Item(level: .ok, text: (ko ? "마이크 신호: " : "Microphone signal: ") + c.speechInput.microphoneSummary))
-        let words: String = d.lastWords.map { d.stamp($0) } ?? (ko ? "아직 없음" : "none yet")
-        items.append(Item(level: d.lastWords == nil ? .warning : .ok, text: (ko ? "마지막으로 알아들은 말: " : "Last words recognised: ") + words))
-        let narrow: Bool = d.fieldSize.contains("narrow")
-        items.append(Item(level: narrow ? .problem : .ok, text: (ko ? "입력칸: " : "Text field: ") + d.fieldSize))
-        items.append(Item(level: .ok, text: ko ? "자세한 입력 점검: 대화창 아래 상태 줄을 누르십시오 (Logs › input.txt)"
-                                                : "Full input check: tap the status line under the chat (Logs › input.txt)"))
+        items.append(Item(level: .ok, text: recogniserTitle + c.speechInput.diagnosticsSummary))
+        items.append(Item(level: .ok, text: micTitle + c.speechInput.microphoneSummary))
+        items.append(Item(level: wordsLevel, text: wordsTitle + words))
+        items.append(Item(level: fieldLevel, text: fieldTitle + d.fieldSize))
+        items.append(Item(level: .ok, text: more))
         return items
     }
 
