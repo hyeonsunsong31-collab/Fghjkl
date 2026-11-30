@@ -251,6 +251,10 @@ final class FastCommandExecutor {
             // The full list is shown; only the summary is spoken.
             c.appendMessage(.assistant, report.text, language: language)
             c.records.logMessage(role: "assistant", text: report.text, language: language, runID: runID)
+            // "Input check" / "입력 점검" / "마이크 점검": the live input check opens too.
+            let asked: String = command.text.lowercased()
+            let inputWords: [String] = ["input", "microphone", " mic", "입력", "마이크"]
+            if inputWords.contains(where: { asked.contains($0) }) { c.showInputCheck = true }
             return CommandOutcome(success: true, detail: report.text, spokenOverride: report.spoken)
         case .buildProgram:
             c.showPanel(.studio)

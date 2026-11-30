@@ -191,6 +191,14 @@ final class VisionGrammarTests: XCTestCase {
         check("자가 진단해 줘", .selfCheck)
         check("스스로 점검해", .selfCheck)
         check("자비스 제대로 작동하고 있어?", .selfCheck)
+        // The input check (it also opens the live input check in the app).
+        check("input check", .selfCheck)
+        check("check the microphone", .selfCheck)
+        check("입력 점검해 줘", .selfCheck)
+        check("마이크 점검", .selfCheck)
+        // Microphone switches stay what they are.
+        XCTAssertNotEqual(g.parse("마이크 꺼").commands.first?.intent, .selfCheck)
+        XCTAssertNotEqual(g.parse("mute the microphone").commands.first?.intent, .selfCheck)
         // Not a self-check: ordinary requests that mention checking or fixing.
         XCTAssertNotEqual(g.parse("check the weather").commands.first?.intent, .selfCheck)
         XCTAssertNotEqual(g.parse("fix this code").commands.first?.intent, .selfCheck)

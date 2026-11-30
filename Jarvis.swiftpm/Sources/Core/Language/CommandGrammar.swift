@@ -335,7 +335,9 @@ struct CommandGrammar {
                   "diagnose yourself", "run diagnostics", "run a diagnostic", "system check", "health check", "check yourself",
                   "check your systems", "repair yourself", "fix yourself", "heal yourself", "are you working properly",
                   "자가 진단", "자가진단", "자가 점검", "자가점검", "스스로 점검", "스스로 진단", "스스로 고쳐", "스스로 수리",
-                  "자가 수리", "자가수리", "시스템 점검", "상태 점검", "제대로 작동하고 있", "제대로 작동하니"]) {
+                  "자가 수리", "자가수리", "시스템 점검", "상태 점검", "제대로 작동하고 있", "제대로 작동하니",
+                  "input check", "check the input", "check input", "microphone check", "check the microphone", "check the mic",
+                  "입력 점검", "입력 확인", "입력 상태", "마이크 점검", "마이크 확인", "마이크 상태"]) {
             consider(.selfCheck, 0.94)
         }
 
