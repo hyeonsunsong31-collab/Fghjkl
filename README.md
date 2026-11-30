@@ -17,7 +17,7 @@
 1. Swift Playgrounds 4.7 이상 설치, 아이패드는 iPadOS 26 이상 + Apple Intelligence 켜기.
 2. 이 저장소(브랜치 `claude/ios-ipad-jarvis-agent-db6yyi`)를 **Download ZIP** → 파일 앱에서 압축 해제.
 3. **`Jarvis.swiftpm`** 을 열고 ▶︎ 실행 → 온보딩에서 권한 허용·Kokoro 음성 내려받기.
-4. "**Wake up Jarvis**"라고 말하거나 오른쪽 아래 주황색 **비상 웨이크 버튼**을 누르십시오.
+4. 그냥 말씀하시거나 입력하십시오. 권한을 허용하면 자비스는 **처음부터 깨어 있고 계속 듣습니다**(버튼을 누르고 있을 필요가 없습니다). 듣기가 꺼져 보이면 입력줄의 **말하기(TALK) 버튼을 한 번** 누르면 바로 듣기 시작합니다. "Wake up Jarvis"와 오른쪽 아래 주황색 **비상 웨이크 버튼**도 그대로 동작합니다.
 
 앱 밖에서 깨우기(Siri·AssistiveTouch), 자동 실행에 가까운 설정, 바탕화면 자동화, 아이폰 설치 방법은 **[docs/SETUP.ko.md](docs/SETUP.ko.md)** 에 있습니다.
 
