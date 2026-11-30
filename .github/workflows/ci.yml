@@ -338,6 +338,10 @@ jobs:
           done
           if [ "$(grep -c 'intents=createObject success=true' ../app-log-input.txt)" -lt 2 ]; then echo "TYPED AND SPOKEN COMMANDS DID NOT BOTH RUN ❌"; exit 1; fi
           echo "TYPING AND SPEAKING BOTH REACH JARVIS ✅"
+          # The text field must stay one line high (it once stretched to fill the screen: 437x965).
+          fieldheight() { grep -o "Input: field size [0-9]*x[0-9]*" "$1" | sed -E 's/.*x//' | sort -n | tail -1; }
+          TALLEST=$(fieldheight ../app-log-input.txt); echo "tallest text field: ${TALLEST:-none} pt"
+          if [ -n "$TALLEST" ] && [ "$TALLEST" -gt 60 ]; then echo "TEXT FIELD STRETCHED TO ${TALLEST} PT ❌"; exit 1; else echo "TEXT FIELD ONE LINE HIGH ✅"; fi
           t 60 xcrun simctl terminate "$DEVICE" "$BUNDLE" || true
 
           phase "2d-narrow typing in a narrow window"
@@ -355,6 +359,8 @@ jobs:
           grep -E "Type test|Input: field size" ../app-log-narrow.txt | tail -5 || true
           WIDTH=$(grep -o "Type test: .* width=[0-9]*" ../app-log-narrow.txt | tail -1 | sed -E 's/.*width=//')
           echo "text field width in a 400 pt window: ${WIDTH:-none}"
+          TALLEST=$(fieldheight ../app-log-narrow.txt); echo "tallest text field: ${TALLEST:-none} pt"
+          if [ -n "$TALLEST" ] && [ "$TALLEST" -gt 60 ]; then echo "NARROW WINDOW: TEXT FIELD STRETCHED TO ${TALLEST} PT ❌"; exit 1; fi
           if grep -q "Type test: field=true tappable=true.*submitted=true" ../app-log-narrow.txt && [ "${WIDTH:-0}" -ge 96 ]; then
             echo "NARROW WINDOW: FIELD ${WIDTH} PT WIDE, TYPED AND SENT ✅"
           else
@@ -382,7 +388,8 @@ jobs:
             sleep 2
             shot ../screenshot-touch-typed.png
             t 60 axe key 40 --udid "$DEVICE" || true
-            sleep 12
+            for i in $(seq 1 20); do grep -q "Input event: Request done" ../app-log-touch.txt 2>/dev/null && break; sleep 2; done
+            sleep 6
             # The layout has moved (typing, the 3D space): take the latest positions.
             TARGETS=$(grep -o "Touch targets: .*" ../app-log-touch.txt | tail -1)
             echo "$TARGETS"
@@ -400,6 +407,8 @@ jobs:
               if grep -q "$EXPECT" ../app-log-touch.txt; then echo "REAL TOUCH: $EXPECT ✅"; else echo "REAL TOUCH MISSING: $EXPECT ❌"; exit 1; fi
             done
             grep -q "intents=createObject success=true" ../app-log-touch.txt && echo "TYPED WITH REAL KEYS, COMMAND RAN ✅" || { echo "TYPED COMMAND DID NOT RUN ❌"; exit 1; }
+            TALLEST=$(fieldheight ../app-log-touch.txt); echo "tallest text field: ${TALLEST:-none} pt"
+            if [ -n "$TALLEST" ] && [ "$TALLEST" -gt 60 ]; then echo "REAL TOUCH: TEXT FIELD STRETCHED TO ${TALLEST} PT ❌"; exit 1; fi
             if grep -q "Input check opened" ../app-log-touch.txt; then echo "INPUT CHECK OPENS FROM THE STATUS LINE ✅"; else echo "::warning::the input check did not open from a tap on the status line"; fi
             t 60 xcrun simctl terminate "$DEVICE" "$BUNDLE" || true
           else
