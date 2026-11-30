@@ -145,7 +145,9 @@ final class JarvisController {
 
     private init() {
         let brain = Brain()
-        try? brain.load(from: JarvisPaths.brain)
+        // A damaged saved brain must not end every launch: if loading it ever does, the next
+        // launch starts with a fresh one (and says so).
+        if StartupGuard.run("brain memory") { try? brain.load(from: JarvisPaths.brain) }
         self.brain = brain
         fallback.brain = brain
         restoreSettings()
@@ -174,32 +176,49 @@ final class JarvisController {
         let onboarded = records.setting("onboarded") == "1" || defaults.bool(forKey: "JarvisSkipOnboarding")
         if !onboarded { activePanel = .onboarding }
         // Tell the user (and whoever helps them) why the previous session ended, if it crashed.
-        if let report = CrashLog.previousReport {
-            let reason = report.split(separator: "\n").prefix(2).joined(separator: " · ")
-            appendMessage(.assistant, "\u{26A0}\u{FE0E} 지난 실행이 비정상 종료되었습니다 · Previous session crashed: \(reason)\n(파일 앱 › Jarvis › Logs › previous-crash.txt)",
-                          language: currentLanguage)
-        }
+        reportPreviousCrash()
+        // The main-thread sampler interrupts the main thread with a signal to read its stack: a
+        // diagnostic for the simulator and CI, never on by default on a device.
+        #if targetEnvironment(simulator)
         StallSampler.shared.start()
-        // Listening starts at once whenever it is allowed: no wake phrase, no button to hold.
-        // (Permissions are asked from the onboarding screen; once granted they are not asked again.)
-        let permitted: Bool = SpeechInputService.permissionsGranted
-        Task {
-            CrashLog.breadcrumb("launch: speech input")
-            if !micMuted && (onboarded || permitted) { await speechInput.start() }
-            CrashLog.breadcrumb("launch: Apple Intelligence prewarm")
-            appleFM.prewarm()
-            CrashLog.breadcrumb("launch: Kokoro")
-            await loadKokoroIfInstalled()
-            CrashLog.breadcrumb("launch: deep think")
-            await deepThink.loadIfInstalled()
-            CrashLog.breadcrumb("launch: done")
-        }
-        CrashLog.breadcrumb("launch: lattice")
-        startLatticeLoop()
+        #else
+        if defaults.bool(forKey: "JarvisStallSampler") { StallSampler.shared.start() }
+        #endif
         startStallMonitor()
         startListeningSupervisor()
-        // Awake from the start: just talk (or type) to Jarvis. "Go to sleep" still works.
-        if onboarded && !defaults.bool(forKey: "JarvisStartAsleep") { wake(source: .button, speak: false) }
+        // The rest starts one step at a time, each noted on disk first: if a step ever ends the
+        // app, the next launch skips it and says so (StartupGuard) instead of crashing again.
+        let permitted: Bool = SpeechInputService.permissionsGranted
+        let startAwake: Bool = onboarded && !defaults.bool(forKey: "JarvisStartAsleep")
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            // Awake from the start: just talk (or type) to Jarvis. "Go to sleep" still works.
+            if StartupGuard.run("wake") && startAwake { self.wake(source: .button, speak: false, listen: false) }
+            // Listening starts at once whenever it is allowed: no wake phrase, no button to hold.
+            if StartupGuard.run("listening") && !self.micMuted && (onboarded || permitted) {
+                Task { await self.speechInput.start() }
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                var waited = 0
+                while self.speechInput.isStarting && waited < 40 {
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                    waited += 1
+                }
+            }
+            self.startupListeningDone = true
+            if StartupGuard.run("brain activity") {
+                self.startLatticeLoop()
+                try? await Task.sleep(nanoseconds: 600_000_000)
+            }
+            if StartupGuard.run("apple intelligence") {
+                self.appleFM.prewarm()
+                try? await Task.sleep(nanoseconds: 600_000_000)
+            }
+            if StartupGuard.run("voice model") { await self.loadKokoroIfInstalled() }
+            if StartupGuard.run("deep think") { await self.deepThink.loadIfInstalled() }
+            StartupGuard.step("running")
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            StartupGuard.finished()
+        }
         // Automated tests of the real input paths: typing into the actual text field, and speech
         // results fed through the same gate as the microphone's.
         if let text = defaults.string(forKey: "JarvisTypeTest"), !text.isEmpty { runTypeTest(text) }
@@ -230,12 +249,58 @@ final class JarvisController {
         }
     }
 
+    /// The previous session's crash, and what the start-up guard switched off because of it, in
+    /// the conversation (with where the full reports are).
+    private func reportPreviousCrash() {
+        var lines: [String] = []
+        if let report = CrashLog.previousReport {
+            let reason: String = report.split(separator: "\n").prefix(3).joined(separator: " · ")
+            lines.append("\u{26A0}\u{FE0E} 지난 실행이 비정상 종료되었습니다 · The previous session crashed: " + reason)
+        } else if let step = StartupGuard.previousFailure, step != "launch", step != "running" {
+            lines.append("\u{26A0}\u{FE0E} 지난 실행이 시작 단계 '\(step)'에서 끝났습니다 · The previous launch ended while starting '\(step)'.")
+        }
+        if !StartupGuard.disabled.isEmpty {
+            let off: String = StartupGuard.disabled.sorted().joined(separator: ", ")
+            lines.append("안전하게 시작하려고 끈 기능: \(off) — 입력 점검 화면(대화창 아래 상태 줄)에서 다시 켤 수 있습니다 · Switched off to start safely: \(off) — switch it back on in the input check (the status line under the chat).")
+        }
+        guard !lines.isEmpty else { return }
+        lines.append("(파일 앱 › Jarvis › Logs › previous-crash.txt · startup.txt)")
+        let text: String = lines.joined(separator: "\n")
+        appendMessage(.assistant, text, language: currentLanguage)
+        InputDiagnostics.shared.note("Previous session: " + (StartupGuard.previousFailure ?? "crashed"))
+    }
+
+    /// The input check's "switch back on" for a start-up step the guard had switched off.
+    func enableStartupStep(_ name: String) {
+        StartupGuard.enable(name)
+        InputDiagnostics.shared.note("Start-up step switched back on: " + name)
+        switch name {
+        case "wake": wake(source: .button, speak: false)
+        case "listening": listenNow()
+        case "brain activity": startLatticeLoop()
+        case "apple intelligence": appleFM.prewarm()
+        case "voice model": Task { await loadKokoroIfInstalled() }
+        case "deep think": Task { await deepThink.loadIfInstalled() }
+        case "picture in picture": PresenceManager.shared.configurePiP()
+        default: break
+        }
+    }
+
     /// The app came to the foreground: make sure Jarvis is listening again.
     func appBecameActive() {
         start()
+        // During start-up the guarded "listening" step starts the microphone (once, noted on disk).
+        guard startupListeningDone, listeningAllowed else { return }
         guard !micMuted, records.setting("onboarded") == "1" || SpeechInputService.permissionsGranted else { return }
         speechInput.ensureListening()
     }
+
+    /// The guarded start-up has passed its "listening" step (run or skipped).
+    @ObservationIgnored private var startupListeningDone = false
+    /// The user asked to listen (TALK, MIC) even though start-up skipped listening after a crash.
+    @ObservationIgnored private var userAskedToListen = false
+    /// Automatic listening is on: not switched off by the start-up guard, or asked for by the user.
+    private var listeningAllowed: Bool { userAskedToListen || !StartupGuard.isDisabled("listening") }
 
     /// Keeps the microphone listening: if it is off while it should be on (a failed start, iOS
     /// taking the audio away, a permission granted later), it is started again.
@@ -251,6 +316,7 @@ final class JarvisController {
     }
 
     private func superviseListening() {
+        guard startupListeningDone, listeningAllowed else { return }
         guard !micMuted, !pushToTalkActive else { return }
         guard records.setting("onboarded") == "1" || SpeechInputService.permissionsGranted else { return }
         guard !speechInput.isRunning, !speechInput.isStarting else { return }
@@ -266,6 +332,7 @@ final class JarvisController {
     /// TALK tapped: listen now, hands-free — wake up, microphone on, a fresh recognition session.
     /// Then the user just speaks; the end of the sentence is found automatically.
     func listenNow() {
+        userAskedToListen = true
         lastInteraction = Date()
         speech.stop()
         voiceNote = ""
@@ -564,14 +631,15 @@ final class JarvisController {
 
     // MARK: Wake / sleep
 
-    func wake(source: InputModality, speak: Bool = true) {
+    /// `listen: false` leaves starting the microphone to the caller (the guarded start-up).
+    func wake(source: InputModality, speak: Bool = true, listen: Bool = true) {
         CrashLog.breadcrumb("wake")
         lastInteraction = Date()
         let wasAsleep = !isAwake
         phase = .listening
         brain.wake()
         speechInput.mode = .conversation
-        if !micMuted { speechInput.ensureListening() }
+        if listen && !micMuted { speechInput.ensureListening() }
         if wasAsleep && speak {
             appendMessage(.assistant, Persona.wakeResponse, language: .english)
             records.logMessage(role: "assistant", text: Persona.wakeResponse, language: .english, runID: nil)
@@ -787,6 +855,7 @@ final class JarvisController {
 
     /// Hold-to-talk: listen while the button is held, then carry out what was said.
     func pushToTalk(_ down: Bool) {
+        if down { userAskedToListen = true }
         if down {
             guard !pushToTalkActive else { return }
             pushToTalkActive = true
@@ -877,6 +946,7 @@ final class JarvisController {
     // MARK: Toggles
 
     func setMicMuted(_ muted: Bool) {
+        if !muted { userAskedToListen = true }
         micMuted = muted
         records.setSetting("micMuted", muted ? "1" : "0")
         if muted { speechInput.stop() } else { speechInput.ensureListening() }

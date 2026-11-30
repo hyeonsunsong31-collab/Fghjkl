@@ -7,7 +7,7 @@ import os
 /// it is plain whether the iPad runs the latest code (Swift Playground can keep an older copy
 /// of a project with the same name).
 enum BuildInfo {
-    static let version = "2026.11.30-d"
+    static let version = "2026.11.30-e"
     static var label: String { "BUILD " + version }
 }
 
@@ -113,8 +113,9 @@ final class InputDiagnostics {
         let data = Data((lines.joined(separator: "\n") + "\n").utf8)
         DispatchQueue.global(qos: .utility).async {
             if let handle = try? FileHandle(forWritingTo: url) {
-                handle.seekToEndOfFile()
-                handle.write(data)
+                // The throwing calls: the old ones raise an Objective-C exception (a crash) on I/O errors.
+                _ = try? handle.seekToEnd()
+                try? handle.write(contentsOf: data)
                 try? handle.close()
             } else {
                 try? data.write(to: url, options: .atomic)

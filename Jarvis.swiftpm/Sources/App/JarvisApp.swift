@@ -73,7 +73,8 @@ struct JarvisApp: App {
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-        CrashLog.install()
+        // Usually already done: SwiftUI creates the controller before this callback.
+        StartupGuard.ensureBegun()
         CrashLog.breadcrumb("launch")
         BackgroundTasks.register()
         UIDevice.current.isBatteryMonitoringEnabled = true

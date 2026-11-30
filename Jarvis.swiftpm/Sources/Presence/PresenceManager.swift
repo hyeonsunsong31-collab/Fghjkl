@@ -38,6 +38,8 @@ final class PresenceManager: NSObject, AVPictureInPictureControllerDelegate, AVP
     /// Called once the PiP source layer is in the view hierarchy.
     func configurePiP() {
         guard pip == nil, AVPictureInPictureController.isPictureInPictureSupported() else { return }
+        // Noted on disk first: if setting up picture in picture ever ends the app, the next launch skips it.
+        guard StartupGuard.run("picture in picture") else { return }
         CrashLog.breadcrumb("pip: configure")
         let source = AVPictureInPictureController.ContentSource(sampleBufferDisplayLayer: displayLayer, playbackDelegate: self)
         let controller = AVPictureInPictureController(contentSource: source)

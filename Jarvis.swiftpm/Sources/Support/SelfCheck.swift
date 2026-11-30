@@ -85,23 +85,21 @@ enum SelfCheck {
         var onDevice: Bool
     }
 
-    /// The classic recognisers' state, read off the main thread (asking whether on-device
-    /// recognition is supported waits for the speech service).
+    /// The classic recognisers' state.
     private static func recognisers(_ ko: Bool) async -> [Item] {
         var items: [Item] = []
         let languages: [(id: String, en: String, ko: String)] = [("ko-KR", "Korean", "한국어"), ("en-GB", "English", "영어")]
         for lang in languages {
             let name: String = ko ? lang.ko : lang.en
             let id: String = lang.id
-            let found: RecogniserProbe = await withCheckedContinuation { (c: CheckedContinuation<RecogniserProbe, Never>) in
-                DispatchQueue.global(qos: .userInitiated).async {
-                    guard let r = SFSpeechRecognizer(locale: Locale(identifier: id)) else {
-                        c.resume(returning: RecogniserProbe(exists: false, available: false, onDevice: false))
-                        return
-                    }
-                    c.resume(returning: RecogniserProbe(exists: true, available: r.isAvailable, onDevice: r.supportsOnDeviceRecognition))
-                }
+            // On the main thread, where the Speech framework expects to be used.
+            let found: RecogniserProbe
+            if let r = SFSpeechRecognizer(locale: Locale(identifier: id)) {
+                found = RecogniserProbe(exists: true, available: r.isAvailable, onDevice: r.supportsOnDeviceRecognition)
+            } else {
+                found = RecogniserProbe(exists: false, available: false, onDevice: false)
             }
+            await Task.yield()
             guard found.exists else {
                 items.append(Item(level: .problem, text: ko ? "\(name) 음성 인식기가 이 기기에 없습니다" : "No \(name) speech recogniser on this device"))
                 continue

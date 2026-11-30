@@ -124,8 +124,8 @@ final class StallSampler: @unchecked Sendable {
         let stamp = ISO8601DateFormatter().string(from: Date())
         let entry = "[\(stamp)] \(report)\n\n"
         if let handle = try? FileHandle(forWritingTo: logURL) {
-            handle.seekToEndOfFile()
-            handle.write(Data(entry.utf8))
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: Data(entry.utf8))
             try? handle.close()
         } else {
             try? entry.write(to: logURL, atomically: true, encoding: .utf8)

@@ -82,12 +82,6 @@ private final class AudioRouter: @unchecked Sendable {
     }
 }
 
-/// Lets a recogniser be read on another thread (its properties, not its tasks).
-private final class RecognizerBox: @unchecked Sendable {
-    let recognizer: SFSpeechRecognizer
-    init(_ recognizer: SFSpeechRecognizer) { self.recognizer = recognizer }
-}
-
 /// A recognition error reduced to plain values (safe to pass between threads and to log).
 private struct SpeechFailure {
     let domain: String
@@ -224,7 +218,7 @@ final class SpeechInputService {
     private var listeningSince = Date()
     /// `supportsOnDeviceRecognition` per language. Reading it asks the speech service
     /// synchronously (CI caught it holding the main thread for 1.6 s, on every new session), so it
-    /// is read once, off the main thread, and kept.
+    /// is read once per launch and kept.
     private var onDeviceSupport: [DetectedLanguage: Bool] = [:]
 
     var mode: ListeningMode = .wakeOnly { didSet { if oldValue != mode && isRunning { restartAll() } } }
@@ -375,17 +369,15 @@ final class SpeechInputService {
         CrashLog.breadcrumb("speech: listening")
     }
 
-    /// Read each recogniser's on-device support on a background thread.
+    /// Read each recogniser's on-device support once per launch (it asks the speech service, so it
+    /// is not read again for every new session). Read on the main thread, where the recognisers
+    /// live: the Speech framework is not documented as safe to use from other threads.
     private func loadOnDeviceSupport() async {
         var found: [DetectedLanguage: Bool] = [:]
         for (language, recognizer) in recognizers {
-            let box = RecognizerBox(recognizer)
-            let supported: Bool = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
-                DispatchQueue.global(qos: .userInitiated).async {
-                    c.resume(returning: box.recognizer.supportsOnDeviceRecognition)
-                }
-            }
-            found[language] = supported
+            CrashLog.breadcrumb("speech: on-device support " + language.rawValue)
+            found[language] = recognizer.supportsOnDeviceRecognition
+            await Task.yield()
         }
         onDeviceSupport = found
         let summary: String = found.keys.sorted { $0.rawValue < $1.rawValue }.map { "\($0.rawValue)=\(found[$0] == true)" }.joined(separator: " ")

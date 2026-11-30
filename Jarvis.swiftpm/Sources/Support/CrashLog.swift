@@ -19,6 +19,12 @@ enum CrashLog {
     }()
     private static var fileDescriptor: Int32 = -1
     private static var installed = false
+    /// Room for the crashing thread's call stack (allocated up front, never in a signal handler).
+    private static let crashFrames: UnsafeMutablePointer<UnsafeMutableRawPointer?> = {
+        let p = UnsafeMutablePointer<UnsafeMutableRawPointer?>.allocate(capacity: 64)
+        p.initialize(repeating: nil, count: 64)
+        return p
+    }()
     /// What ended the previous session, read at launch (nil if it ended normally).
     private(set) static var previousReport: String?
 
@@ -56,11 +62,17 @@ enum CrashLog {
     static func install() {
         guard !installed else { return }
         installed = true
-        if let report = takeLastReport() {
+        let fatal: String? = captureStandardError()
+        if var report = takeLastReport() {
+            // Swift's own message ("Fatal error: Index out of range", file and line) goes to stderr.
+            if let fatal { report += "\n" + fatal }
             previousReport = report
+        }
+        if let report = previousReport {
             try? report.write(to: JarvisPaths.logs.appendingPathComponent("previous-crash.txt"), atomically: true, encoding: .utf8)
         }
         _ = crumb // allocate now, never inside a signal handler
+        _ = crashFrames
         fileDescriptor = open(fileURL.path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
 
         NSSetUncaughtExceptionHandler { exception in
@@ -77,6 +89,37 @@ enum CrashLog {
                 raise(signalNumber)
             }
         }
+    }
+
+    /// Standard error goes to Logs/stderr.txt from now on (the previous session's file is kept as
+    /// stderr-previous.txt); returns the previous session's Swift fatal-error lines, if any.
+    private static func captureStandardError() -> String? {
+        let manager = FileManager.default
+        let current: URL = JarvisPaths.logs.appendingPathComponent("stderr.txt")
+        let previous: URL = JarvisPaths.logs.appendingPathComponent("stderr-previous.txt")
+        var fatal: String?
+        if manager.fileExists(atPath: current.path) {
+            try? manager.removeItem(at: previous)
+            try? manager.moveItem(at: current, to: previous)
+            if let data = try? Data(contentsOf: previous) {
+                let text = String(decoding: data.suffix(64_000), as: UTF8.self)
+                let lines: [String] = text.split(separator: "\n").map { String($0) }
+                    .filter { CrashLog.isSwiftTrapMessage($0) }
+                if !lines.isEmpty { fatal = lines.suffix(3).joined(separator: "\n") }
+            }
+        }
+        let fd = open(current.path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+        if fd >= 0 {
+            dup2(fd, STDERR_FILENO)
+            close(fd)
+        }
+        return fatal
+    }
+
+    /// Swift's own trap messages ("…/File.swift:42: Fatal error: Index out of range").
+    private static func isSwiftTrapMessage(_ line: String) -> Bool {
+        let markers: [String] = ["Fatal error:", "Precondition failed:", "Assertion failed:"]
+        return markers.contains { line.contains($0) }
     }
 
     private static func writeRaw(_ text: String) {
@@ -106,5 +149,8 @@ enum CrashLog {
         _ = Darwin.write(fd, crumb, strlen(crumb))
         let newline: StaticString = "\n"
         _ = Darwin.write(fd, newline.utf8Start, newline.utf8CodeUnitCount)
+        // The crashing thread's call stack (backtrace_symbols_fd writes without allocating).
+        let count: Int32 = backtrace(crashFrames, 64)
+        if count > 0 { backtrace_symbols_fd(crashFrames, count, fd) }
     }
 }

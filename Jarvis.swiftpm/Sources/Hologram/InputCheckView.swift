@@ -10,6 +10,7 @@ struct InputCheckView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var testText = ""
     @State private var copied = false
+    @State private var reenabled: Set<String> = []
     private var ko: Bool { jarvis.currentLanguage == .korean }
 
     var body: some View {
@@ -17,6 +18,7 @@ struct InputCheckView: View {
             List {
                 typeSection
                 statusSection
+                startupSection
                 actionSection
                 eventSection
             }
@@ -103,6 +105,33 @@ struct InputCheckView: View {
             Text(ko ? "조치" : "Actions")
         } footer: {
             Text(ko ? "기록 파일: 파일 앱 › Jarvis › Logs › input.txt" : "Log file: Files › Jarvis › Logs › input.txt")
+        }
+    }
+
+    /// What the start-up guard switched off after a crash, with a way to switch it back on.
+    @ViewBuilder
+    private var startupSection: some View {
+        let off: [String] = StartupGuard.disabled.sorted()
+        if !off.isEmpty || StartupGuard.previousFailure != nil {
+            Section {
+                if let failed = StartupGuard.previousFailure {
+                    row(ko ? "지난 실행이 끝난 단계" : "Previous launch ended in", failed)
+                }
+                ForEach(off, id: \.self) { name in
+                    Button {
+                        jarvis.enableStartupStep(name)
+                        reenabled.insert(name)
+                    } label: {
+                        let title: String = reenabled.contains(name) ? (ko ? "다시 켰습니다: " : "Switched back on: ") : (ko ? "다시 켜기: " : "Switch back on: ")
+                        Label(title + name, systemImage: "power")
+                    }
+                }
+            } header: {
+                Text(ko ? "안전 시작" : "Safe start")
+            } footer: {
+                Text(ko ? "시작하다가 앱이 꺼진 기능은 다음 실행에서 자동으로 꺼집니다. 새 버전에서는 다시 시도합니다."
+                        : "A feature that ended the app while starting is switched off at the next launch; a new build tries it again.")
+            }
         }
     }
 
