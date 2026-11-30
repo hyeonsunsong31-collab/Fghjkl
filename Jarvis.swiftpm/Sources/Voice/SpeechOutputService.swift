@@ -17,7 +17,9 @@ private final class SpeechRenderer: @unchecked Sendable {
     /// Used only on `queue`.
     private var synthesizer: AVSpeechSynthesizer?
 
-    func render(_ utterance: AVSpeechUtterance, _ callback: @escaping @Sendable (AVAudioBuffer) -> Void) {
+    /// Everything about the utterance — finding the voice included, which can scan every
+    /// installed voice — happens on this queue, never on the main thread.
+    func render(_ spec: UtteranceSpec, _ callback: @escaping @Sendable (AVAudioBuffer) -> Void) {
         queue.async {
             let synth: AVSpeechSynthesizer
             if let existing = self.synthesizer {
@@ -27,12 +29,32 @@ private final class SpeechRenderer: @unchecked Sendable {
                 self.synthesizer = synth
             }
             CrashLog.breadcrumb("speech: rendering off the main thread")
-            synth.write(utterance, toBufferCallback: callback)
+            synth.write(spec.makeUtterance(), toBufferCallback: callback)
         }
     }
 
     func stop() {
         queue.async { self.synthesizer?.stopSpeaking(at: .immediate) }
+    }
+}
+
+/// What to say and how, as plain values (an utterance is built from it where it is used).
+struct UtteranceSpec: Sendable {
+    var text: String
+    var language: DetectedLanguage
+    var rate: Float
+
+    /// A fresh utterance every time: AVSpeechSynthesizer raises a fatal exception
+    /// ("AVSpeechUtterance shouldn't be enqueued twice") if one instance is reused.
+    func makeUtterance() -> AVSpeechUtterance {
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = VoiceCache.shared.voice(for: language)
+        let base: Float = AVSpeechUtteranceDefaultSpeechRate
+        let scaled: Float = base * (language == .korean ? 1.0 : 0.96) * rate
+        utterance.rate = max(AVSpeechUtteranceMinimumSpeechRate, min(AVSpeechUtteranceMaximumSpeechRate, scaled))
+        utterance.pitchMultiplier = language == .korean ? 0.92 : 0.9
+        utterance.prefersAssistiveTechnologySettings = false
+        return utterance
     }
 }
 
@@ -90,7 +112,16 @@ final class SpeechOutputService: NSObject, AVSpeechSynthesizerDelegate {
     /// Sentences spoken recently (for rejecting our own voice picked up by the microphone).
     private var spokenHistory: [(text: String, time: Date)] = []
 
-    private let synthesizer = AVSpeechSynthesizer()
+    /// Only for the rare fallback (rendering gave no audio): created on first use, so the main
+    /// thread never connects to the speech service at launch or on every stop.
+    private var directSynthesizer: AVSpeechSynthesizer?
+    private var synthesizer: AVSpeechSynthesizer {
+        if let existing = directSynthesizer { return existing }
+        let made = AVSpeechSynthesizer()
+        made.delegate = self
+        directSynthesizer = made
+        return made
+    }
     /// Test switch (launch argument -JarvisForceDirectSpeech YES): always exercise the
     /// direct-synthesizer fallback after rendering, the path that used to crash.
     private let forceDirectSpeech = UserDefaults.standard.bool(forKey: "JarvisForceDirectSpeech")
@@ -106,7 +137,6 @@ final class SpeechOutputService: NSObject, AVSpeechSynthesizerDelegate {
     override init() {
         super.init()
         VoiceCache.shared.refresh()
-        synthesizer.delegate = self
         AudioEngineHub.shared.onPlaybackDrained = { [weak self] in
             guard let self else { return }
             if self.queue.isEmpty && !self.pumping { self.isSpeaking = false; self.currentText = "" }
@@ -149,7 +179,7 @@ final class SpeechOutputService: NSObject, AVSpeechSynthesizerDelegate {
         token.advance()
         queue.removeAll()
         streamBuffer = ""
-        synthesizer.stopSpeaking(at: .immediate)
+        directSynthesizer?.stopSpeaking(at: .immediate)
         SpeechRenderer.shared.stop()
         endDirectSpeech()
         AudioEngineHub.shared.stopPlayback()
@@ -218,29 +248,16 @@ final class SpeechOutputService: NSObject, AVSpeechSynthesizerDelegate {
         }
     }
 
-    /// A fresh utterance every time: AVSpeechSynthesizer raises a fatal exception
-    /// ("AVSpeechUtterance shouldn't be enqueued twice") if one instance is reused.
-    private func makeUtterance(_ text: String, language: DetectedLanguage) -> AVSpeechUtterance {
-        let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = Self.bestVoice(for: language)
-        let base: Float = AVSpeechUtteranceDefaultSpeechRate
-        let scaled: Float = base * (language == .korean ? 1.0 : 0.96) * rate
-        utterance.rate = max(AVSpeechUtteranceMinimumSpeechRate, min(AVSpeechUtteranceMaximumSpeechRate, scaled))
-        utterance.pitchMultiplier = language == .korean ? 0.92 : 0.9
-        utterance.prefersAssistiveTechnologySettings = false
-        return utterance
-    }
-
-    /// Render a system voice into buffers routed through the echo-cancelled engine;
-    /// if that yields no audio, let the synthesizer speak directly.
+    /// Render a system voice into buffers routed through the shared audio engine (all of it on
+    /// the speech queue); if that yields no audio, let the synthesizer speak directly.
     private func speakWithSystemVoice(_ text: String, language: DetectedLanguage, generation gen: Int) async {
         CrashLog.breadcrumb("speech: system voice render")
-        let rendered = await renderThroughEngine(makeUtterance(text, language: language), generation: gen,
-                                                 timeout: 4 + Double(text.count) * 0.12)
+        let spec = UtteranceSpec(text: text, language: language, rate: rate)
+        let rendered = await renderThroughEngine(spec, generation: gen, timeout: 4 + Double(text.count) * 0.12)
         guard !rendered || forceDirectSpeech, gen == generation else { return }
         CrashLog.breadcrumb("speech: direct synthesizer fallback")
         synthesizer.stopSpeaking(at: .immediate)
-        let direct = makeUtterance(text, language: language)
+        let direct = spec.makeUtterance()
         let limit: Double = 5 + Double(text.count) * 0.1
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
             directSpeechContinuation?.resume()
@@ -265,12 +282,12 @@ final class SpeechOutputService: NSObject, AVSpeechSynthesizerDelegate {
         c.resume()
     }
 
-    private func renderThroughEngine(_ utterance: AVSpeechUtterance, generation gen: Int, timeout: TimeInterval) async -> Bool {
+    private func renderThroughEngine(_ spec: UtteranceSpec, generation gen: Int, timeout: TimeInterval) async -> Bool {
         let token = self.token
         return await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
             let state = RenderState(c)
             // Explicitly @Sendable: runs on the renderer's queue, never on the main actor.
-            SpeechRenderer.shared.render(utterance) { @Sendable (buffer: AVAudioBuffer) in
+            SpeechRenderer.shared.render(spec) { @Sendable (buffer: AVAudioBuffer) in
                 guard !state.isDone, let pcm = buffer as? AVAudioPCMBuffer else { return }
                 if pcm.frameLength == 0 {
                     state.finish() // end of utterance
@@ -296,7 +313,9 @@ final class SpeechOutputService: NSObject, AVSpeechSynthesizerDelegate {
     /// Best installed male voice for the language, from `VoiceCache` (never scans on the main
     /// thread once the launch-time scan has finished).
     static func bestVoice(for language: DetectedLanguage) -> AVSpeechSynthesisVoice? {
-        VoiceCache.shared.voice(for: language)
+        // On the main thread only the cached choice (a scan there froze the screen).
+        if Thread.isMainThread { return VoiceCache.shared.cachedVoice(for: language) }
+        return VoiceCache.shared.voice(for: language)
     }
 
     /// Scan the installed voices and pick the best male one (premium > enhanced > default).
