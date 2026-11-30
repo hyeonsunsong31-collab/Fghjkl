@@ -513,9 +513,22 @@ final class JarvisController {
                 self.brain.setSpeaking(false)
                 self.possibleBargeIn = false
             }
+            if !speaking { self.freshSessionAfterSpeech() }
         }
 
         hands.onEvents = { [weak self] events in self?.handleHandEvents(events) }
+    }
+
+    /// Without echo cancellation the microphone heard Jarvis' own sentence: once it has finished
+    /// (and its sound has died away), recognition starts afresh, so what the user says next is
+    /// not mixed with Jarvis' words.
+    private func freshSessionAfterSpeech() {
+        guard !AudioEngineHub.shared.voiceProcessingEnabled else { return }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard let self, !self.speech.isSpeaking, self.speechInput.isRunning, !self.speechInput.pushToTalkActive else { return }
+            self.speechInput.restartAll()
+        }
     }
 
     /// Addressed by name, or a command the grammar recognises clearly ("pause", "다음 곡").
