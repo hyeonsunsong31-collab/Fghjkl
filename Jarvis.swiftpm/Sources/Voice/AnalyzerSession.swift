@@ -256,12 +256,15 @@ final class AnalyzerSession: RecognitionAudioSink, @unchecked Sendable {
         copy.frameLength = buffer.frameLength
         let channels = Int(buffer.format.channelCount)
         let frames = Int(buffer.frameLength)
+        // Interleaved audio has one buffer holding every channel; deinterleaved has one per channel.
+        let buffers: Int = buffer.format.isInterleaved ? 1 : channels
+        let samples: Int = buffer.format.isInterleaved ? frames * channels : frames
         if let src = buffer.floatChannelData, let dst = copy.floatChannelData {
-            for c in 0..<channels { dst[c].update(from: src[c], count: frames) }
+            for c in 0..<buffers { dst[c].update(from: src[c], count: samples) }
             return copy
         }
         if let src = buffer.int16ChannelData, let dst = copy.int16ChannelData {
-            for c in 0..<channels { dst[c].update(from: src[c], count: frames) }
+            for c in 0..<buffers { dst[c].update(from: src[c], count: samples) }
             return copy
         }
         return nil
