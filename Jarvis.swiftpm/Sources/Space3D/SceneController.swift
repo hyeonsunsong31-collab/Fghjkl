@@ -278,6 +278,14 @@ final class SceneController {
         }
     }
 
+    /// New objects were added: make entities for them only (and redraw the selection highlight if
+    /// it moved), instead of re-creating every entity, material and collision shape in the scene on
+    /// the main thread for each new object.
+    private func addEntities(previousSelection: String?) {
+        let highlight: [String?] = previousSelection == document.selectedID ? [] : [previousSelection, document.selectedID]
+        sync(rebuild: Set(highlight.compactMap { $0 }))
+    }
+
     /// Re-create entities whose appearance changed; update transforms of the rest.
     private func sync(rebuild ids: Set<String> = []) {
         let live = Set(document.objects.map(\.id))
@@ -333,12 +341,13 @@ final class SceneController {
     @discardableResult
     func create(shape: String, color: String?, count: Int, sizeFactor: Float = 1, text: String? = nil) -> [SceneObject] {
         checkpoint()
+        let previousSelection = document.selectedID
         var created: [SceneObject] = []
         let size = MeshGenerator.defaultSize(for: shape) * sizeFactor
         for _ in 0..<max(1, min(count, 30)) {
             created.append(document.add(shape: shape, color: color ?? "cyan", size: size, text: text))
         }
-        rebuildAll()
+        addEntities(previousSelection: previousSelection)
         frameAll()
         scheduleSave()
         return created
@@ -347,8 +356,9 @@ final class SceneController {
     @discardableResult
     func createComposite(_ spec: ModelSpec, color: String? = nil, design: String? = nil) -> SceneObject {
         checkpoint()
+        let previousSelection = document.selectedID
         let obj = document.addComposite(spec, color: color, design: design)
-        rebuildAll()
+        addEntities(previousSelection: previousSelection)
         frameAll()
         scheduleSave()
         return obj
@@ -383,8 +393,9 @@ final class SceneController {
         let ids = document.resolve(params)
         guard !ids.isEmpty else { return [] }
         checkpoint()
+        let previousSelection = document.selectedID
         let created = document.clone(ids, count: count)
-        rebuildAll()
+        addEntities(previousSelection: previousSelection)
         frameAll()
         scheduleSave()
         return created
