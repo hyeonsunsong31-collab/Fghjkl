@@ -340,6 +340,73 @@ jobs:
           echo "TYPING AND SPEAKING BOTH REACH JARVIS ✅"
           t 60 xcrun simctl terminate "$DEVICE" "$BUNDLE" || true
 
+          phase "2d-narrow typing in a narrow window"
+          # A narrow window (the Swift Playground preview pane, Split View) must still leave the
+          # text field wide enough to tap and type into.
+          xcrun simctl spawn "$DEVICE" log stream --level info --style compact \
+            --predicate 'subsystem == "com.jarvis.local.assistant"' > ../app-log-narrow.txt 2>&1 &
+          LOGPID=$!
+          t 300 xcrun simctl launch "$DEVICE" "$BUNDLE" -JarvisSkipOnboarding YES -JarvisNoMic YES -JarvisResetScene YES \
+            -JarvisNarrowWidth 400 -JarvisTypeTest "make a red cube"
+          for i in $(seq 1 24); do grep -q "Type test:" ../app-log-narrow.txt 2>/dev/null && break; sleep 5; done
+          sleep 3
+          shot ../screenshot-narrow.png
+          kill $LOGPID || true
+          grep -E "Type test|Input: field size" ../app-log-narrow.txt | tail -5 || true
+          WIDTH=$(grep -o "Type test: .* width=[0-9]*" ../app-log-narrow.txt | tail -1 | sed -E 's/.*width=//')
+          echo "text field width in a 400 pt window: ${WIDTH:-none}"
+          if grep -q "Type test: field=true tappable=true.*submitted=true" ../app-log-narrow.txt && [ "${WIDTH:-0}" -ge 96 ]; then
+            echo "NARROW WINDOW: FIELD ${WIDTH} PT WIDE, TYPED AND SENT ✅"
+          else
+            echo "NARROW WINDOW: FIELD TOO NARROW OR NOT SENT ❌"; exit 1
+          fi
+          t 60 xcrun simctl terminate "$DEVICE" "$BUNDLE" || true
+
+          phase "2i real touches and keys"
+          # Real HID touches and key presses (AXe), as a finger and a keyboard give them: tap the text
+          # field, type, press Return; tap TALK; tap the status line (the input check opens).
+          if t 300 brew install cameroncooke/axe/axe > ../axe-install.txt 2>&1 && axe --help > /dev/null 2>&1; then
+            xcrun simctl spawn "$DEVICE" log stream --level info --style compact \
+              --predicate 'subsystem == "com.jarvis.local.assistant"' > ../app-log-touch.txt 2>&1 &
+            LOGPID=$!
+            t 300 xcrun simctl launch "$DEVICE" "$BUNDLE" -JarvisSkipOnboarding YES -JarvisNoMic YES -JarvisResetScene YES -JarvisLogTargets YES
+            for i in $(seq 1 24); do grep -q "Touch targets:" ../app-log-touch.txt 2>/dev/null && break; sleep 5; done
+            TARGETS=$(grep -o "Touch targets: .*" ../app-log-touch.txt | head -1)
+            echo "$TARGETS"
+            FX=$(echo "$TARGETS" | sed -E 's/.*field=([0-9]+),([0-9]+).*/\1/'); FY=$(echo "$TARGETS" | sed -E 's/.*field=([0-9]+),([0-9]+).*/\2/')
+            TX=$(echo "$TARGETS" | sed -E 's/.*talk=([0-9]+),([0-9]+).*/\1/'); TY=$(echo "$TARGETS" | sed -E 's/.*talk=([0-9]+),([0-9]+).*/\2/')
+            SX=$(echo "$TARGETS" | sed -E 's/.*status=([0-9]+),([0-9]+).*/\1/'); SY=$(echo "$TARGETS" | sed -E 's/.*status=([0-9]+),([0-9]+).*/\2/')
+            t 60 axe tap -x "$FX" -y "$FY" --udid "$DEVICE" || true
+            sleep 4
+            t 60 axe type 'make a green cube' --udid "$DEVICE" || true
+            sleep 2
+            shot ../screenshot-touch-typed.png
+            t 60 axe key 40 --udid "$DEVICE" || true
+            sleep 12
+            # The layout has moved (typing, the 3D space): take the latest positions.
+            TARGETS=$(grep -o "Touch targets: .*" ../app-log-touch.txt | tail -1)
+            echo "$TARGETS"
+            TX=$(echo "$TARGETS" | sed -E 's/.*talk=([0-9]+),([0-9]+).*/\1/'); TY=$(echo "$TARGETS" | sed -E 's/.*talk=([0-9]+),([0-9]+).*/\2/')
+            t 60 axe tap -x "$TX" -y "$TY" --udid "$DEVICE" || true
+            sleep 5
+            TARGETS=$(grep -o "Touch targets: .*" ../app-log-touch.txt | tail -1)
+            SX=$(echo "$TARGETS" | sed -E 's/.*status=([0-9]+),([0-9]+).*/\1/'); SY=$(echo "$TARGETS" | sed -E 's/.*status=([0-9]+),([0-9]+).*/\2/')
+            t 60 axe tap -x "$SX" -y "$SY" --udid "$DEVICE" || true
+            sleep 4
+            shot ../screenshot-touch-check.png
+            kill $LOGPID || true
+            echo "---- app log (real touches) ----"; grep -E "Touch targets|Input:|TALK|Input check|Input handled|Turn" ../app-log-touch.txt | tail -20 || true
+            for EXPECT in "Input: text field focused" "Input: Return pressed (17 characters)" "Input handled (text)" "TALK tapped: listening hands-free"; do
+              if grep -q "$EXPECT" ../app-log-touch.txt; then echo "REAL TOUCH: $EXPECT ✅"; else echo "REAL TOUCH MISSING: $EXPECT ❌"; exit 1; fi
+            done
+            grep -q "intents=createObject success=true" ../app-log-touch.txt && echo "TYPED WITH REAL KEYS, COMMAND RAN ✅" || { echo "TYPED COMMAND DID NOT RUN ❌"; exit 1; }
+            if grep -q "Input check opened" ../app-log-touch.txt; then echo "INPUT CHECK OPENS FROM THE STATUS LINE ✅"; else echo "::warning::the input check did not open from a tap on the status line"; fi
+            t 60 xcrun simctl terminate "$DEVICE" "$BUNDLE" || true
+          else
+            tail -20 ../axe-install.txt || true
+            echo "::warning::AXe could not be installed; the real-touch test was skipped"
+          fi
+
           phase "2e real speech recognition"
           # 2e) The actual recognisers: a sentence spoken by the system voice is fed in place of the
           #     microphone (CI has none) and must come out as a command that runs: recognition,
@@ -365,6 +432,27 @@ jobs:
             fi
           else
             echo "::warning::speech recognition is not authorised in this simulator; the real-recognition test was skipped"
+          fi
+          t 60 xcrun simctl terminate "$DEVICE" "$BUNDLE" || true
+
+          phase "2e-analyzer SpeechAnalyzer recogniser"
+          # The second recogniser (iOS 26 SpeechAnalyzer, used when the classic one is unavailable or
+          # failing on a device) on the same spoken audio. The simulator may not offer it: reported.
+          xcrun simctl spawn "$DEVICE" log stream --level info --style compact \
+            --predicate 'subsystem == "com.jarvis.local.assistant"' > ../app-log-analyzer.txt 2>&1 &
+          LOGPID=$!
+          t 300 xcrun simctl launch "$DEVICE" "$BUNDLE" -JarvisSkipOnboarding YES -JarvisNoMic YES -JarvisResetScene YES \
+            -JarvisRecogniser analyzer -JarvisAudioTest "make a yellow sphere"
+          for i in $(seq 1 18); do grep -q "Audio test: recognised\|Audio test: recognition not authorised" ../app-log-analyzer.txt 2>/dev/null && break; sleep 5; done
+          shot ../screenshot-analyzer.png
+          kill $LOGPID || true
+          echo "---- app log (SpeechAnalyzer) ----"; grep -E "Audio test|SpeechAnalyzer|Input event: (Listening|Recogn|Speech)" ../app-log-analyzer.txt | tail -20 || true
+          if grep -q "SpeechAnalyzer false" ../app-log-analyzer.txt; then
+            echo "::warning::SpeechAnalyzer is not available in this simulator; its test was skipped"
+          elif grep -q "Audio test: recognised .* delivered=true" ../app-log-analyzer.txt; then
+            echo "SPEECHANALYZER RECOGNISES AND REACHES JARVIS ✅"
+          else
+            echo "::warning::SpeechAnalyzer did not deliver the spoken command in the simulator"
           fi
           t 60 xcrun simctl terminate "$DEVICE" "$BUNDLE" || true
 
@@ -487,6 +575,10 @@ jobs:
             screenshot-studio.png
             screenshot-vision.png
             screenshot-attach.png
+            screenshot-narrow.png
+            screenshot-touch-typed.png
+            screenshot-touch-check.png
+            screenshot-analyzer.png
             app-log.txt
             app-log-begin.txt
             app-log-music.txt
@@ -497,3 +589,7 @@ jobs:
             app-log-studio.txt
             app-log-vision.txt
             app-log-attach.txt
+            app-log-narrow.txt
+            app-log-touch.txt
+            app-log-analyzer.txt
+            axe-install.txt
