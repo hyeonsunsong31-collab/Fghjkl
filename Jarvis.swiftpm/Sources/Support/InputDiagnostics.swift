@@ -7,7 +7,7 @@ import os
 /// it is plain whether the iPad runs the latest code (Swift Playground can keep an older copy
 /// of a project with the same name).
 enum BuildInfo {
-    static let version = "2026.11.30-c"
+    static let version = "2026.11.30-d"
     static var label: String { "BUILD " + version }
 }
 
