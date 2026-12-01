@@ -1195,14 +1195,19 @@ final class JarvisController {
             try? await Task.sleep(nanoseconds: 2_500_000_000)
             let koreanSent: Bool = self.messages.contains { $0.role == .user && $0.text == korean }
             Log.agent.info("Keyboard test: korean='\(koreanTyped, privacy: .public)' ok=\(koreanTyped == korean, privacy: .public) sent=\(koreanSent, privacy: .public)")
-            // The studio's request field.
+            // The studio's request field (the panel focuses it under this test, as a tap would).
             self.showPanel(.studio)
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
-            var studioFocused = false
-            if let studioField = Self.findResponder(identifier: "studio-request") {
-                studioFocused = studioField.becomeFirstResponder()
+            var waitedForStudio = 0
+            while router.targetID != "studio" && waitedForStudio < 50 {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                waitedForStudio += 1
             }
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            var studioFocused: Bool = router.targetID == "studio"
+            if !studioFocused, let studioField = Self.findResponder(identifier: "studio-request") {
+                studioFocused = studioField.becomeFirstResponder()
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+            try? await Task.sleep(nanoseconds: 500_000_000)
             let studioTarget: Bool = router.targetID == "studio" && router.visible
             let before: Int = StudioController.shared.active?.requests.count ?? 0
             router.setLayout(.english)

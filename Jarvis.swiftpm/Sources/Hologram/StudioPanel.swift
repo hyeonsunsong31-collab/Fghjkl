@@ -38,7 +38,16 @@ struct StudioPanel: View {
             guard case .success(let urls) = result, let url = urls.first else { return }
             Task { await studio.importFile(url) }
         }
-        .onAppear { studio.refresh() }
+        .onAppear {
+            studio.refresh()
+            // CI (`-JarvisKeyboardTest`): focus the request field as a tap would.
+            if UserDefaults.standard.bool(forKey: "JarvisKeyboardTest") {
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    requestFocused = true
+                }
+            }
+        }
     }
 
     // MARK: Requests
