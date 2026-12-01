@@ -140,16 +140,18 @@ private final class PageProbe: NSObject, WKNavigationDelegate, WKScriptMessageHa
         """
         configuration.userContentController.addUserScript(WKUserScript(source: capture, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         configuration.userContentController.add(self, name: "jarvisProbe")
-        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 900, height: 900), configuration: configuration)
+        var view = WKWebView(frame: CGRect(x: 0, y: 0, width: 900, height: 900), configuration: configuration)
         view.navigationDelegate = self
         webView = view
-        let ok: Bool = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
-            loaded = c
-            view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 10_000_000_000)
-                self?.finishLoading(false)
-            }
+        var ok: Bool = await load(url, in: view, seconds: 10)
+        if !ok && errors.isEmpty {
+            // No error, just no answer: WebKit's first page after launch can take longer (its web
+            // content process starts cold on a busy device). One more try, with more time.
+            Log.agent.info("Studio: page did not answer in 10 s; trying once more")
+            view = WKWebView(frame: CGRect(x: 0, y: 0, width: 900, height: 900), configuration: configuration)
+            view.navigationDelegate = self
+            webView = view
+            ok = await load(url, in: view, seconds: 20)
         }
         var checks: [String] = []
         if !ok { checks.append("✗ the page did not load") }
@@ -178,6 +180,17 @@ private final class PageProbe: NSObject, WKNavigationDelegate, WKScriptMessageHa
         view.configuration.userContentController.removeScriptMessageHandler(forName: "jarvisProbe")
         webView = nil
         return checks
+    }
+
+    private func load(_ url: URL, in view: WKWebView, seconds: Double) async -> Bool {
+        await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+            loaded = c
+            view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                self?.finishLoading(false)
+            }
+        }
     }
 
     private func finishLoading(_ ok: Bool) {

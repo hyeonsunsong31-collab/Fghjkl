@@ -535,7 +535,7 @@ jobs:
           LOGPID=$!
           t 300 xcrun simctl launch "$DEVICE" "$BUNDLE" -JarvisSkipOnboarding YES -JarvisNoMic YES -JarvisResetScene YES \
             -JarvisStudioTest "make a snake game with a blue snake"
-          sleep 60
+          for i in $(seq 1 36); do grep -q "Studio test: exe=" ../app-log-studio.txt 2>/dev/null && break; sleep 5; done
           shot ../screenshot-studio.png
           kill $LOGPID || true
           echo "---- app log (studio) ----"; grep -E "Studio|Turn|Input handled" ../app-log-studio.txt | tail -30 || true
