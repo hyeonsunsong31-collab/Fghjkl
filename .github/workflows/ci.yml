@@ -630,6 +630,9 @@ jobs:
           phase "5 safe start after a crash"
           # A start-up step that ends the app is skipped at the next launch, which starts and says so
           # (crash-loop protection). The crash here is deliberate (CI-only launch argument).
+          # The previous phase's app is still running: end it, or the launch below just brings it back.
+          t 60 xcrun simctl terminate "$DEVICE" "$BUNDLE" || true
+          sleep 2
           t 300 xcrun simctl launch "$DEVICE" "$BUNDLE" -JarvisSkipOnboarding YES -JarvisNoMic YES -JarvisCrashTest "brain activity" || true
           sleep 20
           xcrun simctl spawn "$DEVICE" log stream --level info --style compact \
