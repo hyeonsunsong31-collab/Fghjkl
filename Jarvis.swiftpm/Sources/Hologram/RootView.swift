@@ -16,6 +16,9 @@ struct RootView: View {
             // make room for it), the content is lifted above it.
             let overlap: CGFloat = jarvis.typing ? min(geo.size.height * 0.55, KeyboardWatcher.shared.overlap(with: geo.frame(in: .global))) : 0
             let lift: CGFloat = jarvis.typing ? KeyboardWatcher.shared.lift : 0
+            // Jarvis' own keyboard (when the system one does not appear): everything sits above it.
+            let ownKeyboard: CGFloat = KeyboardRouter.shared.visibleOnMainScreen ? JarvisKeyboardView.height(width: geo.size.width) : 0
+            let usableHeight: CGFloat = geo.size.height - ownKeyboard
             ZStack {
                 // Background: 3D workshop or animated hex field.
                 if jarvis.spaceOpen {
@@ -85,7 +88,7 @@ struct RootView: View {
                 if let panel = jarvis.activePanel {
                     panelView(panel)
                         .frame(maxWidth: panelWidth(panel, wide: wide, width: geo.size.width),
-                               maxHeight: panel == .onboarding ? 620 : geo.size.height * 0.82)
+                               maxHeight: panel == .onboarding ? 620 : usableHeight * 0.82)
                         .padding(wide ? 24 : 10)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: panel == .onboarding ? .center : .leading)
                         .transition(.move(edge: .leading).combined(with: .opacity))
@@ -95,6 +98,17 @@ struct RootView: View {
             // The emergency wake button: in this window, above everything (no second window).
             // On a narrow screen the chat spans the width: the button sits above its input rows.
             .overlay(alignment: .bottomTrailing) { EmergencyWakeLayer(bottom: wide ? 116 : 160) }
+            .padding(.bottom, ownKeyboard)
+            .overlay(alignment: .bottom) {
+                if KeyboardRouter.shared.visibleOnMainScreen {
+                    JarvisKeyboardView()
+                        .frame(maxWidth: 1100)
+                        .frame(height: ownKeyboard)
+                        .padding(.horizontal, 6)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: KeyboardRouter.shared.visibleOnMainScreen)
         }
         .preferredColorScheme(.dark)
         .tint(Holo.cyan)

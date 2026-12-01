@@ -33,6 +33,7 @@ struct HistoryPanel: View {
     @Environment(JarvisController.self) private var jarvis
     @State private var tab = 0
     @State private var search = ""
+    @FocusState private var searchFocused: Bool
     @State private var messages: [RecordKeeper.MessageRecord] = []
     @State private var runs: [RecordKeeper.RunRecord] = []
     @State private var artifacts: [RecordKeeper.ArtifactRecord] = []
@@ -74,6 +75,7 @@ struct HistoryPanel: View {
         TextField(ko ? "검색" : "Search", text: $search)
             .textFieldStyle(.roundedBorder)
             .onSubmit(reload)
+            .jarvisKeyboard(id: "history-search", text: $search, focused: $searchFocused, submit: { _ in reload() })
     }
 
     private var recordList: some View {
@@ -282,6 +284,7 @@ struct HelpPanel: View {
 struct BrowserPanel: View {
     @Environment(JarvisController.self) private var jarvis
     @State private var address = ""
+    @FocusState private var addressFocused: Bool
 
     var body: some View {
         PanelContainer(title: jarvis.web.title.isEmpty ? "Browser" : jarvis.web.title, icon: "globe", close: { jarvis.showPanel(nil) }) {
@@ -293,6 +296,7 @@ struct BrowserPanel: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .onSubmit(go)
+                    .jarvisKeyboard(id: "browser-address", text: $address, focused: $addressFocused, submit: { _ in go() })
                 Button { jarvis.web.reload() } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.plain).foregroundStyle(Holo.cyan)
                 Button { jarvis.submit(jarvis.currentLanguage == .korean ? "이 페이지 요약해줘" : "Summarise this page", modality: .button) } label: {
                     Image(systemName: "text.badge.star")

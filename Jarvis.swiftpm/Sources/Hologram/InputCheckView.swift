@@ -9,25 +9,35 @@ struct InputCheckView: View {
     @Environment(JarvisController.self) private var jarvis
     @Environment(\.dismiss) private var dismiss
     @State private var testText = ""
+    @FocusState private var testFocused: Bool
+    @AppStorage(KeyboardRouter.modeKey) private var keyboardMode = "auto"
     @State private var copied = false
     @State private var reenabled: Set<String> = []
     private var ko: Bool { jarvis.currentLanguage == .korean }
 
     var body: some View {
-        NavigationStack {
-            List {
-                typeSection
-                statusSection
-                startupSection
-                actionSection
-                eventSection
-            }
-            .navigationTitle(ko ? "입력 점검" : "Input check")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(ko ? "닫기" : "Close") { dismiss() }
+        VStack(spacing: 0) {
+            NavigationStack {
+                List {
+                    typeSection
+                    statusSection
+                    startupSection
+                    actionSection
+                    eventSection
                 }
+                .navigationTitle(ko ? "입력 점검" : "Input check")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(ko ? "닫기" : "Close") { dismiss() }
+                    }
+                }
+            }
+            // The main screen's Jarvis keyboard is behind this sheet: the sheet shows its own.
+            if KeyboardRouter.shared.visibleInSheet("input-check") {
+                JarvisKeyboardView()
+                    .frame(height: JarvisKeyboardView.height(width: 600))
+                    .padding(6)
             }
         }
         .preferredColorScheme(.dark)
@@ -41,6 +51,13 @@ struct InputCheckView: View {
             TextField(ko ? "여기에 입력해 보십시오" : "Type here to test", text: $testText)
                 .submitLabel(.send)
                 .onSubmit { sendTest() }
+                .jarvisKeyboard(id: "input-check", text: $testText, focused: $testFocused, submit: { _ in sendTest() })
+            Picker(ko ? "자비스 키보드" : "Jarvis keyboard", selection: $keyboardMode) {
+                Text(ko ? "자동" : "Automatic").tag("auto")
+                Text(ko ? "항상" : "Always").tag("always")
+                Text(ko ? "끄기" : "Off").tag("off")
+            }
+            .pickerStyle(.segmented)
             Button {
                 sendTest()
             } label: {
@@ -50,7 +67,8 @@ struct InputCheckView: View {
         } header: {
             Text(ko ? "입력 시험" : "Typing test")
         } footer: {
-            Text(ko ? "여기서 보낸 말도 대화창에 그대로 전달됩니다." : "What you send here goes to the conversation like anything typed in the chat.")
+            Text(ko ? "여기서 보낸 말도 대화창에 그대로 전달됩니다. 시스템 키보드가 뜨지 않으면(iPadOS 27의 Swift Playgrounds 문제) 자비스 키보드가 대신 나타납니다. '항상'을 고르면 늘 자비스 키보드를 씁니다."
+                    : "What you send here goes to the conversation like anything typed in the chat. When the system keyboard does not appear (a Swift Playground problem on iPadOS 27) the Jarvis keyboard appears instead; \"Always\" uses it every time.")
         }
     }
 

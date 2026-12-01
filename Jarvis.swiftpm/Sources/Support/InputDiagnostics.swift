@@ -7,7 +7,7 @@ import os
 /// it is plain whether the iPad runs the latest code (Swift Playground can keep an older copy
 /// of a project with the same name).
 enum BuildInfo {
-    static let version = "2026.11.30-e"
+    static let version = "2026.12.01-a"
     static var label: String { "BUILD " + version }
 }
 
@@ -196,6 +196,8 @@ final class KeyboardWatcher {
             return
         }
         frameInWindow = visible
+        // The system keyboard works here: Jarvis' own keyboard is not needed.
+        if visible.height > 120 { KeyboardRouter.shared.systemKeyboardAppeared() }
         let text = "top \(Int(visible.minY)) of \(Int(window.bounds.height)) pt, height \(Int(visible.height))"
         if InputDiagnostics.shared.keyboard != text {
             InputDiagnostics.shared.keyboard = text
@@ -222,6 +224,9 @@ final class KeyboardWatcher {
             InputDiagnostics.shared.note("Keyboard covered the app: content lifted \(Int(value)) pt")
         }
     }
+
+    /// A real on-screen keyboard is showing (not just the bar a hardware keyboard leaves).
+    var softwareKeyboardShown: Bool { (frameInWindow?.height ?? 0) > 120 }
 
     /// How much of `contentFrame` (window coordinates) the keyboard still covers.
     func overlap(with contentFrame: CGRect) -> CGFloat {

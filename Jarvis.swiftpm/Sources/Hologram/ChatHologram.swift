@@ -115,6 +115,7 @@ struct ChatHologram: View {
             HStack(spacing: 8) {
                 plusMenu
                 inputField
+                keyboardButton
                 sendButton
                 TalkButton()
             }
@@ -170,9 +171,42 @@ struct ChatHologram: View {
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(border).allowsHitTesting(false))
             .contentShape(RoundedRectangle(cornerRadius: 10))
             .onTapGesture { focused = true }
-            .onChange(of: focused) { _, on in jarvis.setTyping(on) }
+            .onChange(of: focused) { _, on in
+                // Jarvis' own keyboard follows the field (it appears if the system keyboard does not).
+                if on { KeyboardRouter.shared.focus(chatTarget) } else { KeyboardRouter.shared.blur("chat") }
+                updateTyping()
+            }
+            .onChange(of: KeyboardRouter.shared.visible) { _, _ in updateTyping() }
             .onChange(of: draft) { _, text in jarvis.noteTyping(hasText: !text.trimmingCharacters(in: .whitespaces).isEmpty) }
             .layoutPriority(1)
+    }
+
+    /// What Jarvis' own keyboard types into, and what its send key does.
+    private var chatTarget: KeyboardTarget {
+        KeyboardTarget(id: "chat", text: $draft, submit: { text in send(text) })
+    }
+
+    /// Typing (the HUD makes room): the field has focus, or Jarvis' keyboard types into it.
+    private func updateTyping() {
+        let router = KeyboardRouter.shared
+        jarvis.setTyping(focused || (router.visible && router.targetID == "chat"))
+    }
+
+    /// ⌨︎: Jarvis' own keyboard on or off (it also comes up by itself when the system one does not).
+    private var keyboardButton: some View {
+        let router = KeyboardRouter.shared
+        let on: Bool = router.visible && router.targetID == "chat"
+        return Button {
+            focused = true
+            router.toggle(for: chatTarget)
+        } label: {
+            Image(systemName: on ? "keyboard.fill" : "keyboard")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(on ? Holo.cyan : Holo.ice.opacity(0.75))
+                .frame(width: 34, height: 42)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(jarvis.currentLanguage == .korean ? "자비스 키보드" : "Jarvis keyboard")
     }
 
     private var sendButton: some View {

@@ -227,6 +227,7 @@ final class JarvisController {
         if let text = defaults.string(forKey: "JarvisStudioTest"), !text.isEmpty { runStudioTest(text) }
         if defaults.bool(forKey: "JarvisVisionTest") { runVisionTest() }
         if defaults.bool(forKey: "JarvisLogTargets") { logTouchTargets() }
+        if defaults.bool(forKey: "JarvisKeyboardTest") { runKeyboardTest() }
         if defaults.bool(forKey: "JarvisAttachmentTest") { runAttachmentTest() }
         // Scripted conversation for automated end-to-end tests, e.g.
         // `-JarvisScript "open the 3D space || make three red cubes || clone it twice"`.
@@ -1146,10 +1147,89 @@ final class JarvisController {
                 }
                 let t: CGRect = InputDiagnostics.shared.talkFrame
                 let st: CGRect = InputDiagnostics.shared.statusFrame
-                let line: String = "field=\(fx),\(fy) talk=\(Int(t.midX)),\(Int(t.midY)) status=\(Int(st.minX + 40)),\(Int(st.midY)) window=\(width)x\(height)"
+                var keys: String = ""
+                for name in ["h", "i", "send", "space", "language"] {
+                    if let r = KeyboardRouter.shared.keyFrames[name], KeyboardRouter.shared.visible {
+                        keys += " key_\(name)=\(Int(r.midX)),\(Int(r.midY))"
+                    }
+                }
+                let line: String = "field=\(fx),\(fy) talk=\(Int(t.midX)),\(Int(t.midY)) status=\(Int(st.minX + 40)),\(Int(st.midY)) window=\(width)x\(height)" + keys
                 Log.agent.info("Touch targets: \(line, privacy: .public)")
             }
         }
+    }
+
+    /// CI: Jarvis' own keyboard end to end — it appears for the chat field, types English and
+    /// Korean (composed into syllables) through its keys' own code, sends; then the same in the
+    /// studio's request field (the vibe-coding input).
+    private func runKeyboardTest() {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            guard let self, let field = Self.findTextField() else {
+                Log.agent.error("Keyboard test: no text field")
+                return
+            }
+            let router = KeyboardRouter.shared
+            _ = field.becomeFirstResponder()
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            let shown: Bool = router.visible && router.targetID == "chat"
+            router.setLayout(.english)
+            for ch in "make a red cube" {
+                if ch == " " { router.space() } else { router.press(ch) }
+            }
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            let typed: String = field.text ?? ""
+            router.submit()
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            let sent: Bool = self.messages.contains { $0.role == .user && $0.text == "make a red cube" }
+            Log.agent.info("Keyboard test: shown=\(shown, privacy: .public) typed='\(typed, privacy: .public)' sent=\(sent, privacy: .public)")
+            // Korean, jamo by jamo, as the keys send them.
+            router.setLayout(.korean)
+            let korean = "파란 공 만들어"
+            for key in KeyboardLayouts.jamoKeys(for: korean) {
+                if key == " " { router.space() } else { router.press(key) }
+            }
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            let koreanTyped: String = field.text ?? ""
+            router.submit()
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            let koreanSent: Bool = self.messages.contains { $0.role == .user && $0.text == korean }
+            Log.agent.info("Keyboard test: korean='\(koreanTyped, privacy: .public)' ok=\(koreanTyped == korean, privacy: .public) sent=\(koreanSent, privacy: .public)")
+            // The studio's request field.
+            self.showPanel(.studio)
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            var studioFocused = false
+            if let studioField = Self.findResponder(identifier: "studio-request") {
+                studioFocused = studioField.becomeFirstResponder()
+            }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            let studioTarget: Bool = router.targetID == "studio" && router.visible
+            let before: Int = StudioController.shared.active?.requests.count ?? 0
+            router.setLayout(.english)
+            for ch in "make a snake game" {
+                if ch == " " { router.space() } else { router.press(ch) }
+            }
+            router.submit()
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            let after: Int = StudioController.shared.active?.requests.count ?? 0
+            Log.agent.info("Keyboard test: studio focused=\(studioFocused, privacy: .public) target=\(studioTarget, privacy: .public) queued=\(after > before, privacy: .public)")
+        }
+    }
+
+    /// A view (text field or text view) by its accessibility identifier, in any window.
+    static func findResponder(identifier: String) -> UIView? {
+        func search(_ view: UIView) -> UIView? {
+            if view.accessibilityIdentifier == identifier, view.canBecomeFirstResponder { return view }
+            for sub in view.subviews { if let found = search(sub) { return found } }
+            return nil
+        }
+        for scene in UIApplication.shared.connectedScenes {
+            guard let ws = scene as? UIWindowScene else { continue }
+            for window in ws.windows {
+                if let found = search(window) { return found }
+            }
+        }
+        return nil
     }
 
     static func findTextField() -> UITextField? {

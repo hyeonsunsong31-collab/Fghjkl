@@ -1,0 +1,464 @@
+import SwiftUI
+import UIKit
+import Observation
+import os
+
+/// Where Jarvis' own keyboard types: the focused field's text and what "send" does with it.
+struct KeyboardTarget {
+    let id: String
+    let text: Binding<String>
+    let submit: (String) -> Void
+}
+
+/// Jarvis' own on-screen keyboard. Apps run from Swift Playground on iPadOS 27 get no system
+/// keyboard at all (the field shows its cursor, but no keyboard appears; Apple has confirmed the
+/// incompatibility), so text input cannot depend on it. When a field is focused and the system
+/// keyboard has not appeared shortly after, this keyboard appears and types into the field —
+/// Korean (two-set, composed into syllables), English, numbers and symbols, paste, send.
+@MainActor
+@Observable
+final class KeyboardRouter {
+    static let shared = KeyboardRouter()
+
+    /// Jarvis' keyboard is on screen.
+    private(set) var visible = false
+    /// The field it types into.
+    private(set) var targetID: String?
+    private(set) var layout: KeyboardLayouts.Layout = .korean
+    private(set) var shifted = false
+    /// Where some keys are (window points), for the CI touch test.
+    @ObservationIgnored var keyFrames: [String: CGRect] = [:]
+
+    @ObservationIgnored private var target: KeyboardTarget?
+    @ObservationIgnored private var editor = KeyboardTextEditor()
+    @ObservationIgnored private var autoTask: Task<Void, Never>?
+    @ObservationIgnored private var hideTask: Task<Void, Never>?
+    @ObservationIgnored private var lastKeyPress = Date.distantPast
+    @ObservationIgnored private var letters: KeyboardLayouts.Layout = .korean
+
+    nonisolated static let modeKey = "JarvisOwnKeyboard"
+    /// Fields inside a sheet: the sheet shows the keyboard itself (the main screen's is behind it).
+    static let sheetTargets: Set<String> = ["input-check"]
+
+    /// Jarvis' keyboard belongs on the main screen now (not in a sheet).
+    var visibleOnMainScreen: Bool { visible && !Self.sheetTargets.contains(targetID ?? "") }
+    /// Jarvis' keyboard belongs in the sheet with this field.
+    func visibleInSheet(_ id: String) -> Bool { visible && targetID == id }
+    private static let missingKey = "JarvisSystemKeyboardMissing"
+    /// Also a launch argument for tests (`-JarvisKeyboardLayout english`).
+    private static let layoutKey = "JarvisKeyboardLayout"
+
+    private init() {
+        if let saved = UserDefaults.standard.string(forKey: Self.layoutKey).flatMap(KeyboardLayouts.Layout.init(rawValue:)), saved != .symbols {
+            layout = saved
+            letters = saved
+        }
+    }
+
+    /// "auto" (when the system keyboard does not appear), "always" or "off".
+    var mode: String { UserDefaults.standard.string(forKey: Self.modeKey) ?? "auto" }
+
+    /// The system keyboard did not appear earlier on this iPadOS version: no need to wait for it.
+    private var systemKeyboardMissing: Bool {
+        UserDefaults.standard.string(forKey: Self.missingKey) == UIDevice.current.systemVersion
+    }
+
+    // MARK: Fields
+
+    /// A text field gained focus.
+    func focus(_ target: KeyboardTarget) {
+        self.target = target
+        targetID = target.id
+        hideTask?.cancel()
+        scheduleAutoShow()
+    }
+
+    /// A text field lost focus: the keyboard goes away unless typing goes on.
+    func blur(_ id: String) {
+        guard targetID == id else { return }
+        autoTask?.cancel()
+        hideTask?.cancel()
+        hideTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled, self.targetID == id else { return }
+            if Date().timeIntervalSince(self.lastKeyPress) > 1.2 { self.hide(resign: false) }
+        }
+    }
+
+    /// The field's view went away.
+    func detach(_ id: String) {
+        guard targetID == id else { return }
+        autoTask?.cancel()
+        target = nil
+        targetID = nil
+        visible = false
+    }
+
+    /// The ⌨︎ button: show or hide Jarvis' keyboard for this field.
+    func toggle(for target: KeyboardTarget) {
+        if visible && targetID == target.id {
+            hide(resign: false)
+        } else {
+            self.target = target
+            targetID = target.id
+            show(reason: "the keyboard button")
+        }
+    }
+
+    /// The system keyboard appeared (it works here): Jarvis' keyboard steps aside.
+    func systemKeyboardAppeared() {
+        UserDefaults.standard.removeObject(forKey: Self.missingKey)
+        autoTask?.cancel()
+        if visible && mode != "always" {
+            visible = false
+            InputDiagnostics.shared.note("System keyboard appeared: Jarvis keyboard hidden")
+        }
+    }
+
+    private func scheduleAutoShow() {
+        autoTask?.cancel()
+        let mode: String = self.mode
+        if mode == "off" { return }
+        if mode == "always" || systemKeyboardMissing {
+            show(reason: mode == "always" ? "always on" : "no system keyboard on this iPadOS")
+            return
+        }
+        autoTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard !Task.isCancelled, self.target != nil, !self.visible else { return }
+            if KeyboardWatcher.shared.softwareKeyboardShown { return }
+            UserDefaults.standard.set(UIDevice.current.systemVersion, forKey: Self.missingKey)
+            self.show(reason: "the system keyboard did not appear")
+        }
+    }
+
+    func show(reason: String) {
+        guard target != nil else { return }
+        if !visible {
+            visible = true
+            InputDiagnostics.shared.note("Jarvis keyboard shown (\(reason)) for \(targetID ?? "?")")
+            Log.agent.info("Jarvis keyboard: shown (\(reason, privacy: .public))")
+        }
+    }
+
+    /// Hide; with `resign`, the field gives up its focus too.
+    func hide(resign: Bool) {
+        editor.endComposition()
+        if visible {
+            visible = false
+            InputDiagnostics.shared.note("Jarvis keyboard hidden")
+        }
+        if resign {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+    }
+
+    // MARK: Keys
+
+    func press(_ key: Character) {
+        edit { text in editor.type(key, into: &text) }
+        if shifted && layout != .symbols { shifted = false }
+    }
+
+    func space() { press(" ") }
+
+    func backspace() {
+        edit { text in editor.backspace(&text) }
+    }
+
+    func paste() {
+        guard let pasted = UIPasteboard.general.string, !pasted.isEmpty else { return }
+        edit { text in editor.insert(pasted, into: &text) }
+    }
+
+    func submit() {
+        guard let target else { return }
+        lastKeyPress = Date()
+        editor.endComposition()
+        let text: String = target.text.wrappedValue
+        Log.agent.info("Jarvis keyboard: send (\(text.count, privacy: .public) characters) for \(target.id, privacy: .public)")
+        InputDiagnostics.shared.note("Jarvis keyboard: send (\(text.count) characters)")
+        target.submit(text)
+    }
+
+    func toggleShift() { shifted.toggle() }
+
+    /// 한 ⇄ A
+    func toggleLanguage() {
+        editor.endComposition()
+        let next: KeyboardLayouts.Layout = (layout == .korean || (layout == .symbols && letters == .korean)) ? .english : .korean
+        setLayout(next)
+    }
+
+    /// 123 ⇄ letters
+    func toggleSymbols() {
+        editor.endComposition()
+        setLayout(layout == .symbols ? letters : .symbols)
+    }
+
+    func setLayout(_ next: KeyboardLayouts.Layout) {
+        layout = next
+        shifted = false
+        if next != .symbols {
+            letters = next
+            UserDefaults.standard.set(next.rawValue, forKey: Self.layoutKey)
+        }
+    }
+
+    private func edit(_ change: (inout String) -> Void) {
+        guard let target else { return }
+        lastKeyPress = Date()
+        var text: String = target.text.wrappedValue
+        change(&text)
+        target.text.wrappedValue = text
+    }
+}
+
+// MARK: - The keyboard
+
+struct JarvisKeyboardView: View {
+    @Environment(JarvisController.self) private var jarvis
+    private var router: KeyboardRouter { KeyboardRouter.shared }
+    private var ko: Bool { jarvis.currentLanguage == .korean }
+
+    /// Height for a given width (keys are a little smaller on a narrow screen).
+    static func height(width: CGFloat) -> CGFloat {
+        let key: CGFloat = width < 520 ? 40 : 48
+        return key * 4 + 6 * 3 + 30 + 16
+    }
+
+    private func keyHeight(_ width: CGFloat) -> CGFloat { width < 520 ? 40 : 48 }
+
+    var body: some View {
+        GeometryReader { geo in
+            let h: CGFloat = keyHeight(geo.size.width)
+            VStack(spacing: 6) {
+                topBar
+                letterRow(0, height: h)
+                letterRow(1, height: h)
+                HStack(spacing: 6) {
+                    shiftKey(height: h)
+                    letterKeys(2, height: h)
+                    RepeatKey(height: h, action: { router.backspace() }) {
+                        Image(systemName: "delete.left").font(.system(size: 18, weight: .semibold))
+                    }
+                    .frame(width: h * 1.4)
+                    .keyFrame("backspace")
+                }
+                bottomRow(height: h)
+            }
+            .padding(8)
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color(red: 0.02, green: 0.06, blue: 0.12).opacity(0.97))
+        )
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Holo.cyan.opacity(0.45)).allowsHitTesting(false))
+    }
+
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "keyboard").foregroundStyle(Holo.cyan)
+            Text(ko ? "자비스 키보드" : "JARVIS KEYBOARD")
+                .font(Holo.mono(10, .bold))
+                .foregroundStyle(Holo.cyan)
+            Text(ko ? "· 시스템 키보드가 뜨지 않아 대신 표시합니다" : "· shown because the system keyboard did not appear")
+                .font(Holo.mono(9))
+                .foregroundStyle(Holo.ice.opacity(0.55))
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 4)
+            Button { router.hide(resign: true) } label: {
+                Image(systemName: "keyboard.chevron.compact.down")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Holo.ice)
+                    .frame(width: 44, height: 28)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(ko ? "키보드 숨기기" : "Hide keyboard")
+        }
+        .frame(height: 30)
+    }
+
+    private func letterRow(_ index: Int, height: CGFloat) -> some View {
+        HStack(spacing: 6) { letterKeys(index, height: height) }
+    }
+
+    @ViewBuilder
+    private func letterKeys(_ index: Int, height: CGFloat) -> some View {
+        let rows: [[Character]] = KeyboardLayouts.rows(router.layout, shifted: router.shifted)
+        let keys: [Character] = index < rows.count ? rows[index] : []
+        ForEach(Array(keys.enumerated()), id: \.offset) { _, key in
+            KeyButton(height: height, action: { router.press(key) }) {
+                Text(String(key)).font(.system(size: 19, weight: .medium, design: .rounded))
+            }
+            .keyFrame(String(key))
+        }
+    }
+
+    private func shiftKey(height: CGFloat) -> some View {
+        let symbols: Bool = router.layout == .symbols
+        let label: String = symbols ? (router.shifted ? "123" : "#+=") : ""
+        return KeyButton(height: height, highlighted: router.shifted && !symbols, action: { router.toggleShift() }) {
+            if symbols {
+                Text(label).font(Holo.mono(13, .bold))
+            } else {
+                Image(systemName: router.shifted ? "shift.fill" : "shift").font(.system(size: 17, weight: .semibold))
+            }
+        }
+        .frame(width: height * 1.4)
+    }
+
+    private func bottomRow(height: CGFloat) -> some View {
+        let symbols: Bool = router.layout == .symbols
+        let languageLabel: String = router.layout == .korean ? "A" : "한"
+        let sendLabel: String = ko ? "보내기" : "send"
+        return HStack(spacing: 6) {
+            KeyButton(height: height, action: { router.toggleSymbols() }) {
+                Text(symbols ? (ko ? "가A" : "ABC") : "123").font(Holo.mono(13, .bold))
+            }
+            .frame(width: height * 1.5)
+            KeyButton(height: height, action: { router.toggleLanguage() }) {
+                HStack(spacing: 3) {
+                    Image(systemName: "globe").font(.system(size: 14))
+                    Text(languageLabel).font(.system(size: 15, weight: .semibold))
+                }
+            }
+            .frame(width: height * 1.5)
+            .keyFrame("language")
+            KeyButton(height: height, action: { router.space() }) {
+                Text(ko ? "간격" : "space").font(Holo.mono(13))
+            }
+            .keyFrame("space")
+            KeyButton(height: height, action: { router.paste() }) {
+                Image(systemName: "doc.on.clipboard").font(.system(size: 16))
+            }
+            .frame(width: height * 1.2)
+            .accessibilityLabel(ko ? "붙여넣기" : "Paste")
+            KeyButton(height: height, tint: Holo.cyan, action: { router.submit() }) {
+                HStack(spacing: 4) {
+                    Image(systemName: "return").font(.system(size: 15, weight: .bold))
+                    Text(sendLabel).font(Holo.mono(13, .bold))
+                }
+            }
+            .frame(width: height * 2.2)
+            .keyFrame("send")
+        }
+    }
+}
+
+/// One key: reacts on touch-up like a button, never takes the keyboard focus.
+private struct KeyButton<Label: View>: View {
+    let height: CGFloat
+    var highlighted = false
+    var tint: Color = Color.white
+    let action: () -> Void
+    @ViewBuilder let label: Label
+
+    var body: some View {
+        Button(action: action) {
+            label
+                .foregroundStyle(tint == Color.white ? Color.white : Holo.deep)
+                .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
+                .contentShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(KeyStyle(highlighted: highlighted, tint: tint))
+    }
+}
+
+private struct KeyStyle: ButtonStyle {
+    let highlighted: Bool
+    let tint: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed: Bool = configuration.isPressed
+        let base: Color = tint == Color.white ? Color.white.opacity(highlighted ? 0.28 : 0.10) : tint.opacity(0.9)
+        return configuration.label
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(pressed ? Holo.cyan.opacity(0.45) : base))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Holo.cyan.opacity(0.28)).allowsHitTesting(false))
+    }
+}
+
+/// Backspace: one press deletes one character; holding it keeps deleting.
+private struct RepeatKey<Label: View>: View {
+    let height: CGFloat
+    let action: () -> Void
+    @ViewBuilder let label: Label
+    @State private var repeating: Task<Void, Never>?
+    @State private var fired = false
+
+    var body: some View {
+        label
+            .foregroundStyle(Color.white)
+            .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(repeating == nil ? Color.white.opacity(0.10) : Holo.cyan.opacity(0.45)))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Holo.cyan.opacity(0.28)).allowsHitTesting(false))
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { _ in start() }
+                    .onEnded { _ in stop() }
+            )
+            .accessibilityLabel("Delete")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { action() }
+    }
+
+    private func start() {
+        guard repeating == nil else { return }
+        fired = false
+        repeating = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            while !Task.isCancelled {
+                fired = true
+                action()
+                try? await Task.sleep(nanoseconds: 80_000_000)
+            }
+        }
+    }
+
+    private func stop() {
+        repeating?.cancel()
+        repeating = nil
+        if !fired { action() }
+        fired = false
+    }
+}
+
+private extension View {
+    /// Records where a key is (for the CI touch test; cheap otherwise).
+    func keyFrame(_ name: String) -> some View {
+        onGeometryChange(for: CGRect.self) { proxy in proxy.frame(in: .global) } action: { frame in
+            KeyboardRouter.shared.keyFrames[name] = frame
+        }
+    }
+}
+
+// MARK: - SwiftUI text fields
+
+struct JarvisKeyboardField: ViewModifier {
+    let id: String
+    let text: Binding<String>
+    let focused: FocusState<Bool>.Binding
+    let submit: (String) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .focused(focused)
+            .onChange(of: focused.wrappedValue) { _, on in
+                if on {
+                    KeyboardRouter.shared.focus(KeyboardTarget(id: id, text: text, submit: submit))
+                } else {
+                    KeyboardRouter.shared.blur(id)
+                }
+            }
+            .onDisappear { KeyboardRouter.shared.detach(id) }
+    }
+}
+
+extension View {
+    /// Lets Jarvis' own keyboard type into this text field when the system keyboard does not appear.
+    func jarvisKeyboard(id: String, text: Binding<String>, focused: FocusState<Bool>.Binding, submit: @escaping (String) -> Void) -> some View {
+        modifier(JarvisKeyboardField(id: id, text: text, focused: focused, submit: submit))
+    }
+}

@@ -3,6 +3,7 @@ import WebKit
 import UIKit
 import UniformTypeIdentifiers
 import CoreImage.CIFilterBuiltins
+import os
 
 /// The local development studio: workspace slots, stacked requests, a terminal, files and a
 /// live preview, with links for web products and files to save for everything else.
@@ -12,6 +13,7 @@ struct StudioPanel: View {
     @State private var tab = 0
     @State private var requestText = ""
     @State private var importing = false
+    @FocusState private var requestFocused: Bool
 
     private var korean: Bool { jarvis.currentLanguage == .korean }
 
@@ -47,12 +49,27 @@ struct StudioPanel: View {
                 TextField(requestPlaceholder, text: $requestText, axis: .vertical)
                     .lineLimit(1...4)
                     .textFieldStyle(.roundedBorder)
-                    .onSubmit(send)
-                Button(action: send) {
+                    .accessibilityIdentifier("studio-request")
+                    .onSubmit { send(requestText) }
+                    // Jarvis' own keyboard types here when the system keyboard does not appear.
+                    .jarvisKeyboard(id: "studio", text: $requestText, focused: $requestFocused, submit: { text in send(text) })
+                    // A multi-line field takes Return as a new line: here Return sends the request.
+                    .onChange(of: requestText) { _, value in
+                        if value.contains("\n") { send(value.replacingOccurrences(of: "\n", with: " ")) }
+                    }
+                Button {
+                    requestFocused = true
+                    KeyboardRouter.shared.toggle(for: KeyboardTarget(id: "studio", text: $requestText, submit: { text in send(text) }))
+                } label: {
+                    Image(systemName: "keyboard").foregroundStyle(Holo.ice.opacity(0.8))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(korean ? "자비스 키보드" : "Jarvis keyboard")
+                Button { send(requestText) } label: {
                     Image(systemName: "paperplane.fill").foregroundStyle(Holo.cyan)
                 }
                 .buttonStyle(.plain)
-                .disabled(requestText.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(requestText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             HStack(spacing: 8) {
                 Button { importing = true } label: { Label(korean ? "파일 가져오기" : "Import file", systemImage: "square.and.arrow.down") }
@@ -84,10 +101,12 @@ struct StudioPanel: View {
         korean ? "만들거나 고칠 것을 말씀하세요 (예: 파란 뱀 게임)" : "Describe what to build or change (e.g. a snake game with a blue snake)"
     }
 
-    private func send() {
-        let text = requestText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+    private func send(_ typed: String) {
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         requestText = ""
+        guard !text.isEmpty else { return }
+        Log.agent.info("Studio: request typed (\(text.count, privacy: .public) characters)")
+        InputDiagnostics.shared.note("Studio request sent (\(text.count) characters)")
         studio.request(text, korean: Hangul.hangulRatio(text) > 0.3)
     }
 
@@ -122,8 +141,41 @@ private struct WorkspaceBar: View {
     let korean: Bool
     @State private var renaming: Workspace?
     @State private var newName = ""
+    @FocusState private var nameFocused: Bool
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            chips
+            if renaming != nil { renameRow }
+        }
+    }
+
+    /// Renaming inline (not in an alert: an alert's field gets no keyboard in a Swift Playground
+    /// app on iPadOS 27, and Jarvis' own keyboard cannot type into an alert).
+    private var renameRow: some View {
+        HStack(spacing: 8) {
+            TextField(korean ? "작업공간 이름" : "Workspace name", text: $newName)
+                .textFieldStyle(.roundedBorder)
+                .font(Holo.mono(12))
+                .onSubmit { finishRename(newName) }
+                .jarvisKeyboard(id: "rename", text: $newName, focused: $nameFocused, submit: { name in finishRename(name) })
+            Button(korean ? "확인" : "OK") { finishRename(newName) }
+                .font(Holo.mono(11, .bold))
+            Button(korean ? "취소" : "Cancel") { renaming = nil }
+                .font(Holo.mono(11))
+        }
+        .foregroundStyle(Holo.cyan)
+        .onAppear { nameFocused = true }
+    }
+
+    private func finishRename(_ name: String) {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let ws = renaming, !clean.isEmpty { studio.rename(ws.id, to: clean) }
+        renaming = nil
+        KeyboardRouter.shared.hide(resign: true)
+    }
+
+    private var chips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(studio.workspaces) { ws in
@@ -137,14 +189,6 @@ private struct WorkspaceBar: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(Holo.cyan)
             }
-        }
-        .alert(korean ? "이름 바꾸기" : "Rename workspace", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField("", text: $newName)
-            Button(korean ? "확인" : "OK") {
-                if let ws = renaming { studio.rename(ws.id, to: newName) }
-                renaming = nil
-            }
-            Button(korean ? "취소" : "Cancel", role: .cancel) { renaming = nil }
         }
     }
 
@@ -277,6 +321,7 @@ private struct LinkCard: View {
 private struct StudioTerminal: View {
     @Bindable var studio: StudioController
     @State private var command = ""
+    @FocusState private var commandFocused: Bool
 
     var body: some View {
         VStack(spacing: 6) {
@@ -310,16 +355,18 @@ private struct StudioTerminal: View {
                 .font(Holo.mono(12))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .onSubmit(runCommand)
+                .onSubmit { runCommand(command) }
+                .jarvisKeyboard(id: "terminal", text: $command, focused: $commandFocused, submit: { line in runCommand(line) })
             if studio.busy { ProgressView().controlSize(.small) }
         }
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.05)))
     }
 
-    private func runCommand() {
-        let line = command
+    private func runCommand(_ typed: String) {
+        let line = typed
         command = ""
+        guard !line.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         Task { await studio.run(line) }
     }
 
