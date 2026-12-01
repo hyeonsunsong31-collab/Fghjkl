@@ -45,6 +45,7 @@ final class KeyboardRouter {
     /// Jarvis' keyboard belongs in the sheet with this field.
     func visibleInSheet(_ id: String) -> Bool { visible && targetID == id }
     private static let missingKey = "JarvisSystemKeyboardMissing"
+    private static let worksKey = "JarvisSystemKeyboardWorks"
     /// Also a launch argument for tests (`-JarvisKeyboardLayout english`).
     private static let layoutKey = "JarvisKeyboardLayout"
 
@@ -58,9 +59,14 @@ final class KeyboardRouter {
     /// "auto" (when the system keyboard does not appear), "always" or "off".
     var mode: String { UserDefaults.standard.string(forKey: Self.modeKey) ?? "auto" }
 
-    /// The system keyboard did not appear earlier on this iPadOS version: no need to wait for it.
+    /// The system keyboard did not appear earlier on this iPadOS version — or this is iPadOS 27,
+    /// where apps run from Swift Playground get none — and has not appeared since: no need to wait.
     private var systemKeyboardMissing: Bool {
-        UserDefaults.standard.string(forKey: Self.missingKey) == UIDevice.current.systemVersion
+        let version: String = UIDevice.current.systemVersion
+        let defaults = UserDefaults.standard
+        if defaults.string(forKey: Self.missingKey) == version { return true }
+        let major: Int = Int(version.split(separator: ".").first ?? "0") ?? 0
+        return major >= 27 && defaults.string(forKey: Self.worksKey) != version
     }
 
     // MARK: Fields
@@ -108,6 +114,7 @@ final class KeyboardRouter {
     /// The system keyboard appeared (it works here): Jarvis' keyboard steps aside.
     func systemKeyboardAppeared() {
         UserDefaults.standard.removeObject(forKey: Self.missingKey)
+        UserDefaults.standard.set(UIDevice.current.systemVersion, forKey: Self.worksKey)
         autoTask?.cancel()
         if visible && mode != "always" {
             visible = false
