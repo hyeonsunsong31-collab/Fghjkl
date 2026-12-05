@@ -131,6 +131,14 @@ final class Orchestrator {
             finish(reply: reply, language: language, runID: nil)
             return
         }
+        // With a video just made, "make it longer" / "밤으로 바꿔줘" / "3D로" change that video.
+        if files.isEmpty, VideoStudio.shared.hasVideo,
+           VideoRouting.isVideoEdit(text, parsed: parsed, hasVideo: true, spaceOpen: c.spaceOpen) {
+            c.showPanel(.video)
+            let reply: String = VideoStudio.shared.refine(text, korean: language == .korean)
+            finish(reply: reply, language: language, runID: nil)
+            return
+        }
         let channels = ContextBuilder.channels(for: c, language: language)
         let input = BrainInput(text: text, language: language, isVoice: modality == .voice,
                                grammarConfidence: parsed.confidence,

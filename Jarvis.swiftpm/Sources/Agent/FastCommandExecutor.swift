@@ -256,6 +256,17 @@ final class FastCommandExecutor {
             let inputWords: [String] = ["input", "microphone", " mic", "입력", "마이크"]
             if inputWords.contains(where: { asked.contains($0) }) { c.showInputCheck = true }
             return CommandOutcome(success: true, detail: report.text, spokenOverride: report.spoken)
+        case .makeVideo:
+            c.showPanel(.video)
+            let reply: String = VideoStudio.shared.make(p["request"] ?? command.text, korean: ko)
+            return CommandOutcome(success: true, detail: reply, spokenOverride: reply)
+        case .refineVideo:
+            c.showPanel(.video)
+            let reply: String = VideoStudio.shared.refine(p["request"] ?? command.text, korean: ko)
+            return CommandOutcome(success: true, detail: reply, spokenOverride: reply)
+        case .openVideoStudio:
+            c.showPanel(.video)
+            return CommandOutcome(success: true)
         case .buildProgram:
             c.showPanel(.studio)
             StudioController.shared.request(p["request"] ?? command.text, korean: ko)

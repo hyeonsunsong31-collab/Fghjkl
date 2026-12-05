@@ -69,7 +69,7 @@ final class SoftVideoRenderer {
     private var shots: [Int: ShotSet] = [:]
     private var rigs: [String: RigMeshes] = [:]
     private var meshes: [String: MeshData] = [:]
-    private var sprites: [String: (PixelImage, Int)] = [:]
+    private let spriteBoard = SpriteBoard()
 
     init(plan: VideoPlan, width: Int, height: Int, style: VideoBrief.Style? = nil, segments: Int = 14) {
         self.plan = plan
@@ -93,7 +93,7 @@ final class SoftVideoRenderer {
         for item in set.items { raster.draw(item) }
         let spriteStyle: Bool = style == .hd2D
         for actor in frame.actors {
-            if spriteStyle && !["castle", "house", "tree", "planet"].contains(actor.track.kind) {
+            if spriteStyle && SpriteBoard.usesSprite(actor.track.kind) {
                 drawSprite(actor, frame: frame, raster: raster, light: light, scene: set.scene)
             } else {
                 drawRig(actor, frame: frame, raster: raster)
@@ -204,54 +204,10 @@ final class SoftVideoRenderer {
     private func drawSprite(_ actor: PosedActor, frame: VideoFrame, raster: SoftRaster3D, light: Light3D, scene: Scene3D) {
         let track: ActorTrack = actor.track
         let pose: ActorPose = actor.pose
-        let name: String = PixelArt.spriteName(for: track.kind)
-        guard let sprite = PixelArt.sprites[name] else { return }
-        let moving: Bool = pose.speed > 0.08
-        let frameIndex: Int = PixelArt.frame(sprite, action: track.action(at: frame.local), moving: moving, phase: pose.phase)
-        // Facing on screen: compare the heading with the camera's right.
-        let right: SIMD3<Float> = raster.basis.right
-        let heading = SIMD3<Float>(Float(sin(pose.heading)), 0, Float(cos(pose.heading)))
-        var facingRight: Bool = heading.x * right.x + heading.z * right.z >= 0
-        if pose.spin != 0 && cos(pose.spin) < 0 { facingRight = !facingRight }
-        let key: String = "\(name)|\(track.color)|\(track.accent)|\(frameIndex)|\(facingRight)|\(track.id % 5)"
-        var image: PixelImage
-        var rows: Int
-        if let hit = sprites[key] {
-            image = hit.0
-            rows = hit.1
-        } else {
-            image = PixelArt.image(kind: track.kind, color: track.color, accent: track.accent, frame: frameIndex, flip: !facingRight,
-                                   seed: UInt64(track.id), foliage: scene.look.foliage, night: scene.night)
-            // Trim empty rows below the feet so the sprite stands on the ground.
-            var bottom: Int = 0
-            var top: Int = image.height
-            for y in 0..<image.height {
-                for x in 0..<image.width where image.rgba[(y * image.width + x) * 4 + 3] > 127 {
-                    bottom = Swift.max(bottom, y)
-                    top = Swift.min(top, y)
-                }
-            }
-            if bottom + 1 < image.height {
-                var cropped = PixelImage(width: image.width, height: bottom + 1)
-                for y in 0...bottom {
-                    for x in 0..<image.width {
-                        let s: Int = (y * image.width + x) * 4
-                        for c in 0..<4 { cropped.rgba[s + c] = image.rgba[s + c] }
-                    }
-                }
-                image = cropped
-            }
-            rows = Swift.max(bottom - top + 1, 1)
-            sprites[key] = (image, rows)
-        }
+        guard let sprite = spriteBoard.sprite(actor, local: frame.local, right: raster.basis.right, foliage: scene.look.foliage, night: scene.night) else { return }
         let heightM: Float = Float(VideoKinds.height(track) * pose.growth)
         let feet = SIMD3<Float>(Float(pose.position.x), Float(pose.position.y + pose.bob), Float(pose.position.z))
-        // Sprites take the scene's light: ambient plus some sun.
-        var tint: SIMD3<Float> = light.skyAmbient * 0.75 + light.sun * 0.45
-        let peak: Float = Swift.max(tint.x, Swift.max(tint.y, tint.z))
-        if peak > 1.25 { tint = tint * (1.25 / peak) }
-        tint = SIMD3<Float>(Swift.max(tint.x, 0.25), Swift.max(tint.y, 0.25), Swift.max(tint.z, 0.25))
-        raster.drawSprite(image, feet: feet, heightMetres: heightM, contentRows: rows, tint: tint, group: Int32(track.id + 1))
+        raster.drawSprite(sprite.image, feet: feet, heightMetres: heightM, contentRows: sprite.rows, tint: SpriteBoard.tint(light), group: Int32(track.id + 1))
     }
 
     // MARK: Effects

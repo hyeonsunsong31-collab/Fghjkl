@@ -25,6 +25,8 @@ enum JarvisPaths {
     static var artifacts: URL { ensure(root.appendingPathComponent("Artifacts", isDirectory: true)) }
     static var projects: URL { ensure(root.appendingPathComponent("Projects", isDirectory: true)) }
     static var exports: URL { ensure(root.appendingPathComponent("Exports", isDirectory: true)) }
+    /// Finished videos (MP4, subtitles and a note of how each was made).
+    static var videos: URL { ensure(root.appendingPathComponent("Videos", isDirectory: true)) }
     static var database: URL { root.appendingPathComponent("jarvis.sqlite") }
 
     /// Large downloaded models live in Application Support (not backed up to iCloud).

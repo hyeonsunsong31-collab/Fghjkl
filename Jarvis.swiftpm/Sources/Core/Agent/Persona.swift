@@ -168,6 +168,13 @@ enum Persona {
         case .describeScene, .selfCheck: return detail ?? ""
         case .buildProgram: return ko ? "스튜디오에서 만들겠습니다. 제대로 작동하는지 확인한 뒤 알려 드리겠습니다."
                                       : "I'll build it in the studio, sir, and check that it works before I hand it over."
+        case .makeVideo:
+            if let d = detail, !d.isEmpty { return d }
+            return ko ? "영상 제작을 시작했습니다. 완성되면 바로 알려 드리겠습니다." : "I've started on the video, sir. I'll let you know the moment it's ready."
+        case .refineVideo:
+            if let d = detail, !d.isEmpty { return d }
+            return ko ? "말씀하신 대로 영상을 다시 만들겠습니다." : "Very good, sir. I'll remake the video with those changes."
+        case .openVideoStudio: return ko ? "영상 스튜디오를 열었습니다. 어떤 영상을 만들까요?" : "The video studio is open, sir. What shall we film?"
         case .webSearch: return ko ? "\(p["query"] ?? "")\(Hangul.objectParticle(for: p["query"] ?? "")) 검색하겠습니다." : "Searching for \(p["query"] ?? "that"), sir."
         case .openURL: return ko ? "페이지를 열었습니다." : "Opening the page, sir."
         case .openApp: return ko ? "\(p["app"] ?? "앱")\(Hangul.objectParticle(for: p["app"] ?? "앱")) 열겠습니다." : "Opening \(p["app"] ?? "the app"), sir."

@@ -123,6 +123,37 @@ final class GrammarTests: XCTestCase {
         assertIntent("design a two story house with a blue roof", .generateModel)
     }
 
+    func testVideos() {
+        assertIntent("make a video of a cat chasing a butterfly in pixel art", .makeVideo)
+        assertIntent("create a 10 second 3D animation of a dragon flying over a castle at sunset", .makeVideo)
+        assertIntent("generate a realistic video of whales swimming in the ocean", .makeVideo)
+        assertIntent("고양이가 나비를 쫓는 픽셀 아트 영상 만들어줘", .makeVideo)
+        assertIntent("바닷가에서 강아지랑 고양이가 노는 3D 애니메이션 만들어 줘", .makeVideo)
+        assertIntent("우주로 발사되는 로켓 동영상 하나 제작해줘", .makeVideo)
+        // One command, however many "and"s: the details stay together.
+        let r = g.parse("make a video of a dog and a cat playing on a beach and add music")
+        XCTAssertEqual(r.commands.count, 1)
+        XCTAssertEqual(r.commands.first?.intent, .makeVideo)
+        XCTAssertEqual(r.commands.first?["request"], "make a video of a dog and a cat playing on a beach and add music")
+        // Changes to the last video.
+        assertIntent("make the video longer", .refineVideo)
+        assertIntent("change the video to night", .refineVideo)
+        assertIntent("make it 3D instead, the video", .refineVideo)
+        assertIntent("그 영상 밤으로 바꿔줘", .refineVideo)
+        assertIntent("영상 더 길게 해줘", .refineVideo)
+        assertIntent("영상 다시 만들어줘", .refineVideo)
+        // A new subject is a new video.
+        assertIntent("make another video of a horse in the snow", .makeVideo)
+        // The studio itself.
+        assertIntent("open the video studio", .openVideoStudio)
+        assertIntent("영상 스튜디오 열어줘", .openVideoStudio)
+        // Watching videos is not making one.
+        XCTAssertNotEqual(intent("play a cat video on youtube"), .makeVideo)
+        XCTAssertNotEqual(intent("유튜브에서 고양이 영상 틀어줘"), .makeVideo)
+        // Designs stay designs.
+        assertIntent("make a red sports car with black wheels", .generateModel)
+    }
+
     func testCompoundCommands() {
         let r = g.parse("open the 3D space and make a red cube then clone it twice")
         XCTAssertEqual(r.commands.map(\.intent), [.open3D, .createObject, .cloneObject])

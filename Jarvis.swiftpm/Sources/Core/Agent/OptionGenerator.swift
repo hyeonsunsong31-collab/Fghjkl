@@ -49,6 +49,10 @@ struct OptionGenerator {
                     [r("Deep think uses more battery; I'll switch back automatically when the battery is low.", "심층 사고는 배터리를 더 사용하므로, 배터리가 부족하면 자동으로 전환하겠습니다.")])
         case .setTimer, .setAlarm:
             return ([o("Show history", "기록 보여줘")], [])
+        case .makeVideo, .refineVideo:
+            return ([o("Make the video longer", "영상 더 길게 해줘"), o("Make the video 3D", "영상을 3D로 바꿔줘"), o("Change the video to night", "영상을 밤으로 바꿔줘")],
+                    [r("Change anything by saying it: the style (pixel art, HD-2D, 3D, realistic), the place, the time of day, the music or the length.",
+                       "스타일(픽셀 아트, HD-2D, 3D, 실사), 장소, 시간대, 음악, 길이 등 무엇이든 말씀만 하시면 바꿔 드립니다.")])
         default:
             return ([], [])
         }

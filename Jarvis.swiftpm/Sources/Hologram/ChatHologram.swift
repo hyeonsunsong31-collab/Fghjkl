@@ -93,6 +93,9 @@ struct ChatHologram: View {
                 Button { jarvis.showPanel(jarvis.activePanel == .studio ? nil : .studio) } label: {
                     Label(ko ? "스튜디오" : "Studio", systemImage: "hammer.fill")
                 }
+                Button { jarvis.showPanel(jarvis.activePanel == .video ? nil : .video) } label: {
+                    Label(ko ? "영상 스튜디오" : "Video studio", systemImage: "film")
+                }
             }
         } label: {
             VStack(spacing: 2) {
@@ -131,6 +134,9 @@ struct ChatHologram: View {
                         }
                         HoloIconToggle(icon: "hammer.fill", active: jarvis.activePanel == .studio, tint: Holo.green, label: "STUDIO") {
                             jarvis.showPanel(jarvis.activePanel == .studio ? nil : .studio)
+                        }
+                        HoloIconToggle(icon: "film", active: jarvis.activePanel == .video, tint: Holo.cyan, label: "VIDEO") {
+                            jarvis.showPanel(jarvis.activePanel == .video ? nil : .video)
                         }
                     }
                 }

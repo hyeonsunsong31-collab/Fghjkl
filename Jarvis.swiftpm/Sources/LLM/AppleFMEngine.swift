@@ -15,7 +15,7 @@ final class ToolCallLog {
 
 struct RunCommandTool: Tool {
     let name = "run_command"
-    let description = "Run any built-in Jarvis function from a short command phrase in the user's language, e.g. 'make three red cubes', 'open the 3D space', 'play jazz', 'turn on the flashlight', 'open KakaoTalk', 'set a timer for 5 minutes', '배경화면으로 저장해'."
+    let description = "Run any built-in Jarvis function from a short command phrase in the user's language, e.g. 'make three red cubes', 'open the 3D space', 'play jazz', 'turn on the flashlight', 'open KakaoTalk', 'set a timer for 5 minutes', 'make a pixel art video of a cat chasing a butterfly', '배경화면으로 저장해'."
     func call(arguments: Arguments) async throws -> String {
         await ToolRegistry.shared.invoke("run_command", ["command": arguments.command])
     }

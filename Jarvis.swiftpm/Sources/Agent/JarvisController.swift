@@ -10,7 +10,7 @@ enum AssistantPhase: String {
 }
 
 enum Panel: String, Identifiable {
-    case history, brain, settings, browser, help, onboarding, studio
+    case history, brain, settings, browser, help, onboarding, studio, video
     var id: String { rawValue }
 }
 
@@ -163,6 +163,7 @@ final class JarvisController {
         ToolRegistry.shared.controller = self
         wireServices()
         wireStudio()
+        wireVideo()
         wireVision()
         if let checkpoint = records.latestUnfinishedCheckpoint() {
             var wf = checkpoint.workflow
@@ -236,6 +237,7 @@ final class JarvisController {
         if let text = defaults.string(forKey: "JarvisAudioTest"), !text.isEmpty { runAudioTest(text) }
         if let text = defaults.string(forKey: "JarvisStudioTest"), !text.isEmpty { runStudioTest(text) }
         if defaults.bool(forKey: "JarvisVisionTest") { runVisionTest() }
+        if defaults.bool(forKey: "JarvisVideoTest") { runVideoTest() }
         if defaults.bool(forKey: "JarvisLogTargets") { logTouchTargets() }
         if defaults.bool(forKey: "JarvisKeyboardTest") { runKeyboardTest() }
         if defaults.bool(forKey: "JarvisAttachmentTest") { runAttachmentTest() }
@@ -401,6 +403,24 @@ final class JarvisController {
             if outcome.ok {
                 let spoken = request.korean ? "완성했습니다. 스튜디오에서 바로 확인하실 수 있습니다." : "It's ready, sir. You can try it in the studio now."
                 self.speech.speak(spoken, language: language)
+            }
+        }
+    }
+
+    /// A finished video reaches the conversation like any other reply, and the studio
+    /// panel opens on it so it can be played straight away.
+    private func wireVideo() {
+        VideoStudio.shared.onFinished = { [weak self] result, sentence in
+            guard let self else { return }
+            let language: DetectedLanguage = VideoStudio.shared.korean ? .korean : .english
+            self.appendMessage(.assistant, sentence, language: language)
+            self.records.logMessage(role: "assistant", text: sentence, language: language, runID: nil)
+            if result != nil {
+                self.showPanel(.video)
+                let spoken: String = language == .korean ? "영상이 완성되었습니다. 영상 스튜디오에서 바로 보실 수 있습니다." : "The video is ready, sir. It's playing in the video studio."
+                self.speech.speak(spoken, language: language)
+            } else {
+                self.speech.speak(sentence, language: language)
             }
         }
     }

@@ -160,8 +160,9 @@ struct RootView: View {
     private func panelWidth(_ panel: Panel, wide: Bool, width: CGFloat) -> CGFloat {
         if panel == .onboarding { return 560 }
         if !wide { return .infinity }
-        let share: CGFloat = panel == .studio ? 0.7 : 0.55
-        let cap: CGFloat = panel == .studio ? 900 : 640
+        let wideKind: Bool = panel == .studio || panel == .video
+        let share: CGFloat = wideKind ? 0.7 : 0.55
+        let cap: CGFloat = wideKind ? 900 : 640
         return min(cap, width * share)
     }
 
@@ -175,6 +176,7 @@ struct RootView: View {
         case .help: HelpPanel()
         case .onboarding: OnboardingPanel()
         case .studio: StudioPanel()
+        case .video: VideoPanel()
         }
     }
 

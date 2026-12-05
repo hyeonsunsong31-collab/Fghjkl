@@ -22,6 +22,8 @@ enum CommandIntent: String, Codable, CaseIterable {
     case runShortcut, systemSetting, call, message
     // Development studio
     case openStudio, buildProgram
+    // Video studio: make a video from a description, change the last one, open the studio
+    case makeVideo, refineVideo, openVideoStudio
     // Vision: the camera and a shared screen
     case cameraOn, cameraOff, switchCamera, describeScene, screenShareOn, screenShareOff
 
@@ -43,8 +45,8 @@ enum CommandIntent: String, Codable, CaseIterable {
              .runShortcut, .systemSetting, .call, .message:
             return .deviceControl
         case .timeQuery, .dateQuery: return .question
-        case .openStudio: return .systemControl
-        case .buildProgram: return .creative
+        case .openStudio, .openVideoStudio: return .systemControl
+        case .buildProgram, .makeVideo, .refineVideo: return .creative
         case .cameraOn, .cameraOff, .switchCamera, .screenShareOn, .screenShareOff: return .deviceControl
         case .describeScene: return .question
         }
@@ -183,6 +185,12 @@ struct CommandGrammar {
 
     func parse(_ text: String) -> GrammarResult {
         let language = LanguageDetector.detect(text).language
+        // A video request is one command however many "and"s it has ("a cat and a dog
+        // playing on a beach at sunset, with music and narration").
+        if Self.isSingleVideoRequest(text), let whole = parseClause(Clause(text)),
+           whole.intent == .makeVideo || whole.intent == .refineVideo {
+            return GrammarResult(commands: [whole], language: language)
+        }
         let commands = parsePieces(Self.split(text))
         // A detailed design request ("a red car with black wheels and a spoiler") is one command:
         // splitting it at "and" would scatter its details. Sentences that also ask for other
@@ -227,6 +235,14 @@ struct CommandGrammar {
         return commands
     }
 
+    /// Talks about a video, with no "then"/"그 다음" sequencing of separate commands.
+    static func isSingleVideoRequest(_ text: String) -> Bool {
+        let lower = " " + text.lowercased() + " "
+        let sequencing = [" then ", " after that ", "; ", "그 다음", "그다음", "그리고 나서", "한 다음", "한 후에", "하고 나서"]
+        if sequencing.contains(where: { lower.contains($0) }) { return false }
+        return Lexed(text).has(VideoVocabulary.videoWords)
+    }
+
     /// Names an object to design, with no "then"/"그 다음" sequencing of separate commands.
     static func isSingleDesignRequest(_ text: String) -> Bool {
         let lower = " " + text.lowercased() + " "
@@ -264,8 +280,9 @@ struct CommandGrammar {
         guard !c.tokens.isEmpty else { return nil }
         var best: Command?
         func consider(_ intent: CommandIntent, _ base: Float, _ params: [String: String] = [:]) {
-            // Design requests are meant to be long and detailed: no penalty for extra words.
-            let conf = intent == .generateModel || intent == .refineModel ? base : base * coverage(c)
+            // Design and video requests are meant to be long and detailed: no penalty for extra words.
+            let detailed: Bool = intent == .generateModel || intent == .refineModel || intent == .makeVideo || intent == .refineVideo
+            let conf = detailed ? base : base * coverage(c)
             if conf > (best?.confidence ?? 0) {
                 best = Command(intent: intent, parameters: params, confidence: conf, text: c.original)
             }
@@ -415,7 +432,7 @@ struct CommandGrammar {
         // --- Development studio ----------------------------------------------------
         let studioWords = ["studio", "coding studio", "dev studio", "terminal", "vibe coding", "coding workspace", "workspace slots",
                            "스튜디오", "터미널", "코딩 스튜디오", "바이브 코딩", "개발 환경", "코딩 환경", "작업 공간 목록"]
-        if c.has(studioWords) && !c.has(close) && (c.has(open) || c.tokens.count <= 3) {
+        if c.has(studioWords) && !c.has(close) && (c.has(open) || c.tokens.count <= 3) && !Lexed(c.original).has(VideoVocabulary.videoWords) {
             consider(.openStudio, 0.95)
         }
         // "make a snake game", "build me a website for my bakery", "뱀 게임 만들어줘": a program for the studio.
@@ -480,6 +497,28 @@ struct CommandGrammar {
             let description = Self.residue(c, removing: create + ["3d", "model", "hologram", "object", "모델", "홀로그램", "오브젝트", "객체", "a", "an"])
             if !description.isEmpty && !refining {
                 consider(.generateModel, 0.8, ["description": description, "request": c.original])
+            }
+        }
+
+        // --- Videos -----------------------------------------------------------------
+        if designLex.has(VideoVocabulary.videoWords) {
+            let watching: Bool = c.has(["youtube", "유튜브", "play", "watch", "틀어", "재생", "시청", "봐", "볼래"])
+            let creating: Bool = c.has(["make", "create", "generate", "produce", "render", "animate", "build", "draw", "design", "give me",
+                                        "turn", "만들", "생성", "제작", "그려", "렌더", "뽑아"])
+            // "make it", "the video", "그 영상", "다시": the last video, not a new one.
+            let definite: Bool = c.has(["make it", "make this", "make that", "make the", "change it", "change the", "turn it", "the video",
+                                        "this video", "that video", "the animation", "this animation", "the clip", "last video",
+                                        "그 영상", "이 영상", "그 동영상", "이 동영상", "방금", "아까", "지금 영상", "다시"])
+            let studio: Bool = c.has(["video studio", "video editor", "영상 스튜디오", "비디오 스튜디오", "동영상 스튜디오", "영상 편집기"])
+            if studio && !creating {
+                consider(.openVideoStudio, 0.97)
+            } else if VideoBrief.isEdit(c.original) && (definite || !creating) && !watching {
+                consider(.refineVideo, 0.95, ["request": c.original])
+            } else if creating && !watching {
+                consider(.makeVideo, 0.96, ["request": c.original])
+            } else if !watching && designLex.has(["video of", "video about", "animation of", "animation about", "영상을", "동영상을", "영상 하나",
+                                                     "애니메이션을"]) {
+                consider(.makeVideo, 0.85, ["request": c.original])
             }
         }
 
