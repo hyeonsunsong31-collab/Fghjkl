@@ -344,6 +344,27 @@ jobs:
           if [ -n "$TALLEST" ] && [ "$TALLEST" -gt 60 ]; then echo "TEXT FIELD STRETCHED TO ${TALLEST} PT ❌"; exit 1; else echo "TEXT FIELD ONE LINE HIGH ✅"; fi
           t 60 xcrun simctl terminate "$DEVICE" "$BUNDLE" || true
 
+          phase "2k talking to Jarvis or to someone else"
+          # 2k) Speech to other people ("민수야 밥 먹었어?", "Mom, …", small talk) is set aside while
+          #     commands are carried out; "I was talking to you" replays what was set aside and is
+          #     remembered; "I wasn't talking to you" stops Jarvis.
+          xcrun simctl spawn "$DEVICE" log stream --level info --style compact \
+            --predicate 'subsystem == "com.jarvis.local.assistant"' > ../app-log-addressee.txt 2>&1 &
+          LOGPID=$!
+          t 300 xcrun simctl launch "$DEVICE" "$BUNDLE" -JarvisSkipOnboarding YES -JarvisNoMic YES -JarvisResetScene YES \
+            -JarvisResetAddressee YES -JarvisAddresseeTest YES
+          for i in $(seq 1 40); do grep -q "Addressee test: done" ../app-log-addressee.txt 2>/dev/null && break; sleep 5; done
+          shot ../screenshot-addressee.png
+          kill $LOGPID || true
+          echo "---- app log (addressee) ----"; grep -E "Addressee|Voice gate|Input handled" ../app-log-addressee.txt | tail -40 || true
+          for EXPECT in "korean name ignored=true" "english title ignored=true" "small talk ignored=true" "command delivered=true" \
+                        "plain remark ignored=true" "correction replayed=true" "correction remembered=true" "named delivered=true" \
+                        "not-for-me handled=true" "Addressee test: done"; do
+            if grep -q "$EXPECT" ../app-log-addressee.txt; then echo "$EXPECT ✅"; else echo "MISSING: $EXPECT ❌"; exit 1; fi
+          done
+          echo "JARVIS ANSWERS WHAT IS SAID TO IT, NOT TO OTHERS ✅"
+          t 60 xcrun simctl terminate "$DEVICE" "$BUNDLE" || true
+
           phase "2d-narrow typing in a narrow window"
           # A narrow window (the Swift Playground preview pane, Split View) must still leave the
           # text field wide enough to tap and type into.
@@ -675,6 +696,7 @@ jobs:
             screenshot-safestart.png
             screenshot-keyboard.png
             screenshot-keytaps.png
+            screenshot-addressee.png
             app-log.txt
             app-log-begin.txt
             app-log-music.txt
@@ -691,4 +713,5 @@ jobs:
             app-log-safestart.txt
             app-log-keyboard.txt
             app-log-keytaps.txt
+            app-log-addressee.txt
             axe-install.txt

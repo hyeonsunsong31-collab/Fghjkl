@@ -86,6 +86,9 @@ final class JarvisController {
         var reason: String
     }
     var recentlyIgnored: IgnoredSpeech?
+    /// Whom Jarvis answers (smart / name only / everything) and the optional camera cue.
+    var addresseeMode: AddresseeDetector.Mode = .smart
+    var attentionEnabled = false
     /// The input check sheet (tap the status line under the chat).
     var showInputCheck = false
     @ObservationIgnored private var ignoredClear: Task<Void, Never>?
@@ -131,6 +134,12 @@ final class JarvisController {
     let deepThink = DeepThinkEngine()
     @ObservationIgnored let fallback = FallbackEngine()
     @ObservationIgnored var timeEstimator = TimeEstimator()
+    /// Is heard speech meant for Jarvis or for someone else? (Learns the user's voice and corrections.)
+    @ObservationIgnored lazy var addressee = AddresseeService()
+    /// When Jarvis last woke (the wake phrase or a button), and when the latest speech began and ended.
+    @ObservationIgnored var wokeAt = Date.distantPast
+    @ObservationIgnored private var speechStartedAt: Date?
+    @ObservationIgnored private var speechEndedAt: Date?
     @ObservationIgnored lazy var executor = FastCommandExecutor(controller: self)
     @ObservationIgnored lazy var orchestrator = Orchestrator(controller: self)
     @ObservationIgnored lazy var lattice = LatticeSimulator(connectome: brain.connectome)
@@ -223,6 +232,7 @@ final class JarvisController {
         // results fed through the same gate as the microphone's.
         if let text = defaults.string(forKey: "JarvisTypeTest"), !text.isEmpty { runTypeTest(text) }
         if let text = defaults.string(forKey: "JarvisVoiceTest"), !text.isEmpty { runVoiceTest(text) }
+        if defaults.bool(forKey: "JarvisAddresseeTest") { runAddresseeTest() }
         if let text = defaults.string(forKey: "JarvisAudioTest"), !text.isEmpty { runAudioTest(text) }
         if let text = defaults.string(forKey: "JarvisStudioTest"), !text.isEmpty { runStudioTest(text) }
         if defaults.bool(forKey: "JarvisVisionTest") { runVisionTest() }
@@ -533,12 +543,17 @@ final class JarvisController {
         speech.muted = voiceMuted
         speech.englishVoice = englishVoice
         speechInput.languageMode = languageMode
+        addresseeMode = addressee.mode
+        attentionEnabled = addressee.attentionEnabled
     }
 
     private func wireServices() {
         CommandGrammar.isKnownApp = { (name: String) -> Bool in AppCatalog.find(name) != nil }
         speechInput.onWake = { [weak self] match in
             guard let self else { return }
+            // The wake phrase and "Jarvis, …" are the user's own voice talking to Jarvis.
+            self.addressee.enrollCurrentVoice("wake phrase")
+            self.wokeAt = Date()
             self.wake(source: .voice)
             if !match.trailingCommand.isEmpty {
                 self.submit(match.trailingCommand, modality: .voice, language: match.language)
@@ -572,7 +587,17 @@ final class JarvisController {
         }
         speechInput.onSpeechActivity = { [weak self] speaking in
             guard let self else { return }
+            if speaking {
+                self.speechStartedAt = Date()
+            } else {
+                self.speechEndedAt = Date()
+            }
             if speaking && self.speech.isSpeaking { self.possibleBargeIn = true }
+        }
+        speechInput.onVoice = { [weak self] features in
+            guard let self else { return }
+            let jarvisTalking: Bool = self.speech.isSpeaking || self.speech.secondsSinceSpeechEnded < 0.6
+            self.addressee.noteVoice(features, jarvisSpeaking: jarvisTalking)
         }
         speechInput.onLevel = { [weak self] level in self?.updateLevel(level) }
         speechInput.onError = { [weak self] message in
@@ -637,6 +662,7 @@ final class JarvisController {
         CrashLog.breadcrumb("wake")
         lastInteraction = Date()
         let wasAsleep = !isAwake
+        if wasAsleep { wokeAt = Date() }
         phase = .listening
         brain.wake()
         speechInput.mode = .conversation
@@ -651,6 +677,7 @@ final class JarvisController {
         scheduleIdleSleep()
         CrashLog.breadcrumb("wake: hologram presence")
         PresenceManager.shared.awakeStateChanged(true)
+        addressee.updateAttention(awake: true)
         CrashLog.breadcrumb("awake")
     }
 
@@ -672,6 +699,7 @@ final class JarvisController {
             lastInteraction = Date()
             scheduleIdleSleep()
         }
+        wokeAt = Date()
         speech.stop()
         appendMessage(.assistant, Persona.wakeResponse, language: .english)
         records.logMessage(role: "assistant", text: Persona.wakeResponse, language: .english, runID: nil)
@@ -711,6 +739,7 @@ final class JarvisController {
         // Asleep, Jarvis neither looks nor watches the screen (privacy, battery).
         vision.stop()
         screenShare.stop()
+        addressee.updateAttention(awake: false)
         saveBrain()
         PresenceManager.shared.awakeStateChanged(false)
     }
@@ -743,6 +772,8 @@ final class JarvisController {
         guard !clean.isEmpty || !files.isEmpty else { return }
         if clean.isEmpty { clean = AttachmentRouting.defaultRequest(korean: currentLanguage == .korean, count: files.count) }
         if !files.isEmpty { attachments = [] }
+        if modality == .text && files.isEmpty, let correction = AddresseeDetector.correction(clean),
+           applyAddresseeCorrection(correction, said: clean, typed: true) { return }
         InputDiagnostics.shared.note("Request received (\(modality.rawValue), \(clean.count) characters)")
         lastInteraction = Date()
         pendingLink = nil
@@ -793,6 +824,8 @@ final class JarvisController {
     /// Speech from the microphone: through the voice gate, then like any other input.
     private func handleHeard(_ text: String, language: DetectedLanguage, confidence: Double) {
         let context = voiceContext()
+        // "I was talking to you" / "I wasn't talking to you": put right what the last decision got wrong.
+        if let correction = AddresseeDetector.correction(text), applyAddresseeCorrection(correction, said: text, typed: false) { return }
         if case .drop(let reason) = VoiceGate.utterance(text, confidence: confidence, context: context) {
             Log.voice.info("Voice gate: dropped (\(reason, privacy: .public))")
             InputDiagnostics.shared.note("Speech set aside: " + reason)
@@ -809,6 +842,24 @@ final class JarvisController {
             noteIgnored(text, reason: "music")
             return
         }
+        // Talking to Jarvis, or to someone else in the room?
+        if context.pushToTalk {
+            addressee.noteDirected(text, language: language)
+            addressee.enrollCurrentVoice("push-to-talk")
+        } else {
+            let verdict = addressee.judge(text, context: addresseeContext(), speechFrom: speechStartedAt, to: speechEndedAt)
+            addressee.noteDecision(verdict, text: text, language: language)
+            let p: String = String(format: "%.2f", verdict.probability)
+            let cues: String = verdict.cues.joined(separator: ",")
+            if !verdict.directed {
+                Log.voice.info("Addressee: someone else (p=\(p, privacy: .public); \(cues, privacy: .public))")
+                InputDiagnostics.shared.note("Speech set aside: for someone else (p=" + p + "; " + cues + ")")
+                voiceNote = "someone else"
+                noteIgnored(text, reason: "someone else")
+                return
+            }
+            Log.voice.info("Addressee: for me (p=\(p, privacy: .public); \(cues, privacy: .public))")
+        }
         recentlyIgnored = nil
         lastUtteranceText = text
         lastUtteranceTime = Date()
@@ -816,6 +867,71 @@ final class JarvisController {
         voiceNote = ""
         Log.voice.info("Voice gate: accepted")
         submit(text, modality: .voice, language: language, confidence: confidence)
+    }
+
+    /// What is going on around a heard sentence, for deciding whom it was meant for.
+    private func addresseeContext() -> AddresseeDetector.Context {
+        var c = AddresseeDetector.Context()
+        c.jarvisSpeaking = speech.isSpeaking
+        c.secondsSinceJarvisSpoke = speech.secondsSinceSpeechEnded
+        let reply: String = messages.last(where: { $0.role == .assistant })?.text ?? ""
+        c.lastJarvisReply = reply
+        let end: String = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+        c.jarvisAskedQuestion = end.hasSuffix("?") || end.hasSuffix("까요") || end.hasSuffix("까?")
+        c.pendingConfirmation = pendingConfirmation != nil
+        if let last = addressee.lastAccepted {
+            c.lastDirected = last.text
+            c.secondsSinceLastDirected = Date().timeIntervalSince(last.at)
+        }
+        c.secondsSinceWake = Date().timeIntervalSince(wokeAt)
+        c.mediaPlaying = music.isPlaying
+        return c
+    }
+
+    /// "I was talking to you" replays the sentence set aside; "I wasn't talking to you" stops and
+    /// learns. False when there is nothing to put right (then it is an ordinary sentence).
+    @discardableResult
+    func applyAddresseeCorrection(_ correction: AddresseeDetector.Correction, said text: String, typed: Bool) -> Bool {
+        let ko: Bool = Hangul.hangulRatio(text) > 0.2 || currentLanguage == .korean
+        switch correction {
+        case .wasForJarvis:
+            guard let ignored = addressee.claimLastIgnored() else { return false }
+            Log.voice.info("Addressee: correction — the sentence set aside was for me; carrying it out")
+            recentlyIgnored = nil
+            voiceNote = ""
+            submit(ignored.text, modality: typed ? .text : .voice, language: ignored.language)
+            return true
+        case .notForJarvis:
+            guard addressee.disownLastAccepted() else { return false }
+            Log.voice.info("Addressee: correction — that sentence was not for me")
+            cancelCurrentTurn()
+            if typed { appendMessage(.user, text, language: ko ? .korean : .english) }
+            let reply: String = ko ? "실례했습니다. 끼어들지 않겠습니다." : "My apologies, sir. I shall stay out of it."
+            appendMessage(.assistant, reply, language: ko ? .korean : .english)
+            records.logMessage(role: "assistant", text: reply, language: ko ? .korean : .english, runID: nil)
+            speech.speak(reply, language: ko ? .korean : .english)
+            return true
+        }
+    }
+
+    /// The "for me" button next to speech set aside as someone else's.
+    func claimIgnoredSpeech() {
+        _ = applyAddresseeCorrection(.wasForJarvis, said: "", typed: false)
+    }
+
+    func setAddresseeMode(_ mode: AddresseeDetector.Mode) {
+        addressee.mode = mode
+        addresseeMode = mode
+    }
+
+    func setAttention(_ on: Bool) {
+        addressee.attentionEnabled = on
+        attentionEnabled = on
+        addressee.updateAttention(awake: isAwake)
+    }
+
+    func resetAddresseeLearning() {
+        addressee.resetLearning()
     }
 
     private func noteIgnored(_ text: String, reason: String) {
@@ -924,6 +1040,11 @@ final class JarvisController {
         // Only a real interruption ("stop", "Jarvis", a clearly different sentence) cuts Jarvis
         // off; its own voice coming back through the microphone does not.
         guard speechInput.pushToTalkActive || (possibleBargeIn && VoiceGate.bargeIn(partial: partial, context: voiceContext())) else { return }
+        // Talking to someone else while Jarvis speaks ("민수야, 잠깐만…") is not an interruption.
+        if !speechInput.pushToTalkActive && !VoiceGate.containsBargeInWord(partial) {
+            let verdict = addressee.judge(partial, context: addresseeContext(), speechFrom: speechStartedAt, to: nil)
+            if !verdict.directed { return }
+        }
         possibleBargeIn = false
         Log.voice.info("Barge-in: stopped speaking")
         cancelCurrentTurn()
@@ -1306,6 +1427,71 @@ final class JarvisController {
             let woke: Bool = self.isAwake && self.spaceOpen
             Log.agent.info("Voice test: named command while asleep=\(woke, privacy: .public)")
         }
+    }
+
+    /// CI: talking to Jarvis vs to someone else. Speech to other people is set aside, commands are
+    /// carried out, "I was talking to you" replays what was set aside (and is remembered), and
+    /// "I wasn't talking to you" stops Jarvis.
+    private func runAddresseeTest() {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 14_000_000_000)
+            guard let self else { return }
+            if !self.isAwake { self.wake(source: .button, speak: false) }
+            self.speechInput.mode = .conversation
+            await self.waitUntilQuiet(16)
+            let korean = await self.testHeard("민수야 밥 먹었어?")
+            Log.agent.info("Addressee test: korean name ignored=\(!korean, privacy: .public)")
+            let english = await self.testHeard("Mom, I'll be home late tonight")
+            Log.agent.info("Addressee test: english title ignored=\(!english, privacy: .public)")
+            let chat = await self.testHeard("haha did you see that, it was so funny")
+            Log.agent.info("Addressee test: small talk ignored=\(!chat, privacy: .public)")
+            let command = await self.testHeard("make a green cone")
+            Log.agent.info("Addressee test: command delivered=\(command, privacy: .public)")
+            await self.waitUntilQuiet(16)
+            let plain = await self.testHeard("I'm home")
+            Log.agent.info("Addressee test: plain remark ignored=\(!plain, privacy: .public)")
+            let before = self.messages.count
+            self.speechInput.simulateHeard("I was talking to you", language: .english)
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            let replayed: Bool = self.messages.dropFirst(before).contains { $0.role == .user && $0.text == "I'm home" }
+            Log.agent.info("Addressee test: correction replayed=\(replayed, privacy: .public)")
+            await self.waitUntilQuiet(16)
+            let remembered = await self.testHeard("I'm home")
+            Log.agent.info("Addressee test: correction remembered=\(remembered, privacy: .public)")
+            let named = await self.testHeard("Jarvis, I'm bored")
+            Log.agent.info("Addressee test: named delivered=\(named, privacy: .public)")
+            await self.waitUntilQuiet(2)
+            let request = await self.testHeard("tell me about the weather tomorrow")
+            let n0 = self.messages.count
+            self.speechInput.simulateHeard("I wasn't talking to you", language: .english)
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            let stopped: Bool = self.messages.dropFirst(n0).contains { $0.role == .assistant && ($0.text.contains("stay out of it") || $0.text.contains("끼어들지")) }
+            Log.agent.info("Addressee test: not-for-me handled=\(stopped, privacy: .public) (request delivered=\(request, privacy: .public))")
+            let corrections: Int = self.addressee.correctionCount
+            // Later CI phases start from the default model.
+            self.addressee.resetLearning()
+            Log.agent.info("Addressee test: done corrections=\(corrections, privacy: .public)")
+        }
+    }
+
+    /// CI: wait until Jarvis has been silent (and awake) for `seconds`, at most 40 s.
+    private func waitUntilQuiet(_ seconds: Double) async {
+        var waited: Double = 0
+        while waited < 40 {
+            let silent: Bool = !speech.isSpeaking && !busy && speech.secondsSinceSpeechEnded >= seconds
+            if silent && Date().timeIntervalSince(wokeAt) >= seconds { return }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            waited += 0.25
+        }
+    }
+
+    /// CI: hear `text` as if spoken; true when it reached Jarvis as a request.
+    private func testHeard(_ text: String) async -> Bool {
+        let before = messages.count
+        let language: DetectedLanguage = Hangul.hangulRatio(text) > 0.2 ? .korean : .english
+        speechInput.simulateHeard(text, language: language)
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        return messages.dropFirst(before).contains { $0.role == .user && $0.text == text }
     }
 
     /// CI: real speech recognition. A sentence spoken by the system voice is fed to the

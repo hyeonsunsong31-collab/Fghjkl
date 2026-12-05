@@ -49,6 +49,25 @@ enum Hangul {
         return (last.value - syllableBase) % 28 != 0
     }
 
+    /// Is this character one precomposed Hangul syllable (가…힣)?
+    static func isSyllable(_ c: Character) -> Bool {
+        let scalars = c.unicodeScalars
+        guard scalars.count == 1, let s = scalars.first else { return false }
+        return isSyllable(s)
+    }
+
+    /// The syllable's final consonant (batchim), nil when it has none or is not a syllable.
+    static func finalConsonant(_ c: Character) -> Character? {
+        guard isSyllable(c), let s = c.unicodeScalars.first else { return nil }
+        return tails[Int(s.value - syllableBase) % 28]
+    }
+
+    /// Does the syllable end in a consonant? nil when `c` is not a Hangul syllable.
+    static func hasFinalConsonant(_ c: Character) -> Bool? {
+        guard isSyllable(c) else { return nil }
+        return finalConsonant(c) != nil
+    }
+
     static func objectParticle(for word: String) -> String { hasBatchim(word) ? "을" : "를" }
     static func subjectParticle(for word: String) -> String { hasBatchim(word) ? "이" : "가" }
     static func topicParticle(for word: String) -> String { hasBatchim(word) ? "은" : "는" }

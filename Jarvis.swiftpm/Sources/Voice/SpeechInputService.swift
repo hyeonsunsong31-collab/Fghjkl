@@ -29,8 +29,17 @@ private final class AudioRouter: @unchecked Sendable {
     private var lastBufferTime: Double = 0
     private var lastSoundTime: Double = 0
     private var buffers = 0
+    /// The last seconds of microphone audio, so each utterance's voice can be measured once it ends.
+    private var ring: [Float] = []
+    private var ringRate: Double = 0
+    private var ringWrite = 0
+    private var written = 0
+    private var speechStart: Int?
+    private let analysisQueue = DispatchQueue(label: "jarvis.voice-signature", qos: .utility)
     var onVAD: ((VoiceActivityDetector.Event) -> Void)?
     var onLevel: ((Float) -> Void)?
+    /// The voice of an utterance that just ended (main thread).
+    var onVoice: ((VoiceFeatures) -> Void)?
 
     func setRequest(_ request: RecognitionAudioSink?, for language: DetectedLanguage) {
         lock.lock(); requests[language] = request; lock.unlock()
@@ -65,20 +74,80 @@ private final class AudioRouter: @unchecked Sendable {
         let level = VoiceActivityDetector.level(samples)
         var peak: Float = 0
         for s in samples { peak = max(peak, abs(s)) }
-        let duration = Double(n) / max(1, buffer.format.sampleRate)
+        let rate: Double = buffer.format.sampleRate
+        let duration = Double(n) / max(1, rate)
         let now = CFAbsoluteTimeGetCurrent()
         lock.lock()
         lastBufferTime = now
         // Exact digital silence (all zeros) means the microphone path is broken, not a quiet room.
         if peak > 0 { lastSoundTime = now }
         buffers += 1
+        record(samples, rate: rate)
         let event = vad.process(levelDB: level, duration: duration)
+        var segment: [Float] = []
+        if let event {
+            switch event {
+            case .speechStarted:
+                // The detector needs a few blocks to be sure: start a little earlier.
+                speechStart = max(0, written - Int(0.6 * rate))
+            case .speechEnded:
+                if let start = speechStart { segment = recorded(from: start) }
+                speechStart = nil
+            }
+        }
         let meter = vad.meter
         let sendMeter = now - lastMeterTime > 0.05
         if sendMeter { lastMeterTime = now }
         lock.unlock()
         if let event { DispatchQueue.main.async { self.onVAD?(event) } }
         if sendMeter { DispatchQueue.main.async { self.onLevel?(meter) } }
+        if segment.count > Int(rate * 0.5) { analyse(segment, rate: rate) }
+    }
+
+    /// Keep the samples in the ring (lock held).
+    private func record(_ samples: UnsafeBufferPointer<Float>, rate: Double) {
+        if ringRate != rate || ring.isEmpty {
+            ringRate = rate
+            ring = [Float](repeating: 0, count: max(1, Int(rate * 10)))
+            ringWrite = 0
+            written = 0
+            speechStart = nil
+        }
+        let capacity = ring.count
+        ring.withUnsafeMutableBufferPointer { dst in
+            for s in samples {
+                dst[ringWrite] = s
+                ringWrite += 1
+                if ringWrite == capacity { ringWrite = 0 }
+            }
+        }
+        written += samples.count
+    }
+
+    /// The samples since absolute position `start`, at most 8 s (lock held).
+    private func recorded(from start: Int) -> [Float] {
+        let capacity = ring.count
+        let available: Int = min(written - start, capacity, Int(ringRate * 8))
+        guard available > 0 else { return [] }
+        var out = [Float](repeating: 0, count: available)
+        var read = (ringWrite - available + capacity) % capacity
+        ring.withUnsafeBufferPointer { src in
+            for i in 0..<available {
+                out[i] = src[read]
+                read += 1
+                if read == capacity { read = 0 }
+            }
+        }
+        return out
+    }
+
+    /// Measure the utterance's voice off the audio thread, then report it on the main thread.
+    private func analyse(_ segment: [Float], rate: Double) {
+        analysisQueue.async {
+            let samples = VoiceAnalyzer.resample(segment, from: rate)
+            guard let features = VoiceAnalyzer.features(samples) else { return }
+            DispatchQueue.main.async { self.onVoice?(features) }
+        }
     }
 }
 
@@ -198,6 +267,8 @@ final class SpeechInputService {
     private var nameCommandText = ""
     var onWake: ((WakeWordMatcher.Match) -> Void)?
     var onSpeechActivity: ((Bool) -> Void)?
+    /// The voice of each utterance (pitch and spectrum), for telling the user's voice from others.
+    var onVoice: ((VoiceFeatures) -> Void)?
     var onLevel: ((Float) -> Void)?
     var onError: ((String) -> Void)?
     /// One line for the input check (what the recogniser is doing; never the user's words).
@@ -259,6 +330,7 @@ final class SpeechInputService {
         if UserDefaults.standard.string(forKey: Self.engineKey) == "analyzer" && AnalyzerSupport.deviceSupported { engine = .analyzer }
         router.onVAD = { [weak self] event in self?.handleVAD(event) }
         router.onLevel = { [weak self] level in self?.onLevel?(level) }
+        router.onVoice = { [weak self] features in self?.onVoice?(features) }
     }
 
     // MARK: Permissions

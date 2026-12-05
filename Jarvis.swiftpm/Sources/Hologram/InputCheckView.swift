@@ -86,6 +86,8 @@ struct InputCheckView: View {
                     row(ko ? "마지막 오류" : "Last error", InputDiagnostics.shared.lastError.isEmpty ? "—" : InputDiagnostics.shared.lastError)
                     row(ko ? "입력칸 크기" : "Text field", InputDiagnostics.shared.fieldSize)
                     row(ko ? "키보드" : "Keyboard", keyboardText)
+                    row(ko ? "누구에게 한 말인지" : "Addressee", addresseeText)
+                    row(ko ? "목소리 학습" : "Voice profile", jarvis.addressee.voiceSummary)
                 }
                 .font(.system(size: 13, design: .monospaced))
             }
@@ -194,6 +196,15 @@ struct InputCheckView: View {
         guard let date = InputDiagnostics.shared.lastWords else { return ko ? "아직 없음" : "none yet" }
         let seconds = Int(Date().timeIntervalSince(date))
         return ko ? "\(seconds)초 전" : "\(seconds) s ago"
+    }
+
+    /// The mode and the last decision ("for me 0.92: a command, a request").
+    private var addresseeText: String {
+        let mode: String = jarvis.addresseeMode.rawValue
+        guard let v = jarvis.addressee.lastVerdict else { return mode }
+        let who: String = v.directed ? (ko ? "제게" : "for me") : (ko ? "다른 분께" : "someone else")
+        let cues: String = v.cues.map { AddresseeDetector.cueName($0, korean: ko) }.joined(separator: ", ")
+        return mode + " · " + who + " " + String(format: "%.2f", v.probability) + (cues.isEmpty ? "" : ": " + cues)
     }
 
     private var keyboardText: String {

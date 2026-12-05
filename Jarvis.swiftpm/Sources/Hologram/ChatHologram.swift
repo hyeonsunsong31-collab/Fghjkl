@@ -419,6 +419,7 @@ struct InputStatusLine: View {
         case "unclear": return ko ? "불분명" : "unclear"
         case "music": return ko ? "음악 재생 중" : "music playing"
         case "filler": return ko ? "추임새" : "filler"
+        case "someone else": return ko ? "다른 분께 하신 말" : "for someone else"
         default: return code
         }
     }
@@ -442,6 +443,13 @@ struct InputStatusLine: View {
                 let label: String = jarvis.currentLanguage == .korean ? "설정 열기" : "Open Settings"
                 Link(label, destination: url)
                     .font(Holo.mono(11, .bold))
+            }
+            // Set aside as someone else's but meant for Jarvis: one tap carries it out (and teaches Jarvis).
+            if jarvis.recentlyIgnored?.reason == "someone else" {
+                let label: String = jarvis.currentLanguage == .korean ? "제게 하신 말" : "That was for you"
+                Button(label) { jarvis.claimIgnoredSpeech() }
+                    .font(Holo.mono(11, .bold))
+                    .accessibilityIdentifier("claim-ignored")
             }
         }
         .foregroundStyle(st.color)

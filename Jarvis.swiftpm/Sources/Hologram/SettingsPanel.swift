@@ -17,6 +17,7 @@ struct SettingsPanel: View {
                     languageSection
                     voiceSection
                     listeningSection
+                    addresseeSection
                     modelSection
                     presenceSection
                     permissionSection
@@ -151,6 +152,38 @@ struct SettingsPanel: View {
                 jarvis.statusNote = ko ? "음성 인식을 다시 시작했습니다" : "Listening restarted"
             }
             .foregroundStyle(Holo.cyan)
+        }
+    }
+
+    private var addresseeBinding: Binding<AddresseeDetector.Mode> {
+        Binding(get: { jarvis.addresseeMode }, set: { jarvis.setAddresseeMode($0) })
+    }
+
+    private var attentionBinding: Binding<Bool> {
+        Binding(get: { jarvis.attentionEnabled }, set: { jarvis.setAttention($0) })
+    }
+
+    /// Whom Jarvis answers: it tells speech meant for it from speech to other people.
+    private var addresseeSection: some View {
+        let learned: String = jarvis.addressee.voiceSummary
+        let corrections: Int = jarvis.addressee.correctionCount
+        let status: String = ko ? "목소리: \(learned) · 바로잡아 주신 횟수 \(corrections)" : "Voice: \(learned) · corrections \(corrections)"
+        return group(ko ? "누구에게 하는 말인지 구별" : "Who you are talking to") {
+            Picker("", selection: addresseeBinding) {
+                Text(ko ? "똑똑하게" : "Smart").tag(AddresseeDetector.Mode.smart)
+                Text(ko ? "이름 부를 때만" : "Only by name").tag(AddresseeDetector.Mode.nameOnly)
+                Text(ko ? "모든 말" : "Everything").tag(AddresseeDetector.Mode.everything)
+            }
+            .pickerStyle(.segmented)
+            Text(ko ? "'똑똑하게'는 말의 내용(부탁·질문인지, 다른 분 이름을 불렀는지), 대화 흐름, 목소리로 저에게 하신 말인지 판단합니다. 다른 분과의 대화에는 끼어들지 않습니다. 잘못 판단하면 \"너한테 한 말이야\" 또는 \"너한테 한 말 아니야\"라고 말씀해 주시면 배웁니다."
+                    : "Smart weighs the words (a request or question, someone else's name), the flow of the conversation and your voice to tell what is meant for me, and stays out of your conversations with others. If I get it wrong, say \"I was talking to you\" or \"I wasn't talking to you\" and I learn.")
+                .font(.system(size: 11, design: .rounded)).foregroundStyle(Holo.ice.opacity(0.6))
+            Toggle(ko ? "저를 바라보며 말씀하시는지 보기 (전면 카메라)" : "Notice when you look at me (front camera)", isOn: attentionBinding)
+            Text(ko ? "깨어 있는 동안 1초에 몇 번 얼굴 방향만 확인하며 영상은 저장하지 않습니다." : "While I am awake, only the direction of your face is checked a few times a second; no images are kept.")
+                .font(.system(size: 11, design: .rounded)).foregroundStyle(Holo.ice.opacity(0.6))
+            Text(status).font(Holo.mono(10)).foregroundStyle(Holo.ice.opacity(0.7))
+            Button(ko ? "배운 것 초기화" : "Forget what I learned") { jarvis.resetAddresseeLearning() }
+                .foregroundStyle(Holo.cyan)
         }
     }
 
