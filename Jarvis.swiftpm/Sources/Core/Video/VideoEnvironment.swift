@@ -33,6 +33,8 @@ struct EnvironmentLook: Equatable {
     var lightning: Bool
     /// Overall brightness multiplier for exposure.
     var exposure: Double
+    /// Underground or shut in (a dungeon): lit by torches, the same at any hour.
+    var interior: Bool = false
 }
 
 enum VideoEnvironment {
@@ -88,7 +90,7 @@ enum VideoEnvironment {
             l.skyTop = VColor(hex: "#16131C"); l.skyHorizon = VColor(hex: "#2B2533"); l.ground = VColor(hex: "#57525E"); l.groundAlt = VColor(hex: "#3F3B46")
             l.foliage = VColor(hex: "#5E8F5A"); l.fog = VColor(hex: "#221E28"); l.fogDensity = 0.45; l.sunIntensity = 0.15
             l.sunColor = VColor(hex: "#FFB868"); l.ambient = VColor(hex: "#6A5F7A"); l.ambientIntensity = 0.3; l.distant = VColor(hex: "#2E2935")
-            l.clouds = 0; l.exposure = 0.85
+            l.clouds = 0; l.exposure = 0.85; l.interior = true
         case "volcano":
             l.skyTop = VColor(hex: "#3A2A2E"); l.skyHorizon = VColor(hex: "#B9583A"); l.ground = VColor(hex: "#3B3132"); l.groundAlt = VColor(hex: "#5A4038")
             l.foliage = VColor(hex: "#FF6A2B"); l.fog = VColor(hex: "#6E4134"); l.fogDensity = 0.35; l.sunColor = VColor(hex: "#FFB27A")
@@ -120,9 +122,10 @@ enum VideoEnvironment {
     }
 
     static func apply(time: String, to l: inout EnvironmentLook) {
-        if l.space { return }
-        let dark: Bool = l.skyTop.luminance < 0.05
-        if (dark || l.underwater) && time != "night" { return }
+        // Space and underground places look the same at any hour; under water only night
+        // changes it.
+        if l.space || l.interior { return }
+        if l.underwater && time != "night" { return }
         switch time {
         case "morning":
             l.sunElevation = 12
