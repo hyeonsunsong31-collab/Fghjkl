@@ -108,35 +108,40 @@ final class VideoStudio {
         jobID += 1
         let job: Int = jobID
         Log.tools.info("Video: start style=\(p.style.rawValue, privacy: .public) \(p.width, privacy: .public)x\(p.height, privacy: .public) \(p.frameCount, privacy: .public) frames source=\(b.source.rawValue, privacy: .public)")
-        task = Task.detached(priority: .userInitiated) { [weak self] in
+        // The studio is one for the whole app: its jobs report to `shared`, checking their number.
+        task = Task.detached(priority: .userInitiated) {
             do {
                 let result: VideoResult = try await production.run { stage, fraction, image in
-                    Task { @MainActor [weak self] in
-                        guard let self, self.jobID == job else { return }
-                        self.update(stage, fraction, image)
-                    }
+                    Task { @MainActor in VideoStudio.shared.progressed(job, stage, fraction, image) }
                 }
-                await MainActor.run {
-                    guard let self, self.jobID == job else { return }
-                    self.finished(result)
-                }
+                await MainActor.run { VideoStudio.shared.ended(job, result: result, error: nil, cancelled: false, title: title) }
             } catch is CancellationError {
-                await MainActor.run {
-                    guard let self, self.jobID == job else { return }
-                    self.stopped(title)
-                }
+                await MainActor.run { VideoStudio.shared.ended(job, result: nil, error: nil, cancelled: true, title: title) }
             } catch {
                 let reason: String = error.localizedDescription
-                await MainActor.run {
-                    guard let self, self.jobID == job else { return }
-                    self.failed(reason)
-                }
+                await MainActor.run { VideoStudio.shared.ended(job, result: nil, error: reason, cancelled: false, title: title) }
             }
         }
         return announcement(p, brief: b, refining: refining)
     }
 
     // MARK: Progress
+
+    private func progressed(_ job: Int, _ s: VideoProduction.Stage, _ fraction: Double, _ image: CGImage?) {
+        guard job == jobID else { return }
+        update(s, fraction, image)
+    }
+
+    private func ended(_ job: Int, result: VideoResult?, error: String?, cancelled: Bool, title: String) {
+        guard job == jobID else { return }
+        if let r = result {
+            finished(r)
+        } else if cancelled {
+            stopped(title)
+        } else {
+            failed(error ?? "unknown")
+        }
+    }
 
     private func update(_ s: VideoProduction.Stage, _ fraction: Double, _ image: CGImage?) {
         guard phase == .working else { return }

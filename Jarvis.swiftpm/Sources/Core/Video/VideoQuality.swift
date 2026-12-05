@@ -179,8 +179,14 @@ enum VideoQuality {
                         if x + 1 < w && y + 1 < h {
                             let j: Int = i + 4
                             let k: Int = i + w * 4
-                            let lx: Double = (0.2126 * Double(px[j]) + 0.7152 * Double(px[j + 1]) + 0.0722 * Double(px[j + 2])) / 255
-                            let ly: Double = (0.2126 * Double(px[k]) + 0.7152 * Double(px[k + 1]) + 0.0722 * Double(px[k + 2])) / 255
+                            let rx: Double = 0.2126 * Double(px[j])
+                            let gx: Double = 0.7152 * Double(px[j + 1])
+                            let bx: Double = 0.0722 * Double(px[j + 2])
+                            let lx: Double = (rx + gx + bx) / 255
+                            let ry: Double = 0.2126 * Double(px[k])
+                            let gy: Double = 0.7152 * Double(px[k + 1])
+                            let by: Double = 0.0722 * Double(px[k + 2])
+                            let ly: Double = (ry + gy + by) / 255
                             gradient += Swift.abs(lx - l) + Swift.abs(ly - l)
                             gradientCount += 1
                         }

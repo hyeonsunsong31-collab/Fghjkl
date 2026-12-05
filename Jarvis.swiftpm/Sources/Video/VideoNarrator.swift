@@ -2,36 +2,53 @@ import Foundation
 import AVFoundation
 import os
 
+/// One spoken line of a video's narration, ready to mix.
+struct NarrationLine {
+    var start: Double
+    var samples: [Float]
+    var seconds: Double
+}
+
 /// The spoken lines of a video, recorded on the device: the neural British voice for English
 /// when it is installed, otherwise the best system voice of the language. Nothing is played.
-@MainActor
 enum VideoNarrator {
-    struct Line {
-        var start: Double
-        var samples: [Float]
-        var seconds: Double
-    }
+    typealias Line = NarrationLine
 
     /// Every narration line as mono samples at `sampleRate`.
+    @MainActor
     static func record(_ lines: [TimedText], korean: Bool, sampleRate: Int) async -> [Line] {
         var out: [Line] = []
         for line in lines {
             let text: String = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if text.isEmpty { continue }
             if Task.isCancelled { break }
-            var rendered: (samples: [Float], rate: Double) = ([], 0)
+            var voice: [Float] = []
+            var rate: Double = 0
             if !korean && JarvisController.shared.speech.kokoroReady {
-                let samples: [Float] = (try? await KokoroEngine.shared.synthesize(text, voice: "bm_george", speed: 0.95)) ?? []
-                if !samples.isEmpty { rendered = (samples, 24_000) }
+                voice = await neural(text)
+                rate = 24_000
             }
-            if rendered.samples.isEmpty {
-                rendered = await systemVoice(text, korean: korean)
+            if voice.isEmpty {
+                let system: (samples: [Float], rate: Double) = await systemVoice(text, korean: korean)
+                voice = system.samples
+                rate = system.rate
             }
-            guard !rendered.samples.isEmpty, rendered.rate > 0 else { continue }
-            let samples: [Float] = resample(rendered.samples, from: rendered.rate, to: Double(sampleRate))
-            out.append(Line(start: line.start, samples: samples, seconds: Double(samples.count) / Double(sampleRate)))
+            if voice.isEmpty || rate <= 0 { continue }
+            let samples: [Float] = resample(voice, from: rate, to: Double(sampleRate))
+            let seconds: Double = Double(samples.count) / Double(sampleRate)
+            out.append(Line(start: line.start, samples: samples, seconds: seconds))
         }
         return out
+    }
+
+    /// English narration in the neural British voice (24 kHz), or nothing if it fails.
+    @MainActor
+    private static func neural(_ text: String) async -> [Float] {
+        do {
+            return try await KokoroEngine.shared.synthesize(text, voice: "bm_george", speed: 0.95)
+        } catch {
+            return []
+        }
     }
 
     /// The narration mixed into a soundtrack (centred, a little louder than the music).
@@ -47,6 +64,7 @@ enum VideoNarrator {
         lines.map { $0.start...($0.start + Swift.max($0.seconds, 0.1)) }
     }
 
+    @MainActor
     private static func systemVoice(_ text: String, korean: Bool) async -> (samples: [Float], rate: Double) {
         let synthesizer = AVSpeechSynthesizer()
         let utterance = AVSpeechUtterance(string: text)
