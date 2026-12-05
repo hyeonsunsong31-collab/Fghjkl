@@ -236,17 +236,22 @@ final class AddresseeService {
         guard !namesLoaded else { return }
         namesLoaded = true
         guard CNContactStore.authorizationStatus(for: .contacts) == .authorized else { return }
-        Task.detached(priority: .utility) { [weak self] in
-            let store = CNContactStore()
-            let keys = [CNContactGivenNameKey, CNContactNicknameKey] as [CNKeyDescriptor]
-            let request = CNContactFetchRequest(keysToFetch: keys)
-            var names: Set<String> = []
-            try? store.enumerateContacts(with: request) { contact, stop in
-                for n in [contact.givenName, contact.nickname] where n.count >= 2 { names.insert(n) }
-                if names.count >= 600 { stop.pointee = true }
-            }
-            let list = Array(names)
-            await MainActor.run { self?.knownNames = list }
+        Task { [weak self] in
+            let list: [String] = await Task.detached(priority: .utility) { AddresseeService.contactNames() }.value
+            self?.knownNames = list
         }
+    }
+
+    /// Given names and nicknames from Contacts (read off the main thread).
+    nonisolated private static func contactNames() -> [String] {
+        let store = CNContactStore()
+        let keys = [CNContactGivenNameKey, CNContactNicknameKey] as [CNKeyDescriptor]
+        let request = CNContactFetchRequest(keysToFetch: keys)
+        var names: Set<String> = []
+        try? store.enumerateContacts(with: request) { contact, stop in
+            for n in [contact.givenName, contact.nickname] where n.count >= 2 { names.insert(n) }
+            if names.count >= 600 { stop.pointee = true }
+        }
+        return Array(names)
     }
 }
