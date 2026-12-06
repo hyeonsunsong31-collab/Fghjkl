@@ -202,13 +202,13 @@ final class VideoProduction {
         do {
             var frameSeconds: Double = 0
             var encodeSeconds: Double = 0
+            var lastProgress = Date.distantPast
             for index in 0..<total {
                 try Task.checkCancellation()
                 let frameStarted = Date()
                 let t: Double = Double(index) / Double(plan.fps)
                 let frame: VideoFrame = VideoFrame.make(plan, at: t)
                 guard let buffer = encoder.makePixelBuffer() else { throw VideoEncoderError.write("no frame buffer") }
-                var output: CVPixelBuffer = buffer
 
                 if let g = gpu {
                     let scene: CGImage? = g.render(frame)
@@ -219,11 +219,9 @@ final class VideoProduction {
                         }
                         if let s = scene { compositor.drawFill(s, in: ctx, crisp: false) }
                     }
-                    if let finished = encoder.makePixelBuffer() {
-                        let focusY: Double = Self.leadScreenY(frame, camera: g.camera3D, height: height)
-                        if compositor.finishLook(look, source: buffer, target: finished, focusY: focusY) { output = finished }
-                    }
-                    compositor.draw(into: output) { ctx in
+                    let focusY: Double = Self.leadScreenY(frame, camera: g.camera3D, height: height)
+                    compositor.finishLook(look, buffer: buffer, focusY: focusY)
+                    compositor.draw(into: buffer) { ctx in
                         if let cam = g.camera3D {
                             compositor.drawParticles(VideoParticles.particles(frame, seed: plan.seed), camera: cam, in: ctx)
                         }
@@ -249,8 +247,21 @@ final class VideoProduction {
                     }
                 }
 
+                // Frames for the quality check, the thumbnail and the preview, copied before the
+                // encoder owns the buffer.
+                let wantSample: Bool = nextSample < sampleTimes.count && t + 0.5 / Double(plan.fps) >= sampleTimes[nextSample]
+                let wantPreview: Bool = Date().timeIntervalSince(lastPreview) > 2
+                var image: CGImage? = nil
+                if wantSample || wantPreview { image = compositor.snapshot(buffer) }
+                if wantSample {
+                    nextSample += 1
+                    if let img = image, let small = VideoCompositor.pixelImage(img, width: 320) { samples.append((t, small)) }
+                    if thumbnail == nil && t >= plan.duration * 0.3 { thumbnail = image }
+                }
+                if wantPreview { lastPreview = Date() }
+
                 let composed = Date()
-                try await encoder.append(output, index: index)
+                try await encoder.append(buffer, index: index)
                 encodeSeconds += Date().timeIntervalSince(composed)
                 frameSeconds += Date().timeIntervalSince(frameStarted)
                 if (index + 1) % 15 == 0 || index + 1 == total {
@@ -259,19 +270,11 @@ final class VideoProduction {
                     let gpuPart: String = gpu.map { String(format: " gpu %.2f s at %ld%%", $0.averageSeconds, Int($0.scale * 100)) } ?? ""
                     Log.tools.info("Video: frame \(index + 1, privacy: .public)/\(total, privacy: .public) \(per, privacy: .public) s/frame (encode \(enc, privacy: .public))\(gpuPart, privacy: .public) [\(self.renderer, privacy: .public)]")
                 }
-
-                // Frames for the quality check, the thumbnail and the preview.
-                let wantSample: Bool = nextSample < sampleTimes.count && t + 0.5 / Double(plan.fps) >= sampleTimes[nextSample]
-                let wantPreview: Bool = Date().timeIntervalSince(lastPreview) > 0.9
-                var image: CGImage? = nil
-                if wantSample || wantPreview { image = compositor.snapshot(output) }
-                if wantSample {
-                    nextSample += 1
-                    if let img = image, let small = VideoCompositor.pixelImage(img, width: 320) { samples.append((t, small)) }
-                    if thumbnail == nil && t >= plan.duration * 0.3 { thumbnail = image }
+                // A few updates a second are plenty for the panel (each one redraws it).
+                if wantPreview || Date().timeIntervalSince(lastProgress) > 0.25 || index + 1 == total {
+                    lastProgress = Date()
+                    progress(.frames, Double(index + 1) / Double(total), wantPreview ? image : nil)
                 }
-                if wantPreview { lastPreview = Date() }
-                progress(.frames, Double(index + 1) / Double(total), wantPreview ? image : nil)
             }
             progress(.finishing, 0.3, nil)
             _ = try await encoder.finish()

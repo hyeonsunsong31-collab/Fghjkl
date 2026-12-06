@@ -1,7 +1,6 @@
 import Foundation
 import UIKit
 import CoreGraphics
-import CoreImage
 import CoreVideo
 
 /// Puts each finished frame together in the encoder's pixel buffer: the rendered picture
@@ -11,13 +10,11 @@ final class VideoCompositor {
     let width: Int
     let height: Int
     let colorSpace: CGColorSpace = CGColorSpaceCreateDeviceRGB()
-    private let ciContext: CIContext
     private var fontCache: [String: UIFont] = [:]
 
     init(width: Int, height: Int) {
         self.width = width
         self.height = height
-        ciContext = CIContext(options: [CIContextOption.cacheIntermediates: false])
     }
 
     // MARK: Contexts and images
@@ -71,10 +68,29 @@ final class VideoCompositor {
         return PixelImage(width: w, height: h, rgba: bytes)
     }
 
-    /// The pixel buffer as an image (for previews and the quality check).
+    /// A copy of the pixel buffer as an image (for previews and the quality check), made on
+    /// the CPU: no GPU round trip, and the buffer is free for the encoder afterwards.
     func snapshot(_ buffer: CVPixelBuffer) -> CGImage? {
-        let image = CIImage(cvPixelBuffer: buffer)
-        return ciContext.createCGImage(image, from: image.extent)
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
+        let w: Int = CVPixelBufferGetWidth(buffer)
+        let h: Int = CVPixelBufferGetHeight(buffer)
+        let bytesPerRow: Int = CVPixelBufferGetBytesPerRow(buffer)
+        let rowBytes: Int = w * 4
+        var copy = Data(count: rowBytes * h)
+        copy.withUnsafeMutableBytes { (dst: UnsafeMutableRawBufferPointer) in
+            guard let out = dst.baseAddress else { return }
+            var y: Int = 0
+            while y < h {
+                memcpy(out + y * rowBytes, base + y * bytesPerRow, rowBytes)
+                y += 1
+            }
+        }
+        guard let provider = CGDataProvider(data: copy as CFData) else { return nil }
+        let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: rowBytes, space: colorSpace,
+                       bitmapInfo: info, provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 
     /// Fills the frame with an image: aspect-fill, crisp (nearest neighbour) or smooth.
@@ -235,60 +251,19 @@ final class VideoCompositor {
         }
     }
 
-    // MARK: Camera finish (Core Image, on the GPU)
+    // MARK: Camera finish
 
-    /// Bloom, colour grade, vignette and the miniature (tilt-shift) blur of the 3D looks,
-    /// from `source` into `target`.
-    func finishLook(_ look: Look3D, source: CVPixelBuffer, target: CVPixelBuffer, focusY: Double) -> Bool {
-        var image = CIImage(cvPixelBuffer: source)
-        let extent: CGRect = image.extent
-        let scale: Double = Double(height) / 720
-        if look.saturation != 1 || look.contrast != 1 {
-            if let f = CIFilter(name: "CIColorControls") {
-                f.setValue(image, forKey: kCIInputImageKey)
-                f.setValue(look.saturation, forKey: kCIInputSaturationKey)
-                f.setValue(look.contrast, forKey: kCIInputContrastKey)
-                if let out = f.outputImage { image = out }
-            }
-        }
-        if look.tiltShift > 0 {
-            // Sharp across the subject, soft towards the top and bottom.
-            let blurred: CIImage = image.clampedToExtent().applyingGaussianBlur(sigma: 5 * scale * Double(look.tiltShift)).cropped(to: extent)
-            let h: CGFloat = extent.height
-            // Core Image's y grows upwards.
-            let centre: CGFloat = h * CGFloat(1 - focusY.clamped(0.2, 0.85))
-            let band: CGFloat = h * 0.16
-            if let top = CIFilter(name: "CILinearGradient"), let bottom = CIFilter(name: "CILinearGradient") {
-                let clear = CIColor(red: 0, green: 0, blue: 0, alpha: 0)
-                let solid = CIColor(red: 1, green: 1, blue: 1, alpha: 1)
-                top.setValue(CIVector(x: 0, y: centre + band), forKey: "inputPoint0")
-                top.setValue(clear, forKey: "inputColor0")
-                top.setValue(CIVector(x: 0, y: centre + band * 3), forKey: "inputPoint1")
-                top.setValue(solid, forKey: "inputColor1")
-                bottom.setValue(CIVector(x: 0, y: centre - band), forKey: "inputPoint0")
-                bottom.setValue(clear, forKey: "inputColor0")
-                bottom.setValue(CIVector(x: 0, y: centre - band * 3), forKey: "inputPoint1")
-                bottom.setValue(solid, forKey: "inputColor1")
-                if let t = top.outputImage?.cropped(to: extent), let b = bottom.outputImage?.cropped(to: extent) {
-                    let mask: CIImage = t.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: b])
-                    image = blurred.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: image, kCIInputMaskImageKey: mask])
-                }
-            }
-        }
-        if look.bloom > 0 {
-            let bloom: CIImage = image.applyingFilter("CIBloom", parameters: [kCIInputRadiusKey: 9 * scale, kCIInputIntensityKey: Double(look.bloom) * 0.9])
-            image = bloom.cropped(to: extent)
-        }
-        if look.vignette > 0 {
-            let radius: Double = Double(Swift.max(extent.width, extent.height)) * 0.75
-            image = image.applyingFilter("CIVignetteEffect", parameters: [
-                kCIInputCenterKey: CIVector(x: extent.midX, y: extent.midY),
-                kCIInputRadiusKey: radius,
-                kCIInputIntensityKey: Double(look.vignette) * 0.9,
-            ]).cropped(to: extent)
-        }
-        ciContext.render(image, to: target)
-        return true
+    /// Colour grade, vignette, bloom and the miniature blur of the 3D looks, in place, on the
+    /// CPU (see `VideoFinish`): a busy or virtual GPU took seconds per frame for the same work.
+    func finishLook(_ look: Look3D, buffer: CVPixelBuffer, focusY: Double) {
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return }
+        let w: Int = CVPixelBufferGetWidth(buffer)
+        let h: Int = CVPixelBufferGetHeight(buffer)
+        let bytesPerRow: Int = CVPixelBufferGetBytesPerRow(buffer)
+        let pixels: UnsafeMutablePointer<UInt8> = base.assumingMemoryBound(to: UInt8.self)
+        VideoFinish.apply(pixels, width: w, height: h, bytesPerRow: bytesPerRow, look: look, focusY: focusY, bgra: true)
     }
 
     // MARK: Effects over GPU-rendered 3D

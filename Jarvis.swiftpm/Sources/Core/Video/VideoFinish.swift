@@ -1,0 +1,241 @@
+import Foundation
+
+/// The camera finish of the 3D looks — colour grade, vignette, bloom and the miniature
+/// (tilt-shift) blur — done on the CPU, in place, on an opaque 8-bit picture. The blurs work
+/// on a quarter-size copy, so a 720p frame costs a few dozen milliseconds and no GPU time
+/// (a busy or virtual GPU made the same work take seconds).
+enum VideoFinish {
+    /// `px` holds `height` rows of `bytesPerRow` bytes, 4 bytes a pixel; `bgra` tells whether
+    /// blue comes first (the encoder's buffers) or red (the core's pictures).
+    static func apply(_ px: UnsafeMutablePointer<UInt8>, width w: Int, height h: Int, bytesPerRow: Int, look: Look3D,
+                      focusY: Double, bgra: Bool) {
+        guard w > 3, h > 3 else { return }
+        let ri: Int = bgra ? 2 : 0
+        let bi: Int = bgra ? 0 : 2
+        let needSmall: Bool = look.bloom > 0.001 || look.tiltShift > 0.001
+        let f: Int = 4
+        let sw: Int = (w + f - 1) / f
+        let sh: Int = (h + f - 1) / f
+        var soft = [Float]()
+        var glow = [Float]()
+        if needSmall {
+            // Quarter-size copy: the average of every 4×4 block (every other pixel of it).
+            var small = [Float](repeating: 0, count: sw * sh * 3)
+            small.withUnsafeMutableBufferPointer { (s: inout UnsafeMutableBufferPointer<Float>) in
+                var by: Int = 0
+                while by < sh {
+                    var bx: Int = 0
+                    while bx < sw {
+                        var r: Float = 0
+                        var g: Float = 0
+                        var b: Float = 0
+                        var n: Float = 0
+                        var yy: Int = by * f
+                        let yEnd: Int = Swift.min(by * f + f, h)
+                        while yy < yEnd {
+                            let row: UnsafeMutablePointer<UInt8> = px + yy * bytesPerRow
+                            var xx: Int = bx * f
+                            let xEnd: Int = Swift.min(bx * f + f, w)
+                            while xx < xEnd {
+                                let p: UnsafeMutablePointer<UInt8> = row + xx * 4
+                                r += Float(p[ri])
+                                g += Float(p[1])
+                                b += Float(p[bi])
+                                n += 1
+                                xx += 2
+                            }
+                            yy += 2
+                        }
+                        let k: Int = (by * sw + bx) * 3
+                        let inv: Float = 1 / (Swift.max(n, 1) * 255)
+                        s[k] = r * inv
+                        s[k + 1] = g * inv
+                        s[k + 2] = b * inv
+                        bx += 1
+                    }
+                    by += 1
+                }
+            }
+            if look.tiltShift > 0.001 {
+                soft = small
+                boxBlur(&soft, width: sw, height: sh, radius: 2)
+                boxBlur(&soft, width: sw, height: sh, radius: 2)
+            }
+            if look.bloom > 0.001 {
+                // Only what is brighter than the threshold glows.
+                glow = small
+                let threshold: Float = 0.72
+                var i: Int = 0
+                let n: Int = sw * sh
+                glow.withUnsafeMutableBufferPointer { (g: inout UnsafeMutableBufferPointer<Float>) in
+                    while i < n {
+                        let k: Int = i * 3
+                        let lum: Float = 0.2126 * g[k] + 0.7152 * g[k + 1] + 0.0722 * g[k + 2]
+                        let keep: Float = lum > threshold ? (lum - threshold) / Swift.max(lum, 1e-4) : 0
+                        g[k] *= keep
+                        g[k + 1] *= keep
+                        g[k + 2] *= keep
+                        i += 1
+                    }
+                }
+                boxBlur(&glow, width: sw, height: sh, radius: 3)
+                boxBlur(&glow, width: sw, height: sh, radius: 3)
+            }
+        }
+        let sat: Float = look.saturation
+        let contrast: Float = look.contrast
+        let vignette: Float = look.vignette
+        let bloom: Float = look.bloom
+        let tilt: Float = Swift.min(look.tiltShift, 1)
+        let focus: Float = Float(focusY.clamped(0.2, 0.85))
+        let fw: Float = Float(w)
+        let fh: Float = Float(h)
+        soft.withUnsafeBufferPointer { (sp: UnsafeBufferPointer<Float>) in
+            glow.withUnsafeBufferPointer { (gp: UnsafeBufferPointer<Float>) in
+                var y: Int = 0
+                while y < h {
+                    let row: UnsafeMutablePointer<UInt8> = px + y * bytesPerRow
+                    let v: Float = Float(y) / fh
+                    // The sharp band around the subject, softening above and below.
+                    var kTilt: Float = 0
+                    if tilt > 0 {
+                        let d: Float = Swift.abs(v - focus)
+                        let t: Float = Swift.min(Swift.max((d - 0.1) / 0.22, 0), 1)
+                        kTilt = t * t * (3 - 2 * t) * tilt
+                    }
+                    let dy: Float = v - 0.5
+                    // Rows of the small pictures to blend between.
+                    let syf: Float = Swift.max((Float(y) + 0.5) / Float(f) - 0.5, 0)
+                    let sy0: Int = Swift.min(Int(syf), sh - 1)
+                    let sy1: Int = Swift.min(sy0 + 1, sh - 1)
+                    let wy: Float = syf - Float(sy0)
+                    let sampleSmall: Bool = kTilt > 0.01 || bloom > 0.001
+                    var x: Int = 0
+                    while x < w {
+                        let p: UnsafeMutablePointer<UInt8> = row + x * 4
+                        var r: Float = Float(p[ri]) / 255
+                        var g: Float = Float(p[1]) / 255
+                        var b: Float = Float(p[bi]) / 255
+                        if sampleSmall {
+                            let sxf: Float = Swift.max((Float(x) + 0.5) / Float(f) - 0.5, 0)
+                            let sx0: Int = Swift.min(Int(sxf), sw - 1)
+                            let sx1: Int = Swift.min(sx0 + 1, sw - 1)
+                            let wx: Float = sxf - Float(sx0)
+                            let a00: Float = (1 - wx) * (1 - wy)
+                            let a10: Float = wx * (1 - wy)
+                            let a01: Float = (1 - wx) * wy
+                            let a11: Float = wx * wy
+                            let k00: Int = (sy0 * sw + sx0) * 3
+                            let k10: Int = (sy0 * sw + sx1) * 3
+                            let k01: Int = (sy1 * sw + sx0) * 3
+                            let k11: Int = (sy1 * sw + sx1) * 3
+                            if kTilt > 0.01 && sp.count > 0 {
+                                let br: Float = sp[k00] * a00 + sp[k10] * a10 + sp[k01] * a01 + sp[k11] * a11
+                                let bg: Float = sp[k00 + 1] * a00 + sp[k10 + 1] * a10 + sp[k01 + 1] * a01 + sp[k11 + 1] * a11
+                                let bb: Float = sp[k00 + 2] * a00 + sp[k10 + 2] * a10 + sp[k01 + 2] * a01 + sp[k11 + 2] * a11
+                                r += (br - r) * kTilt
+                                g += (bg - g) * kTilt
+                                b += (bb - b) * kTilt
+                            }
+                            if bloom > 0.001 && gp.count > 0 {
+                                let gr: Float = gp[k00] * a00 + gp[k10] * a10 + gp[k01] * a01 + gp[k11] * a11
+                                let gg: Float = gp[k00 + 1] * a00 + gp[k10 + 1] * a10 + gp[k01 + 1] * a01 + gp[k11 + 1] * a11
+                                let gb: Float = gp[k00 + 2] * a00 + gp[k10 + 2] * a10 + gp[k01 + 2] * a01 + gp[k11 + 2] * a11
+                                r += gr * bloom
+                                g += gg * bloom
+                                b += gb * bloom
+                            }
+                        }
+                        let lum: Float = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                        r = (lum + (r - lum) * sat - 0.5) * contrast + 0.5
+                        g = (lum + (g - lum) * sat - 0.5) * contrast + 0.5
+                        b = (lum + (b - lum) * sat - 0.5) * contrast + 0.5
+                        if vignette > 0 {
+                            let dx: Float = (Float(x) / fw - 0.5) * 1.6
+                            let e: Float = dx * dx + dy * dy
+                            let t: Float = Swift.min(Swift.max((e - 0.25) / 0.5, 0), 1)
+                            let m: Float = 1 - vignette * t * t * (3 - 2 * t)
+                            r *= m
+                            g *= m
+                            b *= m
+                        }
+                        p[ri] = UInt8(Swift.min(Swift.max(r, 0), 1) * 255 + 0.5)
+                        p[1] = UInt8(Swift.min(Swift.max(g, 0), 1) * 255 + 0.5)
+                        p[bi] = UInt8(Swift.min(Swift.max(b, 0), 1) * 255 + 0.5)
+                        x += 1
+                    }
+                    y += 1
+                }
+            }
+        }
+    }
+
+    /// Separable box blur of an RGB float picture.
+    static func boxBlur(_ img: inout [Float], width w: Int, height h: Int, radius r: Int) {
+        guard r > 0, w > 0, h > 0 else { return }
+        var tmp = [Float](repeating: 0, count: img.count)
+        let span: Float = Float(2 * r + 1)
+        img.withUnsafeMutableBufferPointer { (src: inout UnsafeMutableBufferPointer<Float>) in
+            tmp.withUnsafeMutableBufferPointer { (dst: inout UnsafeMutableBufferPointer<Float>) in
+                // Rows into tmp.
+                var y: Int = 0
+                while y < h {
+                    var c: Int = 0
+                    while c < 3 {
+                        var sum: Float = 0
+                        var k: Int = -r
+                        while k <= r {
+                            let xx: Int = Swift.min(Swift.max(k, 0), w - 1)
+                            sum += src[(y * w + xx) * 3 + c]
+                            k += 1
+                        }
+                        var x: Int = 0
+                        while x < w {
+                            dst[(y * w + x) * 3 + c] = sum / span
+                            let out: Int = Swift.min(Swift.max(x - r, 0), w - 1)
+                            let inn: Int = Swift.min(Swift.max(x + r + 1, 0), w - 1)
+                            sum += src[(y * w + inn) * 3 + c] - src[(y * w + out) * 3 + c]
+                            x += 1
+                        }
+                        c += 1
+                    }
+                    y += 1
+                }
+                // Columns back into img.
+                var x: Int = 0
+                while x < w {
+                    var c: Int = 0
+                    while c < 3 {
+                        var sum: Float = 0
+                        var k: Int = -r
+                        while k <= r {
+                            let yy: Int = Swift.min(Swift.max(k, 0), h - 1)
+                            sum += dst[(yy * w + x) * 3 + c]
+                            k += 1
+                        }
+                        var y2: Int = 0
+                        while y2 < h {
+                            src[(y2 * w + x) * 3 + c] = sum / span
+                            let out: Int = Swift.min(Swift.max(y2 - r, 0), h - 1)
+                            let inn: Int = Swift.min(Swift.max(y2 + r + 1, 0), h - 1)
+                            sum += dst[(inn * w + x) * 3 + c] - dst[(out * w + x) * 3 + c]
+                            y2 += 1
+                        }
+                        c += 1
+                    }
+                    x += 1
+                }
+            }
+        }
+    }
+
+    /// The same finish on one of the core's RGBA pictures (used by the tests and previews).
+    static func apply(to image: inout PixelImage, look: Look3D, focusY: Double) {
+        let w: Int = image.width
+        let h: Int = image.height
+        image.rgba.withUnsafeMutableBufferPointer { (buf: inout UnsafeMutableBufferPointer<UInt8>) in
+            guard let base = buf.baseAddress else { return }
+            apply(base, width: w, height: h, bytesPerRow: w * 4, look: look, focusY: focusY, bgra: false)
+        }
+    }
+}
