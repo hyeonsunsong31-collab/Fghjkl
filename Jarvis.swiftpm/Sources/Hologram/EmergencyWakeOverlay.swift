@@ -17,7 +17,7 @@ struct EmergencyWakeLayer: View {
     var bottom: CGFloat = 116
 
     var body: some View {
-        // Out of the way while typing (the keyboard needs the room; Jarvis is awake anyway).
+        // Out of the way while typing (the keyboard needs the room; Kyora is awake anyway).
         if !jarvis.typing {
             EmergencyWakeButton()
                 .frame(width: 64, height: 64)

@@ -42,7 +42,7 @@ final class PersonalDataTools: NSObject, CLLocationManagerDelegate, CBCentralMan
         if action == "create" {
             guard let date = Self.parseDate(start) else { return (false, "I need a valid start time.") }
             let event = EKEvent(eventStore: events)
-            event.title = title.isEmpty ? "Jarvis" : title
+            event.title = title.isEmpty ? "Kyora" : title
             event.startDate = date
             event.endDate = date.addingTimeInterval(TimeInterval(max(15, minutes) * 60))
             event.calendar = events.defaultCalendarForNewEvents
@@ -68,7 +68,7 @@ final class PersonalDataTools: NSObject, CLLocationManagerDelegate, CBCentralMan
         guard (try? await events.requestFullAccessToReminders()) == true else { return (false, "Reminders access was denied.") }
         if action == "add" {
             let r = EKReminder(eventStore: events)
-            r.title = title.isEmpty ? "Jarvis reminder" : title
+            r.title = title.isEmpty ? "Kyora reminder" : title
             r.calendar = events.defaultCalendarForNewReminders()
             if let d = Self.parseDate(due) {
                 r.dueDateComponents = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: d)
@@ -197,7 +197,7 @@ final class PersonalDataTools: NSObject, CLLocationManagerDelegate, CBCentralMan
         Task { @MainActor in self.discovered[name] = max(self.discovered[name] ?? -200, rssi) }
     }
 
-    // MARK: Files (Documents/Jarvis/Files — visible in the Files app)
+    // MARK: Files (Documents/Kyora/Files — visible in the Files app)
 
     static var filesDirectory: URL { JarvisPaths.ensure(JarvisPaths.root.appendingPathComponent("Files")) }
 
@@ -210,7 +210,7 @@ final class PersonalDataTools: NSObject, CLLocationManagerDelegate, CBCentralMan
             let url = Self.filesDirectory.appendingPathComponent(safe)
             do {
                 try data.write(to: url, options: .atomic)
-                RecordKeeper.shared.registerArtifact(at: url, runID: runID, description: "Text file written by Jarvis")
+                RecordKeeper.shared.registerArtifact(at: url, runID: runID, description: "Text file written by Kyora")
                 return (true, "Saved \(safe) (\(data.count) bytes).")
             } catch {
                 return (false, error.localizedDescription)
@@ -221,7 +221,7 @@ final class PersonalDataTools: NSObject, CLLocationManagerDelegate, CBCentralMan
             return (true, String(text.prefix(3000)))
         default:
             let names = (try? FileManager.default.contentsOfDirectory(atPath: Self.filesDirectory.path)) ?? []
-            return (true, names.isEmpty ? "The Jarvis Files folder is empty." : names.sorted().joined(separator: "\n"))
+            return (true, names.isEmpty ? "The Kyora Files folder is empty." : names.sorted().joined(separator: "\n"))
         }
     }
 }

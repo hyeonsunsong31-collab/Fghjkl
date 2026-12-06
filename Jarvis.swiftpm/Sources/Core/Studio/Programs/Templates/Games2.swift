@@ -3,7 +3,7 @@ import Foundation
 /// Game templates: space shooter, endless runner, dodge & collect, platformer.
 enum GamesTwo {
     static let shooter = #"""
-    /* Space shooter — clear the waves, dodge the fire. Made by Jarvis. */
+    /* Space shooter — clear the waves, dodge the fire. Made by Kyora. */
     (function () {
       'use strict';
       var K = Kit, C = K.config;
@@ -198,7 +198,7 @@ enum GamesTwo {
     """#
 
     static let runner = #"""
-    /* Endless runner — jump the obstacles, run as far as you can. Made by Jarvis. */
+    /* Endless runner — jump the obstacles, run as far as you can. Made by Kyora. */
     (function () {
       'use strict';
       var K = Kit, C = K.config;
@@ -327,7 +327,7 @@ enum GamesTwo {
     """#
 
     static let dodge = #"""
-    /* Dodge — avoid what falls, catch the stars. Made by Jarvis. */
+    /* Dodge — avoid what falls, catch the stars. Made by Kyora. */
     (function () {
       'use strict';
       var K = Kit, C = K.config;
@@ -426,7 +426,7 @@ enum GamesTwo {
     """#
 
     static let platformer = #"""
-    /* Platformer — run, jump, stomp, collect and reach the flag. Made by Jarvis. */
+    /* Platformer — run, jump, stomp, collect and reach the flag. Made by Kyora. */
     (function () {
       'use strict';
       var K = Kit, C = K.config;

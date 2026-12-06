@@ -2,11 +2,11 @@ import Photos
 import UIKit
 
 /// iOS does not let apps change the system wallpaper, so the 3D workspace is
-/// saved as an image into the "Jarvis Space" album. A Shortcuts personal
-/// automation ("Find Photos in album Jarvis Space → Set Wallpaper") applies it
+/// saved as an image into the "Kyora Space" album. A Shortcuts personal
+/// automation ("Find Photos in album Kyora Space → Set Wallpaper") applies it
 /// automatically (see docs/SETUP.ko.md). The image is also kept as an artefact.
 enum WallpaperService {
-    static let albumName = "Jarvis Space"
+    static let albumName = "Kyora Space"
 
     enum WallpaperError: LocalizedError {
         case permission, noImage

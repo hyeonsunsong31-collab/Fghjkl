@@ -34,7 +34,7 @@ struct ChatMessage: Identifiable, Equatable {
     var attachmentNames: [String] = []
 }
 
-/// The central state of Jarvis: owns every service and exposes the UI state.
+/// The central state of Kyora: owns every service and exposes the UI state.
 @MainActor
 @Observable
 final class JarvisController {
@@ -64,18 +64,18 @@ final class JarvisController {
     var kokoroStatus = "—"
     var kokoroProgress: Double?
     var interruptedWorkflow: Workflow?
-    var englishVoice = "bm_george"
+    var englishVoice = KokoroEngine.defaultVoice
 
     // MARK: Input status (shown under the chat input)
     /// A request (typed, spoken or tapped) is being carried out.
     var busy = false
     /// The text field has focus (the HUD calms its animations meanwhile).
     var typing = false
-    /// There is unsent text in the field: speech not addressed to Jarvis is set aside meanwhile
+    /// There is unsent text in the field: speech not addressed to Kyora is set aside meanwhile
     /// (the microphone hears the keyboard). An empty, focused field doesn't block speech.
     var composing = false
     var voiceState: SpeechInputService.State = .off
-    /// The last words the microphone delivered to Jarvis.
+    /// The last words the microphone delivered to Kyora.
     var lastHeard = ""
     /// Why the last speech was set aside, or a microphone problem.
     var voiceNote = ""
@@ -86,7 +86,7 @@ final class JarvisController {
         var reason: String
     }
     var recentlyIgnored: IgnoredSpeech?
-    /// Whom Jarvis answers (smart / name only / everything) and the optional camera cue.
+    /// Whom Kyora answers (smart / name only / everything) and the optional camera cue.
     var addresseeMode: AddresseeDetector.Mode = .smart
     var attentionEnabled = false
     /// The input check sheet (tap the status line under the chat).
@@ -134,9 +134,9 @@ final class JarvisController {
     let deepThink = DeepThinkEngine()
     @ObservationIgnored let fallback = FallbackEngine()
     @ObservationIgnored var timeEstimator = TimeEstimator()
-    /// Is heard speech meant for Jarvis or for someone else? (Learns the user's voice and corrections.)
+    /// Is heard speech meant for Kyora or for someone else? (Learns the user's voice and corrections.)
     @ObservationIgnored lazy var addressee = AddresseeService()
-    /// When Jarvis last woke (the wake phrase or a button), and when the latest speech began and ended.
+    /// When Kyora last woke (the wake phrase or a button), and when the latest speech began and ended.
     @ObservationIgnored var wokeAt = Date.distantPast
     @ObservationIgnored private var speechStartedAt: Date?
     @ObservationIgnored private var speechEndedAt: Date?
@@ -202,7 +202,7 @@ final class JarvisController {
         let startAwake: Bool = onboarded && !defaults.bool(forKey: "JarvisStartAsleep")
         Task { @MainActor [weak self] in
             guard let self else { return }
-            // Awake from the start: just talk (or type) to Jarvis. "Go to sleep" still works.
+            // Awake from the start: just talk (or type) to Kyora. "Go to sleep" still works.
             if StartupGuard.run("wake") && startAwake { self.wake(source: .button, speak: false, listen: false) }
             // Listening starts at once whenever it is allowed: no wake phrase, no button to hold.
             if StartupGuard.run("listening") && !self.micMuted && (onboarded || permitted) {
@@ -277,7 +277,7 @@ final class JarvisController {
             lines.append("안전하게 시작하려고 끈 기능: \(off) — 입력 점검 화면(대화창 아래 상태 줄)에서 다시 켤 수 있습니다 · Switched off to start safely: \(off) — switch it back on in the input check (the status line under the chat).")
         }
         guard !lines.isEmpty else { return }
-        lines.append("(파일 앱 › Jarvis › Logs › previous-crash.txt · startup.txt)")
+        lines.append("(파일 앱 › Kyora › Logs › previous-crash.txt · startup.txt)")
         let text: String = lines.joined(separator: "\n")
         appendMessage(.assistant, text, language: currentLanguage)
         InputDiagnostics.shared.note("Previous session: " + (StartupGuard.previousFailure ?? "crashed"))
@@ -299,7 +299,7 @@ final class JarvisController {
         }
     }
 
-    /// The app came to the foreground: make sure Jarvis is listening again.
+    /// The app came to the foreground: make sure Kyora is listening again.
     func appBecameActive() {
         start()
         // During start-up the guarded "listening" step starts the microphone (once, noted on disk).
@@ -425,9 +425,9 @@ final class JarvisController {
         }
     }
 
-    // MARK: Files sent to Jarvis
+    // MARK: Files sent to Kyora
 
-    /// Files picked, dropped or pasted: copied into Jarvis' inbox and read in the background,
+    /// Files picked, dropped or pasted: copied into Kyora's inbox and read in the background,
     /// then sent with the next message.
     func attach(urls: [URL]) {
         for url in urls {
@@ -512,7 +512,7 @@ final class JarvisController {
         turnAttachments = []
     }
 
-    /// Copy a picked file into Jarvis' inbox. A coordinated read first downloads a file that is
+    /// Copy a picked file into Kyora's inbox. A coordinated read first downloads a file that is
     /// only in iCloud. Runs off the main thread.
     nonisolated private static func copyToInbox(_ url: URL) -> URL? {
         if url.path.hasPrefix(Inbox.root.path) { return url }
@@ -555,7 +555,10 @@ final class JarvisController {
         }
         micMuted = records.setting("micMuted") == "1"
         voiceMuted = records.setting("voiceMuted") == "1"
-        if let v = records.setting("voice") { englishVoice = v }
+        if let v = records.setting("voice") {
+            // The voice became a British woman's; an older saved man's voice moves to the default.
+            englishVoice = KokoroEngine.britishVoices.contains(v) ? v : KokoroEngine.defaultVoice
+        }
         if let m = records.setting("languageMode").flatMap(LanguageMode.init(rawValue:)) { languageMode = m }
         if let r = records.setting("speechRate").flatMap(Float.init) { speech.rate = r }
         if let t = records.setting("timeEstimator").flatMap({ $0.data(using: .utf8) }),
@@ -571,7 +574,7 @@ final class JarvisController {
         CommandGrammar.isKnownApp = { (name: String) -> Bool in AppCatalog.find(name) != nil }
         speechInput.onWake = { [weak self] match in
             guard let self else { return }
-            // The wake phrase and "Jarvis, …" are the user's own voice talking to Jarvis.
+            // The wake phrase and "Kyora, …" are the user's own voice talking to Kyora.
             self.addressee.enrollCurrentVoice("wake phrase")
             self.wokeAt = Date()
             self.wake(source: .voice)
@@ -654,9 +657,9 @@ final class JarvisController {
         if now.timeIntervalSince(previous) > 3 { diagnostics.note("Hearing words") }
     }
 
-    /// Without echo cancellation the microphone heard Jarvis' own sentence: once it has finished
+    /// Without echo cancellation the microphone heard Kyora's own sentence: once it has finished
     /// (and its sound has died away), recognition starts afresh, so what the user says next is
-    /// not mixed with Jarvis' words.
+    /// not mixed with Kyora's words.
     private func freshSessionAfterSpeech() {
         guard !AudioEngineHub.shared.voiceProcessingEnabled else { return }
         Task { [weak self] in
@@ -669,7 +672,7 @@ final class JarvisController {
     /// Addressed by name, or a command the grammar recognises clearly ("pause", "다음 곡").
     static func isMeantForJarvis(_ text: String) -> Bool {
         let lower: String = text.lowercased()
-        let names: [String] = ["jarvis", "자비스", "쟈비스", "재비스"]
+        let names: [String] = ["kyora", "쿄라", "교라", "꾜라"]
         if names.contains(where: { lower.contains($0) }) { return true }
         let parsed = CommandGrammar().parse(text)
         return !parsed.isEmpty && parsed.confidence >= 0.8
@@ -702,7 +705,7 @@ final class JarvisController {
     }
 
     /// The onboarding "Begin" button: remember onboarding, close the card, wake up and answer
-    /// ("Jarvis at your service, sir." — also when Jarvis was already awake).
+    /// ("Kyora at your service, sir." — also when Kyora was already awake).
     func completeOnboarding() {
         CrashLog.breadcrumb("onboarding: begin")
         records.setSetting("onboarded", "1")
@@ -710,7 +713,7 @@ final class JarvisController {
         respondToWake(source: .button)
     }
 
-    /// Speak "Jarvis at your service, sir." — always, even when already awake
+    /// Speak "Kyora at your service, sir." — always, even when already awake
     /// (typed or repeated wake phrase, emergency button).
     func respondToWake(source: InputModality = .text) {
         if !isAwake {
@@ -728,7 +731,7 @@ final class JarvisController {
         Log.agent.info("Wake response (\(from, privacy: .public))")
     }
 
-    /// The emergency wake button: always answers and makes sure Jarvis is listening
+    /// The emergency wake button: always answers and makes sure Kyora is listening
     /// again — the dependable way back when the voice wake did not catch.
     func emergencyWake() {
         CrashLog.breadcrumb("emergency wake")
@@ -743,7 +746,7 @@ final class JarvisController {
         respondToWake(source: .button)
     }
 
-    /// Answer Jarvis' "Shall I …?" question with the on-screen Yes / No buttons.
+    /// Answer Kyora's "Shall I …?" question with the on-screen Yes / No buttons.
     func answerConfirmation(_ yes: Bool) {
         let ko: Bool = currentLanguage == .korean
         let answer: String = yes ? (ko ? "네" : "Yes") : (ko ? "아니요" : "No")
@@ -756,7 +759,7 @@ final class JarvisController {
         speechInput.mode = .wakeOnly
         partialTranscript = ""
         idleTask?.cancel()
-        // Asleep, Jarvis neither looks nor watches the screen (privacy, battery).
+        // Asleep, Kyora neither looks nor watches the screen (privacy, battery).
         vision.stop()
         screenShare.stop()
         addressee.updateAttention(awake: false)
@@ -764,14 +767,14 @@ final class JarvisController {
         PresenceManager.shared.awakeStateChanged(false)
     }
 
-    /// Return to wake-word listening after a long silence (Jarvis stays active in the background).
+    /// Return to wake-word listening after a long silence (Kyora stays active in the background).
     private func scheduleIdleSleep() {
         idleTask?.cancel()
         idleTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 30_000_000_000)
                 guard let self, self.isAwake else { return }
-                // 0 (the default) = stay awake: Jarvis keeps listening until told to sleep.
+                // 0 (the default) = stay awake: Kyora keeps listening until told to sleep.
                 let minutes: Double = self.records.setting("idleMinutes").flatMap(Double.init) ?? 0
                 guard minutes > 0 else { continue }
                 let limit = minutes * 60
@@ -799,7 +802,7 @@ final class JarvisController {
         pendingLink = nil
         if !isAwake && modality != .voice { wake(source: modality, speak: false) }
         // Speech never cancels a typed or tapped request that is still being carried out (the
-        // microphone hears keyboard clicks and Jarvis itself); it waits its turn. "Stop" interrupts,
+        // microphone hears keyboard clicks and Kyora itself); it waits its turn. "Stop" interrupts,
         // and so does any speech once the request has run for 20 s (it must never trap the voice).
         let turnAge: Double = Date().timeIntervalSince(turnStarted)
         if modality == .voice, files.isEmpty, currentTask != nil, let running = currentTurnModality, running != .voice,
@@ -853,7 +856,7 @@ final class JarvisController {
             noteIgnored(text, reason: reason)
             return
         }
-        // While a song plays the microphone hears it too: only take speech meant for Jarvis.
+        // While a song plays the microphone hears it too: only take speech meant for Kyora.
         let answersQuestion: Bool = pendingConfirmation != nil && ConfirmationReply.classify(text) != nil
         if music.isPlaying && !answersQuestion && !context.pushToTalk && !JarvisController.isMeantForJarvis(text) {
             Log.voice.info("Voice gate: dropped (music)")
@@ -862,7 +865,7 @@ final class JarvisController {
             noteIgnored(text, reason: "music")
             return
         }
-        // Talking to Jarvis, or to someone else in the room?
+        // Talking to Kyora, or to someone else in the room?
         if context.pushToTalk {
             addressee.noteDirected(text, language: language)
             addressee.enrollCurrentVoice("push-to-talk")
@@ -955,7 +958,7 @@ final class JarvisController {
     }
 
     private func noteIgnored(_ text: String, reason: String) {
-        // Jarvis' own voice is expected and not worth showing.
+        // Kyora's own voice is expected and not worth showing.
         guard reason != "echo" && reason != "filler" && reason != "empty" else { return }
         recentlyIgnored = IgnoredSpeech(text: text, reason: reason)
         ignoredClear?.cancel()
@@ -1038,7 +1041,7 @@ final class JarvisController {
         submit(option.utterance, modality: .button)
     }
 
-    /// When the user last cut Jarvis off mid-sentence.
+    /// When the user last cut Kyora off mid-sentence.
     @ObservationIgnored var lastSpeechInterruption = Date.distantPast
 
     /// Stop speaking and cancel any running generation (barge-in / new command).
@@ -1057,10 +1060,10 @@ final class JarvisController {
 
     private func checkBargeIn(partial: String) {
         guard speech.isSpeaking else { return }
-        // Only a real interruption ("stop", "Jarvis", a clearly different sentence) cuts Jarvis
+        // Only a real interruption ("stop", "Kyora", a clearly different sentence) cuts Kyora
         // off; its own voice coming back through the microphone does not.
         guard speechInput.pushToTalkActive || (possibleBargeIn && VoiceGate.bargeIn(partial: partial, context: voiceContext())) else { return }
-        // Talking to someone else while Jarvis speaks ("민수야, 잠깐만…") is not an interruption.
+        // Talking to someone else while Kyora speaks ("민수야, 잠깐만…") is not an interruption.
         if !speechInput.pushToTalkActive && !VoiceGate.containsBargeInWord(partial) {
             let verdict = addressee.judge(partial, context: addresseeContext(), speechFrom: speechStartedAt, to: nil)
             if !verdict.directed { return }
@@ -1071,7 +1074,7 @@ final class JarvisController {
         phase = .listening
     }
 
-    /// Tapping the core: wake up, or (already awake) listen afresh. It never puts Jarvis to sleep —
+    /// Tapping the core: wake up, or (already awake) listen afresh. It never puts Kyora to sleep —
     /// that used to silence the microphone for anyone tapping the ▷ core to talk.
     func coreTapped() {
         if !isAwake {
@@ -1142,7 +1145,7 @@ final class JarvisController {
 
     // MARK: Messages
 
-    /// Attach a tap-to-open button to Jarvis' next reply.
+    /// Attach a tap-to-open button to Kyora's next reply.
     func offerLink(_ url: URL?, title: String) {
         guard let url else { return }
         pendingLink = ChatLink(url: url, title: title)
@@ -1303,7 +1306,7 @@ final class JarvisController {
         }
     }
 
-    /// CI: Jarvis' own keyboard end to end — it appears for the chat field, types English and
+    /// CI: Kyora's own keyboard end to end — it appears for the chat field, types English and
     /// Korean (composed into syllables) through its keys' own code, sends; then the same in the
     /// studio's request field (the vibe-coding input).
     private func runKeyboardTest() {
@@ -1396,7 +1399,7 @@ final class JarvisController {
         return nil
     }
 
-    /// CI: feed recognised speech through the same gate as the microphone: a command, Jarvis' own
+    /// CI: feed recognised speech through the same gate as the microphone: a command, Kyora's own
     /// echo, and a command addressed by name while asleep.
     private func runVoiceTest(_ text: String) {
         Task { @MainActor [weak self] in
@@ -1404,7 +1407,7 @@ final class JarvisController {
             guard let self else { return }
             if !self.isAwake { self.wake(source: .button, speak: false) }
             self.speechInput.mode = .conversation
-            // Like a person, let Jarvis finish its sentence first (at most 15 s).
+            // Like a person, let Kyora finish its sentence first (at most 15 s).
             var waited = 0
             while (self.speech.isSpeaking || self.busy) && waited < 150 {
                 try? await Task.sleep(nanoseconds: 100_000_000)
@@ -1415,7 +1418,7 @@ final class JarvisController {
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             let heard: Bool = self.messages.contains { $0.role == .user && $0.text == text }
             Log.agent.info("Voice test: command delivered=\(heard, privacy: .public)")
-            // Talking over Jarvis with a different sentence is the user, not an echo.
+            // Talking over Kyora with a different sentence is the user, not an echo.
             self.speech.stop()
             let talk = "The forecast for tomorrow is cloudy with light rain, sir."
             self.speech.speak(talk, language: .english)
@@ -1431,7 +1434,7 @@ final class JarvisController {
                 try? await Task.sleep(nanoseconds: 100_000_000)
                 waited += 1
             }
-            // Jarvis' own words coming back through the microphone must be ignored.
+            // Kyora's own words coming back through the microphone must be ignored.
             let echo = "I have finished the task you asked for, sir."
             self.speech.speak(echo, language: .english)
             try? await Task.sleep(nanoseconds: 300_000_000)
@@ -1441,10 +1444,10 @@ final class JarvisController {
             let echoIgnored: Bool = !self.messages.dropFirst(before).contains { $0.role == .user }
             Log.agent.info("Voice test: echo ignored=\(echoIgnored, privacy: .public)")
             self.speech.stop()
-            // Asleep, "Jarvis, …" still works.
+            // Asleep, "Kyora, …" still works.
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             self.sleep()
-            let named = "Jarvis open the 3D space"
+            let named = "Kyora open the 3D space"
             self.speechInput.simulateHeard(named, language: .english)
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             let woke: Bool = self.isAwake && self.spaceOpen
@@ -1452,9 +1455,9 @@ final class JarvisController {
         }
     }
 
-    /// CI: talking to Jarvis vs to someone else. Speech to other people is set aside, commands are
+    /// CI: talking to Kyora vs to someone else. Speech to other people is set aside, commands are
     /// carried out, "I was talking to you" replays what was set aside (and is remembered), and
-    /// "I wasn't talking to you" stops Jarvis.
+    /// "I wasn't talking to you" stops Kyora.
     private func runAddresseeTest() {
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 14_000_000_000)
@@ -1481,7 +1484,7 @@ final class JarvisController {
             await self.waitUntilQuiet(16)
             let remembered = await self.testHeard("I'm home")
             Log.agent.info("Addressee test: correction remembered=\(remembered, privacy: .public)")
-            let named = await self.testHeard("Jarvis, I'm bored")
+            let named = await self.testHeard("Kyora, I'm bored")
             Log.agent.info("Addressee test: named delivered=\(named, privacy: .public)")
             await self.waitUntilQuiet(2)
             let request = await self.testHeard("tell me about the weather tomorrow")
@@ -1497,7 +1500,7 @@ final class JarvisController {
         }
     }
 
-    /// CI: wait until Jarvis has been silent (and awake) for `seconds`, at most 40 s.
+    /// CI: wait until Kyora has been silent (and awake) for `seconds`, at most 40 s.
     private func waitUntilQuiet(_ seconds: Double) async {
         var waited: Double = 0
         while waited < 40 {
@@ -1508,7 +1511,7 @@ final class JarvisController {
         }
     }
 
-    /// CI: hear `text` as if spoken; true when it reached Jarvis as a request.
+    /// CI: hear `text` as if spoken; true when it reached Kyora as a request.
     private func testHeard(_ text: String) async -> Bool {
         let before = messages.count
         let language: DetectedLanguage = Hangul.hangulRatio(text) > 0.2 ? .korean : .english
@@ -1629,6 +1632,10 @@ final class JarvisController {
             if await !KokoroEngine.shared.isReady { try await KokoroEngine.shared.load() }
             speech.setKokoroReady(true)
             kokoroStatus = "Ready — \(englishVoice)"
+            // Installs from before the voice change lack some of the women's voices.
+            if !KokoroEngine.missingVoices.isEmpty {
+                Task.detached(priority: .utility) { try? await KokoroEngine.shared.fetchMissingVoices() }
+            }
         } catch {
             speech.setKokoroReady(false)
             kokoroStatus = "Load failed: \(error.localizedDescription)"

@@ -79,7 +79,7 @@ enum JarvisAppKit {
     """#
 
     static let js = #"""
-    /* Jarvis app kit — settings, storage, themes, sounds, downloads and the test hook. */
+    /* Kyora app kit — settings, storage, themes, sounds, downloads and the test hook. */
     (function () {
       'use strict';
       var C = window.CONFIG || {};

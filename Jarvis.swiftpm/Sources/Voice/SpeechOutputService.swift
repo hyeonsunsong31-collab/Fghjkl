@@ -10,7 +10,7 @@ private final class PlaybackToken: @unchecked Sendable {
 
 /// Renders system-voice speech into buffers on its own serial queue. `AVSpeechSynthesizer.write`
 /// loads the voice and synthesises the sentence before it returns; on the main thread that froze
-/// the screen and the keyboard for up to several seconds every time Jarvis spoke.
+/// the screen and the keyboard for up to several seconds every time Kyora spoke.
 private final class SpeechRenderer: @unchecked Sendable {
     static let shared = SpeechRenderer()
     let queue = DispatchQueue(label: "jarvis.speech-render", qos: .userInitiated)
@@ -83,11 +83,13 @@ private final class RenderState: @unchecked Sendable {
     }
 }
 
-/// Speaks Jarvis' replies.
+/// Speaks Kyora's replies.
 ///
-/// - English: **Kokoro-82M** British male neural voice (George by default);
-///   until the model is installed, the best installed en-GB male system voice.
-/// - Korean: the best installed ko-KR male system voice, formal register.
+/// - English: **Kokoro-82M** British woman's neural voice (Emma by default);
+///   until the model is installed, the best installed en-GB female system voice.
+/// - Korean: the best installed ko-KR female system voice, formal register.
+/// - Every spoken sentence gets Kyora's texture (`VoiceFX`): a light metallic shimmer and a
+///   soft echo, so the voice sounds synthetic while every word stays clear.
 ///
 /// All audio is routed through `AudioEngineHub` (echo-cancelled), sentence by
 /// sentence, so speech starts quickly while the language model is still
@@ -95,7 +97,9 @@ private final class RenderState: @unchecked Sendable {
 @MainActor
 final class SpeechOutputService: NSObject, AVSpeechSynthesizerDelegate {
     var muted = false
-    var englishVoice = "bm_george"
+    var englishVoice = KokoroEngine.defaultVoice
+    /// Kyora's robotic echo texture on every spoken sentence (`.clean` turns it off).
+    var texture: VoiceFX.Settings = .kyora
     /// Multiplier from the cerebellum / user preference.
     var rate: Float = 1
     private(set) var kokoroReady = false
@@ -188,12 +192,12 @@ final class SpeechOutputService: NSObject, AVSpeechSynthesizerDelegate {
         currentText = ""
     }
 
-    /// Is `heard` most likely Jarvis' own voice (echo) rather than the user?
-    /// True when most of its words were spoken by Jarvis in the last few seconds.
-    /// Seconds since Jarvis last stopped speaking (very large if it never spoke).
+    /// Is `heard` most likely Kyora's own voice (echo) rather than the user?
+    /// True when most of its words were spoken by Kyora in the last few seconds.
+    /// Seconds since Kyora last stopped speaking (very large if it never spoke).
     var secondsSinceSpeechEnded: Double { isSpeaking ? 0 : Date().timeIntervalSince(lastSpeechEnd) }
 
-    /// What Jarvis said in the last `seconds`, including the sentence it is saying now (for the voice gate).
+    /// What Kyora said in the last `seconds`, including the sentence it is saying now (for the voice gate).
     func recentSpokenText(within seconds: TimeInterval = 8) -> String {
         let now = Date()
         return (spokenHistory.filter { now.timeIntervalSince($0.time) < seconds }.map(\.text) + [currentText]).joined(separator: " ")
@@ -235,7 +239,7 @@ final class SpeechOutputService: NSObject, AVSpeechSynthesizerDelegate {
                     if samples.isEmpty {
                         await self.speakWithSystemVoice(item.text, language: item.language, generation: gen)
                     } else {
-                        AudioEngineHub.shared.play(samples: samples)
+                        AudioEngineHub.shared.play(samples: VoiceFX.apply(samples, sampleRate: Double(KokoroEngine.sampleRate), settings: self.texture))
                     }
                 } else {
                     await self.speakWithSystemVoice(item.text, language: item.language, generation: gen)
@@ -284,17 +288,25 @@ final class SpeechOutputService: NSObject, AVSpeechSynthesizerDelegate {
 
     private func renderThroughEngine(_ spec: UtteranceSpec, generation gen: Int, timeout: TimeInterval) async -> Bool {
         let token = self.token
+        // One texture processor per utterance: the pieces arrive in order on the renderer's queue.
+        let fx = VoiceFX(sampleRate: AudioEngineHub.shared.playbackFormat.sampleRate, settings: texture)
         return await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
             let state = RenderState(c)
             // Explicitly @Sendable: runs on the renderer's queue, never on the main actor.
             SpeechRenderer.shared.render(spec) { @Sendable (buffer: AVAudioBuffer) in
                 guard !state.isDone, let pcm = buffer as? AVAudioPCMBuffer else { return }
                 if pcm.frameLength == 0 {
-                    state.finish() // end of utterance
+                    // End of utterance: the echo's tail, then done.
+                    let tail: [Float] = fx.flush()
+                    if token.value == gen && !tail.isEmpty { AudioEngineHub.shared.play(samples: tail) }
+                    state.finish()
                     return
                 }
                 state.markAudio()
-                if token.value == gen { AudioEngineHub.shared.play(buffer: pcm) }
+                if token.value == gen {
+                    let samples: [Float] = AudioEngineHub.shared.playbackSamples(pcm)
+                    if !samples.isEmpty { AudioEngineHub.shared.play(samples: fx.process(samples)) }
+                }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { state.finish() }
         }
@@ -310,7 +322,7 @@ final class SpeechOutputService: NSObject, AVSpeechSynthesizerDelegate {
 
     // MARK: Voices
 
-    /// Best installed male voice for the language, from `VoiceCache` (never scans on the main
+    /// Best installed female voice for the language, from `VoiceCache` (never scans on the main
     /// thread once the launch-time scan has finished).
     static func bestVoice(for language: DetectedLanguage) -> AVSpeechSynthesisVoice? {
         // On the main thread only the cached choice (a scan there froze the screen).
@@ -318,7 +330,7 @@ final class SpeechOutputService: NSObject, AVSpeechSynthesizerDelegate {
         return VoiceCache.shared.voice(for: language)
     }
 
-    /// Scan the installed voices and pick the best male one (premium > enhanced > default).
+    /// Scan the installed voices and pick the best female one (premium > enhanced > default).
     /// Slow — `speechVoices()` reads every installed voice asset — so `VoiceCache` runs it in the
     /// background.
     nonisolated static func chooseVoice(for language: DetectedLanguage) -> AVSpeechSynthesisVoice? {
@@ -331,8 +343,9 @@ final class SpeechOutputService: NSObject, AVSpeechSynthesizerDelegate {
             case .enhanced: s += 20
             default: s += 10
             }
-            if v.gender == .male { s += 25 }
-            if language == .english && ["Daniel", "Arthur", "Oliver", "Malcolm"].contains(where: { v.name.contains($0) }) { s += 6 }
+            if v.gender == .female { s += 25 }
+            if language == .english && ["Serena", "Kate", "Stephanie", "Martha"].contains(where: { v.name.contains($0) }) { s += 6 }
+            if language == .korean && ["Yuna", "Suhyun"].contains(where: { v.name.contains($0) }) { s += 6 }
             if v.voiceTraits.contains(.isNoveltyVoice) { s -= 100 }
             return s
         }
@@ -381,7 +394,7 @@ final class SpeechOutputService: NSObject, AVSpeechSynthesizerDelegate {
 
 /// The chosen system voices. `AVSpeechSynthesisVoice.speechVoices()` scans every installed voice
 /// asset — up to seconds on a device — and used to run on the main thread for every sentence
-/// Jarvis spoke (and on every redraw of Settings), freezing typing and taps while it talked.
+/// Kyora spoke (and on every redraw of Settings), freezing typing and taps while it talked.
 /// Now it runs in the background at launch and every few minutes after (new voices downloaded).
 final class VoiceCache: @unchecked Sendable {
     static let shared = VoiceCache()

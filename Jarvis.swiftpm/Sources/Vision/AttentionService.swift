@@ -2,7 +2,7 @@
 import Vision
 import os
 
-/// Optional "look at me" cue for telling whether the user talks to Jarvis: while Jarvis is awake
+/// Optional "look at me" cue for telling whether the user talks to Kyora: while Kyora is awake
 /// and the option is on, the front camera checks a few times a second whether a face looks at the
 /// screen. Nothing is recorded or kept except "looking / looking away / nobody" for the last
 /// seconds; frames are dropped at once.

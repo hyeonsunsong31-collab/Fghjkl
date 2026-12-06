@@ -14,8 +14,8 @@ final class GrammarTests: XCTestCase {
     }
 
     func testAssistantControlEnglish() {
-        assertIntent("wake up Jarvis", .wake)
-        assertIntent("Jarvis, go to sleep", .sleep)
+        assertIntent("wake up Kyora", .wake)
+        assertIntent("Kyora, go to sleep", .sleep)
         assertIntent("stop talking", .stopSpeaking)
         assertIntent("mute my microphone", .muteMic)
         assertIntent("unmute the mic", .unmuteMic)
@@ -27,14 +27,14 @@ final class GrammarTests: XCTestCase {
         assertIntent("open settings", .openSettings)
         assertIntent("turn on deep think mode", .deepThinkOn)
         assertIntent("deep think off", .deepThinkOff)
-        assertIntent("use the lewis voice", .setVoice)
+        assertIntent("use the isabella voice", .setVoice)
         assertIntent("speak faster", .speakFaster)
         assertIntent("please slow down", .speakSlower)
         assertIntent("resume the task", .resumeTask)
     }
 
     func testAssistantControlKorean() {
-        assertIntent("자비스 잘 자", .sleep)
+        assertIntent("쿄라 잘 자", .sleep)
         assertIntent("그만", .stopSpeaking)
         assertIntent("마이크 꺼줘", .muteMic)
         assertIntent("마이크 켜줘", .unmuteMic)
@@ -234,25 +234,30 @@ final class LanguageTests: XCTestCase {
 
     func testWakeWord() {
         let m = WakeWordMatcher()
-        XCTAssertNotNil(m.match("wake up Jarvis"))
-        XCTAssertNotNil(m.match("Wake up, Jervis."))
-        XCTAssertNotNil(m.match("wakeup javis"))
-        XCTAssertNotNil(m.match("okay Jarvis wake up"))
-        XCTAssertEqual(m.match("wake up jarvis open the 3D space")?.trailingCommand, "open the 3D space")
-        XCTAssertNotNil(m.match("웨이크 업 자비스"))
-        XCTAssertNotNil(m.match("자비스 일어나"))
-        XCTAssertEqual(m.match("자비스 일어나 3D 공간 열어")?.language, .korean)
-        XCTAssertTrue(m.match("자비스 일어나 3D 공간 열어")?.trailingCommand.contains("3D공간열어") ?? false)
+        XCTAssertNotNil(m.match("wake up Kyora"))
+        XCTAssertNotNil(m.match("Wake up, Kiora."))
+        XCTAssertNotNil(m.match("wakeup kyra"))
+        XCTAssertNotNil(m.match("okay Kyora wake up"))
+        XCTAssertEqual(m.match("wake up kyora open the 3D space")?.trailingCommand, "open the 3D space")
+        XCTAssertNotNil(m.match("웨이크 업 쿄라"))
+        XCTAssertNotNil(m.match("쿄라 일어나"))
+        XCTAssertEqual(m.match("쿄라 일어나 3D 공간 열어")?.language, .korean)
+        XCTAssertTrue(m.match("쿄라 일어나 3D 공간 열어")?.trailingCommand.contains("3D공간열어") ?? false)
+        XCTAssertNotNil(m.match("wake up kia ora"))
+        XCTAssertNotNil(m.match("wake up Kiara"))
+        XCTAssertNil(m.match("wake up Korea"))
+        XCTAssertNil(m.match("wake up in Kyoto"))
+        XCTAssertNil(m.match("불 켜라"))
         XCTAssertNil(m.match("I woke up early today"))
         XCTAssertNil(m.match("the service was great"))
         XCTAssertNil(m.match("오늘 일찍 일어났어"))
         // Mixed scripts from the Korean recogniser, and reversed Korean word order.
-        XCTAssertNotNil(m.match("Wake up 자비스"))
-        XCTAssertEqual(m.match("wake up 자비스야 open YouTube")?.trailingCommand, "open YouTube")
-        XCTAssertNotNil(m.match("웨이크업 Jarvis"))
-        XCTAssertNotNil(m.match("일어나 자비스"))
-        XCTAssertNil(m.match("자비스 노래 틀어줘"))
-        XCTAssertNil(m.match("Jarvis, play some music"))
+        XCTAssertNotNil(m.match("Wake up 쿄라"))
+        XCTAssertEqual(m.match("wake up 쿄라야 open YouTube")?.trailingCommand, "open YouTube")
+        XCTAssertNotNil(m.match("웨이크업 Kyora"))
+        XCTAssertNotNil(m.match("일어나 쿄라"))
+        XCTAssertNil(m.match("쿄라 노래 틀어줘"))
+        XCTAssertNil(m.match("Kyora, play some music"))
     }
 
     func testNumbers() {

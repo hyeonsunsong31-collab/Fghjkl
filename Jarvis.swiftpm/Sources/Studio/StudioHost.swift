@@ -3,7 +3,7 @@ import JavaScriptCore
 import WebKit
 import os
 
-/// What the Jarvis shell cannot do on its own (iOS runs no foreign executables): JavaScript in
+/// What the Kyora shell cannot do on its own (iOS runs no foreign executables): JavaScript in
 /// JavaScriptCore, web pages in WebKit (preview and automatic checks), links for other devices,
 /// downloads the user asked for, and the coding agent.
 @MainActor
@@ -32,7 +32,7 @@ final class StudioHost: ShellHost {
             servedLink = link
             let page: String = exists && !isDirectory.boolValue ? folder.lastPathComponent : ""
             let full = link.appendingPathComponent(page)
-            return .ok("\(full.absoluteString)\nOpen it on any device on the same Wi-Fi while Jarvis is running.")
+            return .ok("\(full.absoluteString)\nOpen it on any device on the same Wi-Fi while Kyora is running.")
         case "verify":
             guard let url = try? shell.fs.url(path) else { return .fail("verify: \(path) not found") }
             let checks = await verify(entryURL: url)
@@ -103,7 +103,7 @@ final class StudioHost: ShellHost {
     // MARK: Checking web products
 
     /// Open a page in WebKit (off screen) and report: runtime errors, and the product's own
-    /// `selfTest()` results (games and apps made by Jarvis expose one).
+    /// `selfTest()` results (games and apps made by Kyora expose one).
     func verify(entryURL: URL) async -> [String] {
         let probe = PageProbe()
         let checks = await probe.check(entryURL)

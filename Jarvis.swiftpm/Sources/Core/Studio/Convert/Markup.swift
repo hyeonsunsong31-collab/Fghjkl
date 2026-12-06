@@ -294,7 +294,7 @@ struct TriangleMesh {
     }
 
     func obj() -> String {
-        var out = "# Converted by Jarvis\n"
+        var out = "# Converted by Kyora\n"
         for v in vertices { out += "v \(v.x) \(v.y) \(v.z)\n" }
         for f in faces { out += "f " + f.map { String($0 + 1) }.joined(separator: " ") + "\n" }
         return out
@@ -318,7 +318,7 @@ struct TriangleMesh {
     }
 
     func ply() -> String {
-        var out = "ply\nformat ascii 1.0\ncomment Converted by Jarvis\nelement vertex \(vertices.count)\nproperty float x\nproperty float y\nproperty float z\n"
+        var out = "ply\nformat ascii 1.0\ncomment Converted by Kyora\nelement vertex \(vertices.count)\nproperty float x\nproperty float y\nproperty float z\n"
         out += "element face \(faces.count)\nproperty list uchar int vertex_indices\nend_header\n"
         for v in vertices { out += "\(v.x) \(v.y) \(v.z)\n" }
         for f in faces { out += "\(f.count) " + f.map(String.init).joined(separator: " ") + "\n" }

@@ -59,7 +59,7 @@ struct VideoPanel: View {
                 Image(systemName: "keyboard").foregroundStyle(Holo.ice.opacity(0.8))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(korean ? "자비스 키보드" : "Jarvis keyboard")
+            .accessibilityLabel(korean ? "쿄라 키보드" : "Kyora keyboard")
             Button { send(requestText) } label: {
                 Image(systemName: "film.stack").foregroundStyle(Holo.cyan)
             }

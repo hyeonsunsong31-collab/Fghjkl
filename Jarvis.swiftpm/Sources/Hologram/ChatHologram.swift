@@ -161,7 +161,7 @@ struct ChatHologram: View {
     }
 
     private var placeholder: String {
-        jarvis.currentLanguage == .korean ? "자비스에게 말하거나 입력하십시오…" : "Speak or type to Jarvis…"
+        jarvis.currentLanguage == .korean ? "쿄라에게 말하거나 입력하십시오…" : "Speak or type to Kyora…"
     }
 
     private var inputField: some View {
@@ -178,7 +178,7 @@ struct ChatHologram: View {
             .contentShape(RoundedRectangle(cornerRadius: 10))
             .onTapGesture { focused = true }
             .onChange(of: focused) { _, on in
-                // Jarvis' own keyboard follows the field (it appears if the system keyboard does not).
+                // Kyora's own keyboard follows the field (it appears if the system keyboard does not).
                 if on { KeyboardRouter.shared.focus(chatTarget) } else { KeyboardRouter.shared.blur("chat") }
                 updateTyping()
             }
@@ -187,18 +187,18 @@ struct ChatHologram: View {
             .layoutPriority(1)
     }
 
-    /// What Jarvis' own keyboard types into, and what its send key does.
+    /// What Kyora's own keyboard types into, and what its send key does.
     private var chatTarget: KeyboardTarget {
         KeyboardTarget(id: "chat", text: $draft, submit: { text in send(text) })
     }
 
-    /// Typing (the HUD makes room): the field has focus, or Jarvis' keyboard types into it.
+    /// Typing (the HUD makes room): the field has focus, or Kyora's keyboard types into it.
     private func updateTyping() {
         let router = KeyboardRouter.shared
         jarvis.setTyping(focused || (router.visible && router.targetID == "chat"))
     }
 
-    /// ⌨︎: Jarvis' own keyboard on or off (it also comes up by itself when the system one does not).
+    /// ⌨︎: Kyora's own keyboard on or off (it also comes up by itself when the system one does not).
     private var keyboardButton: some View {
         let router = KeyboardRouter.shared
         let on: Bool = router.visible && router.targetID == "chat"
@@ -212,7 +212,7 @@ struct ChatHologram: View {
                 .frame(width: 34, height: 42)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(jarvis.currentLanguage == .korean ? "자비스 키보드" : "Jarvis keyboard")
+        .accessibilityLabel(jarvis.currentLanguage == .korean ? "쿄라 키보드" : "Kyora keyboard")
     }
 
     private var sendButton: some View {
@@ -240,7 +240,7 @@ struct ChatHologram: View {
         jarvis.submit(text, modality: .text)
     }
 
-    /// Yes / No buttons while Jarvis waits for a confirmation ("Shall I call …?").
+    /// Yes / No buttons while Kyora waits for a confirmation ("Shall I call …?").
     private var confirmationBar: some View {
         let ko: Bool = jarvis.currentLanguage == .korean
         return HStack(spacing: 10) {
@@ -305,7 +305,7 @@ struct MessageBubble: View {
         HStack(alignment: .top, spacing: 8) {
             if message.role == .user { Spacer(minLength: 40) }
             VStack(alignment: message.role == .user ? .trailing : .leading, spacing: 3) {
-                HUDLabel(text: message.role == .user ? "YOU · \(message.language.rawValue)" : "JARVIS · \(message.language.rawValue)",
+                HUDLabel(text: message.role == .user ? "YOU · \(message.language.rawValue)" : "KYORA · \(message.language.rawValue)",
                          color: message.role == .user ? Holo.amber : Holo.cyan, size: 8)
                 Text(message.text.isEmpty && message.isStreaming ? "…" : message.text)
                     .font(.system(size: 14, weight: .regular, design: .rounded))
@@ -398,10 +398,10 @@ struct InputStatusLine: View {
             break
         }
         if jarvis.composing {
-            return Status(icon: "keyboard", text: ko ? "입력 중 — \"자비스\"로 부르는 말만 음성으로 받습니다" : "Typing — speech only counts when it starts with \"Jarvis\"", color: Holo.ice.opacity(0.6))
+            return Status(icon: "keyboard", text: ko ? "입력 중 — \"쿄라\"로 부르는 말만 음성으로 받습니다" : "Typing — speech only counts when it starts with \"Kyora\"", color: Holo.ice.opacity(0.6))
         }
         if !jarvis.isAwake {
-            return Status(icon: "moon.zzz", text: ko ? "대기 중 — \"Wake up Jarvis\" 또는 \"자비스, …\"라고 말씀하십시오" : "Asleep — say \"Wake up Jarvis\" or \"Jarvis, …\"", color: Holo.ice.opacity(0.6))
+            return Status(icon: "moon.zzz", text: ko ? "대기 중 — \"Wake up Kyora\" 또는 \"쿄라, …\"라고 말씀하십시오" : "Asleep — say \"Wake up Kyora\" or \"Kyora, …\"", color: Holo.ice.opacity(0.6))
         }
         if let ignored = jarvis.recentlyIgnored {
             let why: String = InputStatusLine.reason(ignored.reason, korean: ko)
@@ -450,7 +450,7 @@ struct InputStatusLine: View {
                 Link(label, destination: url)
                     .font(Holo.mono(11, .bold))
             }
-            // Set aside as someone else's but meant for Jarvis: one tap carries it out (and teaches Jarvis).
+            // Set aside as someone else's but meant for Kyora: one tap carries it out (and teaches Kyora).
             if jarvis.recentlyIgnored?.reason == "someone else" {
                 let label: String = jarvis.currentLanguage == .korean ? "제게 하신 말" : "That was for you"
                 Button(label) { jarvis.claimIgnoredSpeech() }
@@ -464,8 +464,8 @@ struct InputStatusLine: View {
     }
 }
 
-/// TALK: one tap and Jarvis listens — just speak, no need to hold anything (the end of the sentence
-/// is found automatically). Holding it still works as push-to-talk for noisy rooms: Jarvis listens
+/// TALK: one tap and Kyora listens — just speak, no need to hold anything (the end of the sentence
+/// is found automatically). Holding it still works as push-to-talk for noisy rooms: Kyora listens
 /// while it is held and carries out what was said on release.
 struct TalkButton: View {
     @Environment(JarvisController.self) private var jarvis

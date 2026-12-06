@@ -1,6 +1,6 @@
 import Foundation
 
-/// Korean two-set (두벌식) composition for Jarvis' own on-screen keyboard: jamo typed one at a
+/// Korean two-set (두벌식) composition for Kyora's own on-screen keyboard: jamo typed one at a
 /// time become syllables — ㅎ ㅏ ㄴ → 한, ㄱ ㅗ ㅏ → 과, ㄷ ㅏ ㄹ ㄱ → 닭, and a following vowel
 /// takes the last consonant with it (닭 + ㅏ → 달 + 가). Platform-independent.
 struct HangulComposer: Equatable {
@@ -166,7 +166,7 @@ struct HangulComposer: Equatable {
     }
 }
 
-/// Applies Jarvis' on-screen keyboard to a text: letters, jamo (composed into syllables),
+/// Applies Kyora's on-screen keyboard to a text: letters, jamo (composed into syllables),
 /// space, backspace and pasted text. The syllable being composed is always the text's last
 /// character; if the text changed in some other way meanwhile, composition starts afresh.
 struct KeyboardTextEditor {

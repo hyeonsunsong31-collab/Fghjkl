@@ -3,17 +3,17 @@ import UIKit
 import Observation
 import os
 
-/// Which build of Jarvis is running. Shown in the HUD, the input check and the self-check, so
+/// Which build of Kyora is running. Shown in the HUD, the input check and the self-check, so
 /// it is plain whether the iPad runs the latest code (Swift Playground can keep an older copy
 /// of a project with the same name).
 enum BuildInfo {
-    static let version = "2026.12.05-b"
+    static let version = "2026.12.06-a"
     static var label: String { "BUILD " + version }
 }
 
 /// A live record of the input side — keyboard, text field, microphone, recogniser — that
 /// anyone can read on the device itself: tap the status line under the chat (the input check),
-/// or open Files › Jarvis › Logs › input.txt. Events only: never the user's words.
+/// or open Files › Kyora › Logs › input.txt. Events only: never the user's words.
 @MainActor
 @Observable
 final class InputDiagnostics {
@@ -196,7 +196,7 @@ final class KeyboardWatcher {
             return
         }
         frameInWindow = visible
-        // The system keyboard works here: Jarvis' own keyboard is not needed.
+        // The system keyboard works here: Kyora's own keyboard is not needed.
         if visible.height > 120 { KeyboardRouter.shared.systemKeyboardAppeared() }
         let text = "top \(Int(visible.minY)) of \(Int(window.bounds.height)) pt, height \(Int(visible.height))"
         if InputDiagnostics.shared.keyboard != text {

@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 /// adjustment options, recommendations) and the latest workflow checkpoint.
 ///
 /// Storage: SQLite (queryable, crash-safe WAL) + an append-only JSONL journal
-/// per day in `Documents/Jarvis/Logs` (human-readable in the Files app).
+/// per day in `Documents/Kyora/Logs` (human-readable in the Files app).
 final class RecordKeeper: @unchecked Sendable {
     static let shared = RecordKeeper()
 
@@ -314,7 +314,7 @@ final class RecordKeeper: @unchecked Sendable {
         let messages = recentMessages(limit: 10_000).reversed()
         let df = DateFormatter()
         df.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        var md = "# Jarvis transcript\n\n"
+        var md = "# Kyora transcript\n\n"
         for m in messages { md += "**\(m.role)** · \(df.string(from: m.timestamp))\n\n\(m.text)\n\n" }
         let name = "transcript-\(Self.dayFormatter.string(from: Date())).md"
         let url = JarvisPaths.exports.appendingPathComponent(name)

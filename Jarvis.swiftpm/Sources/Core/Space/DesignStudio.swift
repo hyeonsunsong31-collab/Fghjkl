@@ -7,7 +7,7 @@ struct DesignPrompt: Equatable {
     var prompt: String
 
     static let guide = """
-    You are the 3D design engine of Jarvis. Build the requested object from primitive parts so it is instantly \
+    You are the 3D design engine of Kyora. Build the requested object from primitive parts so it is instantly \
     recognisable, correctly proportioned and faithful to every detail the user asked for.
     Coordinates are metres: x right, y up, z toward the viewer; the object's front faces +z; the floor is y = 0. \
     Every part touches another part or the floor; nothing floats.
@@ -183,7 +183,7 @@ enum DesignStudio {
     }
 }
 
-/// What Jarvis says about a finished design: the details it honoured, in the user's language.
+/// What Kyora says about a finished design: the details it honoured, in the user's language.
 enum DesignReport {
     static func text(_ o: DesignStudio.Outcome) -> String {
         o.brief.korean ? korean(o) : english(o)

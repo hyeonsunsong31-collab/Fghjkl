@@ -180,8 +180,8 @@ private struct SpeechFailure {
 /// Both recognisers hear the same audio; the language whose hypothesis is more
 /// confident wins, so input/output language switches automatically
 /// (requirements 2 & 25). In wake-only mode it scans partial transcripts for
-/// "wake up Jarvis"; in conversation mode an energy VAD endpoints utterances and
-/// reports speech onsets so Jarvis can be interrupted (requirement 13).
+/// "wake up Kyora"; in conversation mode an energy VAD endpoints utterances and
+/// reports speech onsets so Kyora can be interrupted (requirement 13).
 ///
 /// Reliability rules (every launch must listen, not just some):
 /// - `start()` is idempotent and retries the microphone with back-off when iOS
@@ -190,7 +190,7 @@ private struct SpeechFailure {
 ///   cuts off the other, and a normal "no speech" ending restarts at once;
 /// - only quick, real failures back off (per language). Repeated ones switch that
 ///   language to server recognition, and if the two recognisers turn out to cancel
-///   each other on this device, Jarvis listens with one language at a time;
+///   each other on this device, Kyora listens with one language at a time;
 /// - a watchdog restarts the audio input when the microphone stops delivering
 ///   audio, and turns echo cancellation off when it delivers only digital silence.
 @MainActor
@@ -295,7 +295,7 @@ final class SpeechInputService {
     var mode: ListeningMode = .wakeOnly { didSet { if oldValue != mode && isRunning { restartAll() } } }
     var languageMode: LanguageMode = .auto { didSet { if oldValue != languageMode && isRunning { restartAll() } } }
     var preferredLanguage: DetectedLanguage = Locale.preferredLanguages.first?.hasPrefix("ko") == true ? .korean : .english
-    var contextualStrings: [String] = ["Jarvis", "자비스", "wake up Jarvis", "hologram", "torus", "3D"]
+    var contextualStrings: [String] = ["Kyora", "쿄라", "wake up Kyora", "hologram", "torus", "3D"]
 
     private(set) var isRunning = false
     private(set) var isAuthorized = false
@@ -457,7 +457,7 @@ final class SpeechInputService {
         onDiagnostic?("On-device recognition: " + summary)
     }
 
-    /// Make sure Jarvis is listening (start it, or with `restart` begin recognition afresh).
+    /// Make sure Kyora is listening (start it, or with `restart` begin recognition afresh).
     func ensureListening(restart: Bool = false) {
         guard isRunning else {
             Task { await start() }
@@ -757,7 +757,7 @@ final class SpeechInputService {
                 acceptWake(match)
                 return
             }
-            // A command addressed by name ("Jarvis, open YouTube", "자비스 음악 틀어줘") also wakes Jarvis,
+            // A command addressed by name ("Kyora, open YouTube", "쿄라 음악 틀어줘") also wakes Kyora,
             // once the words stop changing (or the recogniser finishes the sentence).
             if let text = hypothesis?.text, let named = wakeMatcher.matchNamePrefix(text) {
                 if hypothesis?.isFinal == true {
@@ -988,7 +988,7 @@ final class SpeechInputService {
             guard isRunning, !pushToTalkActive else { return }
             // Wake-only sessions keep running: the wake phrase is matched on partial results as
             // they arrive, and cutting a session at the end of speech could drop a slow
-            // recogniser's "…Jarvis". The watchdog recycles long sessions instead.
+            // recogniser's "…Kyora". The watchdog recycles long sessions instead.
             if mode == .conversation && duration > 0.25 { finalize() }
         }
     }

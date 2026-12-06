@@ -1,6 +1,6 @@
 import Foundation
 
-/// The two default languages of Jarvis.
+/// The two default languages of Kyora.
 enum DetectedLanguage: String, Codable, CaseIterable {
     case korean = "ko"
     case english = "en"

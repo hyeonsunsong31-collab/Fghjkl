@@ -6,7 +6,7 @@ struct SceneLabel: Equatable, Codable {
     var confidence: Double
 }
 
-/// What Jarvis sees in one camera frame, shared screen or picture: on-device Vision results
+/// What Kyora sees in one camera frame, shared screen or picture: on-device Vision results
 /// reduced to plain values, and the ways to say them (English and Korean).
 struct SceneSummary: Equatable, Codable {
     var source = "camera"                 // camera, screen, image
@@ -75,7 +75,7 @@ struct SceneSummary: Equatable, Codable {
 
     // MARK: Saying it
 
-    /// A short natural description, as Jarvis would say it.
+    /// A short natural description, as Kyora would say it.
     func sentence(korean: Bool) -> String {
         var parts: [String] = []
         let things = notableLabels()

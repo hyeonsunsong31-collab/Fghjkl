@@ -48,7 +48,7 @@ struct Workspace: Codable, Identifiable, Equatable {
     var product: ProductInfo?
     var requests: [WorkRequest] = []
     var versions: [WorkVersion] = []
-    /// "self" (Jarvis's own scripts) or "source" (Jarvis.swiftpm), else nil.
+    /// "self" (Kyora's own scripts) or "source" (Jarvis.swiftpm), else nil.
     var special: String?
 
     var pending: [WorkRequest] { requests.filter { $0.status == .queued || $0.status == .running } }
@@ -61,7 +61,7 @@ final class WorkspaceStore {
     let root: URL
     private(set) var workspaces: [Workspace] = []
     private(set) var activeID: String?
-    /// Folders outside the store used as a workspace's files (Jarvis's own source, granted by the user).
+    /// Folders outside the store used as a workspace's files (Kyora's own source, granted by the user).
     var externalRoots: [String: URL] = [:]
     private let fm = FileManager.default
 

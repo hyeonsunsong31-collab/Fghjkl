@@ -20,6 +20,7 @@
 			<string>com.jarvis.local.assistant</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
+				<string>kyora</string>
 				<string>jarvis</string>
 			</array>
 		</dict>
@@ -30,7 +31,7 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Jarvis shares the web apps and games it builds with your other devices on the same Wi-Fi.</string>
+	<string>Kyora shares the web apps and games it builds with your other devices on the same Wi-Fi.</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

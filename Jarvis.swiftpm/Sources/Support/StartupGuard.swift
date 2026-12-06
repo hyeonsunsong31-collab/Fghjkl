@@ -94,7 +94,7 @@ enum StartupGuard {
         // CI only (`-JarvisCrashTest "brain activity"`): end the app in this step, to check that the
         // next launch skips it and says so.
         if UserDefaults.standard.string(forKey: "JarvisCrashTest") == name {
-            fatalError("Jarvis crash test in start-up step '\(name)'")
+            fatalError("Kyora crash test in start-up step '\(name)'")
         }
     }
 

@@ -1,7 +1,7 @@
 import XCTest
 @testable import JarvisCore
 
-/// The voice signature: the voice that talks to Jarvis vs other voices.
+/// The voice signature: the voice that talks to Kyora vs other voices.
 final class VoiceSignatureTests: XCTestCase {
     /// A crude formant synthesiser: a glottal pulse train through three vowel resonances.
     /// `tract` scales the formants (a shorter vocal tract → higher formants).

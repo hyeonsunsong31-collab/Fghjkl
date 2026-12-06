@@ -3,7 +3,7 @@ import Foundation
 /// Game templates: snake, brick breaker, paddle duel, hopper.
 enum GamesOne {
     static let snake = #"""
-    /* Snake — eat, grow, don't bite yourself. Made by Jarvis. */
+    /* Snake — eat, grow, don't bite yourself. Made by Kyora. */
     (function () {
       'use strict';
       var K = Kit, C = K.config;
@@ -161,7 +161,7 @@ enum GamesOne {
     """#
 
     static let breakout = #"""
-    /* Brick breaker — keep the ball up, clear every brick. Made by Jarvis. */
+    /* Brick breaker — keep the ball up, clear every brick. Made by Kyora. */
     (function () {
       'use strict';
       var K = Kit, C = K.config;
@@ -326,7 +326,7 @@ enum GamesOne {
     """#
 
     static let pong = #"""
-    /* Paddle duel — first to the target score wins. Made by Jarvis. */
+    /* Paddle duel — first to the target score wins. Made by Kyora. */
     (function () {
       'use strict';
       var K = Kit, C = K.config;
@@ -466,7 +466,7 @@ enum GamesOne {
     """#
 
     static let hopper = #"""
-    /* Hopper — tap to flap through the gaps. Made by Jarvis. */
+    /* Hopper — tap to flap through the gaps. Made by Kyora. */
     (function () {
       'use strict';
       var K = Kit, C = K.config;

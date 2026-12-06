@@ -1,7 +1,7 @@
 import CoreML
 import Foundation
 
-/// **Kokoro-82M neural voice** (British gentleman: `bm_george` by default).
+/// **Kokoro-82M neural voice** (a British woman: `bf_emma` by default).
 ///
 /// Runs the end-to-end Core ML conversion (`kokoro_5s.mlmodelc`: BERT →
 /// duration → alignment → prosody → iSTFT decoder) on the Neural Engine.
@@ -11,7 +11,8 @@ actor KokoroEngine {
     static let shared = KokoroEngine()
 
     static let repo = "aufklarer/Kokoro-82M-CoreML-INT8"
-    static let britishVoices = ["bm_george", "bm_lewis", "bm_daniel", "bm_fable"]
+    static let britishVoices = ["bf_emma", "bf_isabella", "bf_alice", "bf_lily"]
+    static let defaultVoice = "bf_emma"
     static let sampleRate = 24_000
 
     enum Status: Equatable {
@@ -30,7 +31,7 @@ actor KokoroEngine {
         let d = directory
         return fm.fileExists(atPath: d.appendingPathComponent("kokoro_5s.mlmodelc/weights/weight.bin").path)
             && fm.fileExists(atPath: d.appendingPathComponent("vocab_index.json").path)
-            && fm.fileExists(atPath: d.appendingPathComponent("voices/bm_george.json").path)
+            && fm.fileExists(atPath: d.appendingPathComponent("voices/\(defaultVoice).json").path)
     }
 
     // MARK: Installation
@@ -41,7 +42,7 @@ actor KokoroEngine {
             let wanted: (String) -> Bool = { path in
                 path.hasPrefix("kokoro_5s.mlmodelc/") || path.hasPrefix("G2PEncoder.mlmodelc/") || path.hasPrefix("G2PDecoder.mlmodelc/")
                     || path == "vocab_index.json" || path == "g2p_vocab.json" || path == "us_gold.json" || path == "us_silver.json"
-                    || Self.britishVoices.contains { path == "voices/\($0).json" } || path == "voices/bf_emma.json"
+                    || Self.britishVoices.contains { path == "voices/\($0).json" }
             }
             var items = try await ModelDownloader.huggingFaceFiles(repo: Self.repo, include: wanted)
             // British pronunciation dictionaries (misaki, Apache-2.0).
@@ -91,10 +92,29 @@ actor KokoroEngine {
         guard !voices.isEmpty else { throw NSError(domain: "Kokoro", code: 2, userInfo: [NSLocalizedDescriptionKey: "No voices found"]) }
         status = .ready
         // Warm up the Neural Engine so the first real sentence is fast.
-        _ = try? synthesize("Ready.", voice: "bm_george", speed: 1)
+        _ = try? synthesize("Ready.", voice: Self.defaultVoice, speed: 1)
     }
 
     var availableVoices: [String] { voices.keys.sorted() }
+
+    /// Voices in `britishVoices` that are not on disk yet (installs from before the voice
+    /// change have only some of them).
+    static var missingVoices: [String] {
+        let dir = directory.appendingPathComponent("voices")
+        return britishVoices.filter { !FileManager.default.fileExists(atPath: dir.appendingPathComponent("\($0).json").path) }
+    }
+
+    /// Fetch the missing voice files (a few hundred KB each), then reload the voices.
+    func fetchMissingVoices() async throws {
+        let missing: [String] = Self.missingVoices
+        guard !missing.isEmpty else { return }
+        let items = try await ModelDownloader.huggingFaceFiles(repo: Self.repo) { (path: String) -> Bool in
+            missing.contains { path == "voices/\($0).json" }
+        }
+        guard !items.isEmpty else { return }
+        try await ModelDownloader().download(items, to: Self.directory) { _ in }
+        if model != nil { try load() }
+    }
     var isReady: Bool { status == .ready }
 
     // MARK: Synthesis
@@ -102,7 +122,7 @@ actor KokoroEngine {
     /// Synthesize British English speech. Returns mono float samples at 24 kHz.
     func synthesize(_ text: String, voice: String, speed: Float) throws -> [Float] {
         guard let model, let phonemizer else { throw NSError(domain: "Kokoro", code: 1, userInfo: [NSLocalizedDescriptionKey: "Kokoro not loaded"]) }
-        let style = voices[voice] ?? voices["bm_george"] ?? voices.values.first ?? []
+        let style = voices[voice] ?? voices[Self.defaultVoice] ?? voices.values.first ?? []
         var output: [Float] = []
         for chunk in phonemizer.chunks(for: text) {
             var audio = try run(model: model, ids: chunk.ids, style: style, speed: speed)

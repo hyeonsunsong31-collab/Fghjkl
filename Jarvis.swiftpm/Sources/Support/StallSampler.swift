@@ -6,7 +6,7 @@ import os
 
 /// Evidence for freezes: when the main thread (touches, keyboard, speech callbacks) stops
 /// responding for more than a moment, a watchdog thread asks it — with a signal — for its call
-/// stack and writes it to the log and to Files › Jarvis › Logs › stalls.txt. A freeze that only
+/// stack and writes it to the log and to Files › Kyora › Logs › stalls.txt. A freeze that only
 /// happens on one device then shows exactly which code held the main thread.
 ///
 /// Off while a debugger is attached (the signal would stop the app in the debugger).
@@ -95,7 +95,7 @@ final class StallSampler: @unchecked Sendable {
         var out: [String] = []
         for i in 0..<count {
             guard let name = names[i] else { continue }
-            // "12  Jarvis  0x0000000104a1c2d4  $s6Jarvis…  + 120" → keep image and symbol.
+            // "12  Kyora  0x0000000104a1c2d4  $s6Jarvis…  + 120" → keep image and symbol.
             let parts = String(cString: name).split(separator: " ", omittingEmptySubsequences: true)
             if parts.count >= 4 {
                 out.append("\(parts[1]) \(parts[3...].joined(separator: " "))")

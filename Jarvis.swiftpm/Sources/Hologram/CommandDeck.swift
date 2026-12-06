@@ -41,7 +41,7 @@ struct CommandDeck: View {
             Item(icon: "capsule.fill", en: "CAPSULE", ko: "캡슐", action: say("make a capsule", "캡슐 만들어")),
             Item(icon: "pyramid.fill", en: "PYRAMID", ko: "피라미드", action: say("make a pyramid", "피라미드 만들어")),
             Item(icon: "square.fill", en: "PLANE", ko: "평면", action: say("make a plane", "평면 만들어")),
-            Item(icon: "textformat", en: "TEXT", ko: "텍스트", action: say("make text \"JARVIS\"", "텍스트 \"JARVIS\" 만들어")),
+            Item(icon: "textformat", en: "TEXT", ko: "텍스트", action: say("make text \"KYORA\"", "텍스트 \"KYORA\" 만들어")),
             Item(icon: "plus.square.on.square", en: "CLONE", ko: "복제", action: say("clone it", "복제해")),
             Item(icon: "trash", en: "DELETE", ko: "삭제", tint: Holo.red, action: say("delete it", "삭제해")),
             Item(icon: "arrow.uturn.backward", en: "UNDO", ko: "되돌리기", action: say("undo", "되돌려")),

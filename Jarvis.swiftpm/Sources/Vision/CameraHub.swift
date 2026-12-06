@@ -1,7 +1,7 @@
 @preconcurrency import AVFoundation
 import UIKit
 
-/// The one camera session in Jarvis, shared by hand tracking and live vision: iOS runs a single
+/// The one camera session in Kyora, shared by hand tracking and live vision: iOS runs a single
 /// camera session per app at a time, so both receive the same frames from here. All session
 /// work happens on the camera queue, never on the main thread.
 final class CameraHub: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {

@@ -4,9 +4,9 @@ import CallKit
 import Contacts
 import os
 
-/// Decides, for each sentence heard while Jarvis is awake, whether it was meant for Jarvis or
+/// Decides, for each sentence heard while Kyora is awake, whether it was meant for Kyora or
 /// for someone else (see `AddresseeDetector`), and learns from the user: the voice that talks to
-/// Jarvis, and corrections ("I was talking to you" / "너한테 한 말 아니야").
+/// Kyora, and corrections ("I was talking to you" / "너한테 한 말 아니야").
 @MainActor
 final class AddresseeService {
     private(set) var detector: AddresseeDetector
@@ -82,7 +82,7 @@ final class AddresseeService {
 
     // MARK: Voice
 
-    /// The voice of an utterance that just ended. Jarvis' own voice (heard while it speaks) is skipped.
+    /// The voice of an utterance that just ended. Kyora's own voice (heard while it speaks) is skipped.
     func noteVoice(_ features: VoiceFeatures, jarvisSpeaking: Bool) {
         guard !jarvisSpeaking else { return }
         let now = Date()
@@ -110,7 +110,7 @@ final class AddresseeService {
         return v.features
     }
 
-    /// Learn the user's voice from speech surely theirs (the wake phrase, their name for Jarvis,
+    /// Learn the user's voice from speech surely theirs (the wake phrase, their name for Kyora,
     /// push-to-talk, a correction): the utterance that just ended, or — when its measurement has
     /// not arrived yet (the wake phrase is caught mid-sentence) — the next one to arrive.
     func enrollCurrentVoice(_ why: String) {
@@ -159,14 +159,14 @@ final class AddresseeService {
         let heard = Heard(text: text, language: language, features: verdict.features, voice: currentVoice, at: Date())
         if verdict.directed {
             lastAccepted = heard
-            if verdict.namedJarvis { enrollCurrentVoice("named Jarvis") }
+            if verdict.namedJarvis { enrollCurrentVoice("named Kyora") }
         } else {
             lastIgnored = heard
             forOthers.append(Date())
         }
     }
 
-    /// A sentence that bypassed the judgement (push-to-talk, typed) still counts as talking to Jarvis.
+    /// A sentence that bypassed the judgement (push-to-talk, typed) still counts as talking to Kyora.
     func noteDirected(_ text: String, language: DetectedLanguage) {
         lastAccepted = Heard(text: text, language: language, features: [:], voice: currentVoice, at: Date())
     }

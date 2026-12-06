@@ -1,11 +1,11 @@
 import XCTest
 @testable import JarvisCore
 
-/// Is the user talking to Jarvis or to someone else?
+/// Is the user talking to Kyora or to someone else?
 final class AddresseeTests: XCTestCase {
     private let detector = AddresseeDetector()
 
-    /// A moment in the middle of an ordinary session: Jarvis has been awake for a while and
+    /// A moment in the middle of an ordinary session: Kyora has been awake for a while and
     /// last spoke a minute ago.
     private var idle: AddresseeDetector.Context {
         var c = AddresseeDetector.Context()
@@ -39,8 +39,8 @@ final class AddresseeTests: XCTestCase {
     }
 
     func testTheNameAlwaysCounts() {
-        for text in ["Jarvis, I'm bored", "Jarvis is it going to rain", "hey Jarvis what's up", "thanks Jarvis",
-                     "자비스야 심심해", "자비스, 나 오늘 피곤해", "자비스 음악 틀어줘"] {
+        for text in ["Kyora, I'm bored", "Kyora is it going to rain", "hey Kyora what's up", "thanks Kyora",
+                     "쿄라야 심심해", "쿄라, 나 오늘 피곤해", "쿄라 음악 틀어줘"] {
             let v = detector.judge(text, context: idle)
             XCTAssertTrue(v.directed, text)
             XCTAssertTrue(v.namedJarvis, text)
@@ -48,7 +48,7 @@ final class AddresseeTests: XCTestCase {
     }
 
     func testTalkingAboutJarvisIsNotTalkingToIt() {
-        for text in ["Jarvis is so cool", "I think Jarvis can't hear us", "you should ask Jarvis about it", "자비스가 진짜 똑똑해", "자비스는 아직 몰라"] {
+        for text in ["Kyora is so cool", "I think Kyora can't hear us", "you should ask Kyora about it", "쿄라가 진짜 똑똑해", "쿄라는 아직 몰라"] {
             let v = detector.judge(text, context: idle)
             XCTAssertFalse(v.directed, text)
             XCTAssertFalse(v.namedJarvis, text)
@@ -56,13 +56,13 @@ final class AddresseeTests: XCTestCase {
     }
 
     func testConversationContextDecidesAmbiguousSpeech() {
-        // "I'm bored" out of the blue may be for anyone; right after Jarvis spoke it continues the conversation.
+        // "I'm bored" out of the blue may be for anyone; right after Kyora spoke it continues the conversation.
         XCTAssertFalse(directed("I'm bored"))
         var after = idle
         after.secondsSinceJarvisSpoke = 2
         after.secondsSinceLastDirected = 6
         XCTAssertTrue(directed("I'm bored", after))
-        // A short "yes" answers Jarvis' question; the same "yes" to a friend does not.
+        // A short "yes" answers Kyora's question; the same "yes" to a friend does not.
         var asked = idle
         asked.secondsSinceJarvisSpoke = 3
         asked.jarvisAskedQuestion = true
@@ -70,7 +70,7 @@ final class AddresseeTests: XCTestCase {
         XCTAssertTrue(directed("yes", asked))
         XCTAssertTrue(directed("응", asked))
         XCTAssertFalse(directed("yes"))
-        // Just woken: the next sentence is for Jarvis.
+        // Just woken: the next sentence is for Kyora.
         var woke = idle
         woke.secondsSinceWake = 3
         woke.secondsSinceJarvisSpoke = 2
@@ -88,7 +88,7 @@ final class AddresseeTests: XCTestCase {
         var call = idle
         call.onCall = true
         XCTAssertFalse(directed("what time is it", call))
-        XCTAssertTrue(directed("Jarvis, what time is it", call))
+        XCTAssertTrue(directed("Kyora, what time is it", call))
         var stranger = idle
         stranger.voiceMatch = 0.05
         XCTAssertFalse(directed("the president announced new measures today in a speech", stranger))
@@ -97,7 +97,7 @@ final class AddresseeTests: XCTestCase {
     func testModes() {
         var strict = AddresseeDetector(mode: .nameOnly)
         XCTAssertFalse(strict.judge("make a red cube", context: idle).directed)
-        XCTAssertTrue(strict.judge("Jarvis make a red cube", context: idle).directed)
+        XCTAssertTrue(strict.judge("Kyora make a red cube", context: idle).directed)
         var asked = idle
         asked.secondsSinceJarvisSpoke = 2
         asked.pendingConfirmation = true
@@ -116,11 +116,11 @@ final class AddresseeTests: XCTestCase {
 
     func testCorrectionsAreRecognised() {
         XCTAssertEqual(AddresseeDetector.correction("I was talking to you"), .wasForJarvis)
-        XCTAssertEqual(AddresseeDetector.correction("Jarvis, that was for you"), .wasForJarvis)
+        XCTAssertEqual(AddresseeDetector.correction("Kyora, that was for you"), .wasForJarvis)
         XCTAssertEqual(AddresseeDetector.correction("너한테 한 말이야"), .wasForJarvis)
-        XCTAssertEqual(AddresseeDetector.correction("자비스 너한테 물어본 거야"), .wasForJarvis)
+        XCTAssertEqual(AddresseeDetector.correction("쿄라 너한테 물어본 거야"), .wasForJarvis)
         XCTAssertEqual(AddresseeDetector.correction("I wasn't talking to you"), .notForJarvis)
-        XCTAssertEqual(AddresseeDetector.correction("not you, Jarvis"), .notForJarvis)
+        XCTAssertEqual(AddresseeDetector.correction("not you, Kyora"), .notForJarvis)
         XCTAssertEqual(AddresseeDetector.correction("너한테 한 말 아니야"), .notForJarvis)
         XCTAssertEqual(AddresseeDetector.correction("너 말고"), .notForJarvis)
         XCTAssertNil(AddresseeDetector.correction("make a red cube"))

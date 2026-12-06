@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// **Deep Think** — an optional larger open-weights model (Qwen3, 4-bit) that
-/// runs entirely on the device with Jarvis' own pure-Swift + Metal inference
+/// runs entirely on the device with Kyora's own pure-Swift + Metal inference
 /// runtime (no MLX/C++ — Swift Playgrounds can build it). Downloaded once.
 @MainActor
 @Observable

@@ -34,7 +34,7 @@ struct LLMResult {
     var toolsSucceeded: Bool { toolCalls.contains { $0.success } }
 }
 
-/// Common interface of Jarvis' language engines.
+/// Common interface of Kyora's language engines.
 @MainActor
 protocol LanguageEngine: AnyObject {
     var name: String { get }

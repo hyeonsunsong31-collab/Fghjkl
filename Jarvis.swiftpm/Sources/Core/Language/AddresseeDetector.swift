@@ -1,16 +1,16 @@
 import Foundation
 
-/// Is the user talking to Jarvis, or to someone else in the room (a person, a phone call)?
+/// Is the user talking to Kyora, or to someone else in the room (a person, a phone call)?
 ///
-/// People rarely say "Jarvis" before every sentence, so the name alone cannot decide. Like a
-/// person in the room, Jarvis weighs several cues and answers only speech meant for it:
-/// - the words: its name as a vocative ("Jarvis, …", "자비스야"), someone else's name or title
+/// People rarely say "Kyora" before every sentence, so the name alone cannot decide. Like a
+/// person in the room, Kyora weighs several cues and answers only speech meant for it:
+/// - the words: its name as a vocative ("Kyora, …", "쿄라야"), someone else's name or title
 ///   ("Mom, …", "민수야", "여보"), requests and questions an assistant gets ("open YouTube",
 ///   "몇 시야?"), small talk, stories and backchannels people say to each other ("I went to…",
-///   "밥 먹었어?", "yeah"), and Jarvis talked *about* rather than *to* ("Jarvis is so cool");
-/// - the conversation: Jarvis just spoke or asked a question, the topic continues, the user has
+///   "밥 먹었어?", "yeah"), and Kyora talked *about* rather than *to* ("Kyora is so cool");
+/// - the conversation: Kyora just spoke or asked a question, the topic continues, the user has
 ///   just woken it, or the user has been talking with someone else for a while;
-/// - the voice: whether it sounds like the voice that usually talks to Jarvis, or another voice;
+/// - the voice: whether it sounds like the voice that usually talks to Kyora, or another voice;
 /// - the eyes (optional camera): whether the user looks at the screen while speaking;
 /// - a phone call in progress.
 ///
@@ -20,9 +20,9 @@ struct AddresseeDetector: Codable, Equatable {
     enum Mode: String, Codable, CaseIterable {
         /// Weigh every cue (the default).
         case smart
-        /// Only speech that names Jarvis, answers its question or continues a conversation just held with it.
+        /// Only speech that names Kyora, answers its question or continues a conversation just held with it.
         case nameOnly
-        /// Everything heard while awake (how Jarvis behaved before this detector).
+        /// Everything heard while awake (how Kyora behaved before this detector).
         case everything
     }
 
@@ -34,14 +34,14 @@ struct AddresseeDetector: Codable, Equatable {
     /// What is going on around the utterance.
     struct Context {
         var jarvisSpeaking = false
-        /// Seconds since Jarvis last finished speaking (large when it hasn't spoken).
+        /// Seconds since Kyora last finished speaking (large when it hasn't spoken).
         var secondsSinceJarvisSpoke: Double = 999
-        /// Jarvis' last reply ended in a question.
+        /// Kyora's last reply ended in a question.
         var jarvisAskedQuestion = false
-        /// Jarvis waits for a yes or no.
+        /// Kyora waits for a yes or no.
         var pendingConfirmation = false
         var lastJarvisReply = ""
-        /// The last utterance that was meant for Jarvis, and how long ago.
+        /// The last utterance that was meant for Kyora, and how long ago.
         var lastDirected = ""
         var secondsSinceLastDirected: Double = 999
         var secondsSinceWake: Double = 999
@@ -49,7 +49,7 @@ struct AddresseeDetector: Codable, Equatable {
         var recentlyForOthers = 0
         /// The voice signature heard another speaker recently.
         var otherVoiceRecently = false
-        /// 0…1: how much this utterance sounds like the voice that talks to Jarvis (nil = unknown).
+        /// 0…1: how much this utterance sounds like the voice that talks to Kyora (nil = unknown).
         var voiceMatch: Double?
         var attention: Attention = .unknown
         var onCall = false
@@ -68,12 +68,12 @@ struct AddresseeDetector: Codable, Equatable {
         var features: [String: Double]
         /// Whom the speech seemed to address instead ("엄마", "Sarah"), if anyone.
         var otherAddressee: String?
-        /// The name decided it ("Jarvis, …"), so the cues needn't be learned from.
+        /// The name decided it ("Kyora, …"), so the cues needn't be learned from.
         var namedJarvis: Bool
     }
 
     enum Correction: Equatable {
-        /// "I was talking to you" / "너한테 한 말이야": the last speech set aside was for Jarvis.
+        /// "I was talking to you" / "너한테 한 말이야": the last speech set aside was for Kyora.
         case wasForJarvis
         /// "I wasn't talking to you" / "너한테 한 말 아니야": the last speech answered was not.
         case notForJarvis
@@ -164,7 +164,7 @@ struct AddresseeDetector: Codable, Equatable {
     func judge(_ text: String, context c: Context) -> Verdict {
         let a = Self.analyze(text, knownNames: c.knownNames)
         var f: [String: Double] = a.lexical
-        // The grammar is generous (it runs on speech already known to be for Jarvis): its looser
+        // The grammar is generous (it runs on speech already known to be for Kyora): its looser
         // matches (below 0.85) count for less here.
         let command: Double = c.commandConfidence ?? Self.commandConfidence(text)
         if command >= 0.85 {
@@ -243,7 +243,7 @@ struct AddresseeDetector: Codable, Equatable {
 
     // MARK: Learning
 
-    /// Learn from a correction: the speech with these cues was (or was not) meant for Jarvis.
+    /// Learn from a correction: the speech with these cues was (or was not) meant for Kyora.
     /// A few small steps, so the same speech is judged right next time without one example
     /// overturning everything else; weights also drift slowly back towards the defaults.
     mutating func learn(_ features: [String: Double], directed: Bool, text: String? = nil) {
@@ -293,19 +293,19 @@ struct AddresseeDetector: Codable, Equatable {
         let t: String = " " + VoiceGate.tokens(text).joined(separator: " ") + " "
         let compact: String = text.replacingOccurrences(of: " ", with: "")
         let notEnglish: [String] = [" wasn t talking to you ", " wasnt talking to you ", " was not talking to you ", " not talking to you ",
-                                    " not you jarvis ", " wasn t for you ", " wasnt for you ", " was not for you ", " not for you ",
+                                    " not you kyora ", " wasn t for you ", " wasnt for you ", " was not for you ", " not for you ",
                                     " i wasn t asking you ", " i wasnt asking you ", " not asking you ", " i m not talking to you ",
                                     " im not talking to you ", " i am not talking to you ", " stay out of it "]
         if notEnglish.contains(where: { t.contains($0) }) { return .notForJarvis }
-        let notKorean: [String] = ["너한테한말아니", "너한테한거아니", "너한테말한거아니", "너한테말한게아니", "너말고", "자비스말고",
+        let notKorean: [String] = ["너한테한말아니", "너한테한거아니", "너한테말한거아니", "너한테말한게아니", "너말고", "쿄라말고",
                                    "너한테안했", "너한테하는말아니", "너보고한말아니", "너한테한소리아니", "끼어들지마"]
         if notKorean.contains(where: { compact.contains($0) }) { return .notForJarvis }
         let yesEnglish: [String] = [" i was talking to you ", " i m talking to you ", " im talking to you ", " i am talking to you ",
                                     " that was for you ", " it was for you ", " i was asking you ", " i m asking you ", " im asking you ",
-                                    " i meant you ", " talking to you jarvis ", " that one was for you "]
+                                    " i meant you ", " talking to you kyora ", " that one was for you "]
         if yesEnglish.contains(where: { t.contains($0) }) { return .wasForJarvis }
         let yesKorean: [String] = ["너한테한말이야", "너한테한말이에요", "너한테한거야", "너한테말한거야", "너한테하는말이야", "너보고한말이야",
-                                   "너한테한소리야", "자비스한테한말이야", "너한테물어본거야", "너한테물어본건데", "너한테한말인데", "너한테말한건데"]
+                                   "너한테한소리야", "쿄라한테한말이야", "너한테물어본거야", "너한테물어본건데", "너한테한말인데", "너한테말한건데"]
         if yesKorean.contains(where: { compact.contains($0) }) { return .wasForJarvis }
         return nil
     }
@@ -335,7 +335,7 @@ struct AddresseeDetector: Codable, Equatable {
         let spaced: String = " " + words.joined(separator: " ") + " "
         let korean: Bool = Hangul.hangulRatio(trimmed) > 0.2
 
-        // Jarvis: called by name, or talked about.
+        // Kyora: called by name, or talked about.
         switch jarvisRole(words: words, raw: raw) {
         case .vocative:
             out.vocative = true
@@ -373,21 +373,21 @@ struct AddresseeDetector: Codable, Equatable {
 
     enum JarvisRole { case vocative, mention, none }
 
-    static let jarvisNames: [String] = ["자비스", "쟈비스", "재비스", "자비즈", "자비쓰"]
-    /// After "Jarvis" these make it a sentence *about* Jarvis ("Jarvis is so cool").
+    static let jarvisNames: [String] = ["쿄라", "교라", "꾜라", "키오라", "큐라"]
+    /// After "Kyora" these make it a sentence *about* Kyora ("Kyora is so cool").
     static let thirdPersonVerbs: Set<String> = ["is", "was", "isn", "wasn", "can", "can't", "cannot", "won", "doesn", "didn", "has", "had", "will",
                                                 "would", "should", "said", "says", "told", "thinks", "knows", "does", "did", "could", "likes",
                                                 "hates", "keeps", "always", "never", "just", "really", "sounds", "seems", "looks", "talks",
                                                 "got", "gets", "made", "makes", "isnt", "wasnt", "doesnt", "didnt", "cant", "wont"]
     static let subjectPronouns: Set<String> = ["it", "there", "this", "that", "you", "i", "we", "he", "she", "they", "these", "those"]
-    /// Before "Jarvis" these make it a mention ("ask Jarvis", "the Jarvis app").
+    /// Before "Kyora" these make it a mention ("ask Kyora", "the Kyora app").
     static let mentionLeads: Set<String> = ["ask", "tell", "about", "with", "to", "for", "the", "my", "our", "that", "this", "like", "call",
                                             "called", "named", "use", "using", "from", "of", "and", "is", "was", "said"]
-    /// Particles that make "자비스" the subject or object of a sentence about it.
+    /// Particles that make "쿄라" the subject or object of a sentence about it.
     static let koreanMentionParticles: [String] = ["가", "는", "를", "랑", "이랑", "한테", "에게", "도", "의", "처럼", "보다", "만", "이가", "이는", "께서"]
 
     static func jarvisRole(words: [String], raw: [String]) -> JarvisRole {
-        // Korean "자비스" with or without particles.
+        // Korean "쿄라" with or without particles.
         for (i, word) in raw.enumerated() {
             let w = word.trimmingCharacters(in: CharacterSet.punctuationCharacters)
             guard let name = jarvisNames.first(where: { w.hasPrefix($0) }) else { continue }
@@ -396,17 +396,17 @@ struct AddresseeDetector: Codable, Equatable {
                 return .vocative
             }
             if koreanMentionParticles.contains(rest) { return .mention }
-            // Glued to the command ("자비스음악틀어줘"): at the start it is addressed.
+            // Glued to the command ("쿄라음악틀어줘"): at the start it is addressed.
             return i == 0 ? .vocative : .mention
         }
-        for (i, w) in words.enumerated() where WakeWordMatcher.isJarvis(w) && w.unicodeScalars.allSatisfy({ $0.isASCII }) {
+        for (i, w) in words.enumerated() where WakeWordMatcher.isAssistantName(w) && w.unicodeScalars.allSatisfy({ $0.isASCII }) {
             let next: String? = i + 1 < words.count ? words[i + 1] : nil
             let after: String? = i + 2 < words.count ? words[i + 2] : nil
             let previous: String? = i > 0 ? words[i - 1] : nil
             if i == 0 || (previous.map { ["hey", "ok", "okay", "hi", "yo", "oh", "please", "so", "well", "now"].contains($0) } ?? false) {
                 guard let next else { return .vocative }
                 if thirdPersonVerbs.contains(next) || next == "s" {
-                    // "Jarvis, is it raining?" / "Jarvis, can you…" (inverted question) vs "Jarvis is so cool".
+                    // "Kyora, is it raining?" / "Kyora, can you…" (inverted question) vs "Kyora is so cool".
                     if let after, subjectPronouns.contains(after) { return .vocative }
                     return .mention
                 }
@@ -439,7 +439,7 @@ struct AddresseeDetector: Codable, Equatable {
                                               "which", "can", "could", "would", "will", "do", "does", "did", "is", "are", "am", "i", "you", "we",
                                               "they", "it", "this", "that", "there", "here", "let", "lets", "make", "open", "play", "show", "tell",
                                               "turn", "set", "go", "stop", "start", "morning", "evening", "night", "afternoon", "welcome", "excuse",
-                                              "pardon", "jarvis", "everyone", "everybody", "somebody", "someone", "nobody", "today", "tomorrow",
+                                              "pardon", "kyora", "everyone", "everybody", "somebody", "someone", "nobody", "today", "tomorrow",
                                               "tonight", "yesterday", "again", "once", "if", "because", "since", "after", "before", "while",
                                               "okay", "wow", "huh", "nope", "yep", "true", "exactly", "perfect", "nice", "awesome", "please",
                                               "remind", "find", "search", "call", "text", "send", "give", "take", "put", "add", "create", "build",
@@ -458,7 +458,7 @@ struct AddresseeDetector: Codable, Equatable {
     /// Korean titles that are only ever used to call someone.
     static let alwaysVocative: Set<String> = ["여보", "자기야", "얘들아", "애들아", "얘야", "친구야", "애기야", "여보야", "아가"]
 
-    /// Someone other than Jarvis called by name or title, and whether plainly (a comma, "hey",
+    /// Someone other than Kyora called by name or title, and whether plainly (a comma, "hey",
     /// a vocative ending) or only possibly (a bare title at the start: "엄마 …" can also be
     /// "mom's …").
     static func otherAddressee(words: [String], raw: [String], knownNames: [String]) -> (name: String, strong: Bool)? {
@@ -475,7 +475,7 @@ struct AddresseeDetector: Codable, Equatable {
                 if comma { return (first, true) }
                 if !subjectVerbs.contains(second) { return (first, englishVocatives.contains(first) ? false : true) }
             }
-            if ["hey", "hi", "yo", "oh"].contains(first), let second, !WakeWordMatcher.isJarvis(second) {
+            if ["hey", "hi", "yo", "oh"].contains(first), let second, !WakeWordMatcher.isAssistantName(second) {
                 if englishVocatives.contains(second) || names.contains(second) { return (second, true) }
                 let rawSecond: String = raw.count >= 2 ? raw[1] : ""
                 if !commonStarters.contains(second) && second.count >= 3 && second.unicodeScalars.allSatisfy({ $0.isASCII })
@@ -483,7 +483,7 @@ struct AddresseeDetector: Codable, Equatable {
                     return (second, true)
                 }
             }
-            if first.count >= 3, !commonStarters.contains(first), !WakeWordMatcher.isJarvis(first), rawFirst.first?.isUppercase == true {
+            if first.count >= 3, !commonStarters.contains(first), !WakeWordMatcher.isAssistantName(first), rawFirst.first?.isUppercase == true {
                 let question: Bool = words.count >= 3 && ["can", "could", "would", "will", "do", "did", "are", "have"].contains(words[1])
                     && ["you", "u"].contains(words[2])
                 if comma || question { return (first, true) }
@@ -564,7 +564,7 @@ struct AddresseeDetector: Codable, Equatable {
 
     static func isRequest(words: [String], spaced: String, text: String) -> Bool {
         var i = 0
-        while i < words.count - 1 && ["please", "hey", "ok", "okay", "now", "so", "and", "just", "jarvis", "then"].contains(words[i]) { i += 1 }
+        while i < words.count - 1 && ["please", "hey", "ok", "okay", "now", "so", "and", "just", "kyora", "then"].contains(words[i]) { i += 1 }
         if englishRequestVerbs.contains(words[i]) && words.count >= 2 { return true }
         if requestPhrases.contains(where: { spaced.contains($0) }) { return true }
         return koreanRequests.contains { text.contains($0) }

@@ -86,7 +86,7 @@ enum JarvisGameKit {
 
     /// The game kit (kit.js). Games use `Kit` for canvas, input, loop, sound, storage, screens and test hooks.
     static let js = #"""
-    /* Jarvis game kit — canvas, input, fixed-step loop, sound, storage, screens, particles, test hooks. */
+    /* Kyora game kit — canvas, input, fixed-step loop, sound, storage, screens, particles, test hooks. */
     (function () {
       'use strict';
       var C = window.CONFIG || {};

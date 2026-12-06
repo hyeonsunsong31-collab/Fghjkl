@@ -4,7 +4,7 @@ import SwiftUI
 // throughout, no tuples or mixed Double/CGFloat maths): the Swift compiler bundled
 // with Swift Playground gives up type-checking large drawing closures.
 
-/// The animated holographic core: Jarvis' "face". Concentric segmented rings
+/// The animated holographic core: Kyora's "face". Concentric segmented rings
 /// rotate at different speeds; colour follows the assistant phase and the
 /// inner disc breathes with the microphone level or the voice.
 struct ArcCore: View {
@@ -19,7 +19,7 @@ struct ArcCore: View {
             ArcCoreCanvas(phase: phase, level: level, time: context.date.timeIntervalSinceReferenceDate)
         }
         .frame(width: size, height: size)
-        .accessibilityLabel("Jarvis core, \(phase.rawValue)")
+        .accessibilityLabel("Kyora core, \(phase.rawValue)")
     }
 }
 

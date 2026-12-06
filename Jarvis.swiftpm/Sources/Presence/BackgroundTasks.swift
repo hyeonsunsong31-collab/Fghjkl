@@ -3,7 +3,7 @@ import Foundation
 
 /// Background work: brain persistence, hippocampal replay/consolidation (when
 /// charging), housekeeping of learned synapses. iOS schedules these at its
-/// discretion; they also relaunch Jarvis in the background after a reboot once
+/// discretion; they also relaunch Kyora in the background after a reboot once
 /// the device has been unlocked.
 enum BackgroundTasks {
     static let refreshID = "com.jarvis.local.assistant.refresh"

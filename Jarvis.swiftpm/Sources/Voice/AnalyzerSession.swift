@@ -9,7 +9,7 @@ protocol RecognitionAudioSink: AnyObject {
 
 extension SFSpeechAudioBufferRecognitionRequest: RecognitionAudioSink {}
 
-/// iOS 26's on-device speech-to-text (SpeechAnalyzer with SpeechTranscriber): Jarvis' second
+/// iOS 26's on-device speech-to-text (SpeechAnalyzer with SpeechTranscriber): Kyora's second
 /// recogniser. It does not go through the classic recogniser (SFSpeechRecognizer), so it still
 /// works where that one is unavailable or keeps failing on a device.
 enum AnalyzerSupport {

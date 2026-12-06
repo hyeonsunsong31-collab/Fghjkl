@@ -6,7 +6,7 @@ import os
 
 /// The video studio: turns a spoken or typed request into a finished video, keeps the last
 /// one ready for changes ("make it longer", "3D로 바꿔줘"), shows progress and a live preview,
-/// and keeps every video made in `Documents/Jarvis/Videos` (visible in the Files app).
+/// and keeps every video made in `Documents/Kyora/Videos` (visible in the Files app).
 @MainActor
 @Observable
 final class VideoStudio {
@@ -59,7 +59,7 @@ final class VideoStudio {
 
     // MARK: Requests
 
-    /// A new video from a request; returns what Jarvis says straight away.
+    /// A new video from a request; returns what Kyora says straight away.
     @discardableResult
     func make(_ request: String, korean: Bool, style: VideoBrief.Style? = nil, source: VideoBrief.Source? = nil) -> String {
         var b = VideoBrief.parse(request)
@@ -203,7 +203,7 @@ final class VideoStudio {
         message = korean ? "영상 제작을 멈췄습니다." : "Stopped."
     }
 
-    // MARK: What Jarvis says
+    // MARK: What Kyora says
 
     private func announcement(_ p: VideoPlan, brief b: VideoBrief, refining: Bool) -> String {
         let ko: Bool = b.korean

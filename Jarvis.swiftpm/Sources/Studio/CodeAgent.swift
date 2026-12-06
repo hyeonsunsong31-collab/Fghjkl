@@ -40,7 +40,7 @@ enum CodeAgent {
         "first; the other files can be added in the next round."
 
     static let instructions = """
-    You are Jarvis' on-device software engineer. Change the project files to do exactly what the user asks and make \
+    You are Kyora's on-device software engineer. Change the project files to do exactly what the user asks and make \
     sure the result really works: no placeholders, no TODO comments, no missing functions, no fake data unless asked. \
     Web products are plain HTML, CSS and JavaScript that run offline in a browser (index.html is the entry). \
     Keep files small and clear. Use "create" for a new file, "replace" to rewrite a small file completely, "patch" to \

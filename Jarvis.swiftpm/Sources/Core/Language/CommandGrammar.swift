@@ -1,12 +1,12 @@
 import Foundation
 
-/// Every function Jarvis can execute directly (voice and text use the same grammar).
+/// Every function Kyora can execute directly (voice and text use the same grammar).
 enum CommandIntent: String, Codable, CaseIterable {
     // Assistant state
     case wake, sleep, stopSpeaking, muteMic, unmuteMic, muteVoice, unmuteVoice
     case help, showHistory, showBrain, openSettings, resumeTask, cancelTask
     case deepThinkOn, deepThinkOff, setVoice, speakFaster, speakSlower, setLanguage
-    /// Check Jarvis' own health and repair what can be repaired.
+    /// Check Kyora's own health and repair what can be repaired.
     case selfCheck
     // 3D project space
     case open3D, close3D, handTrackingOn, handTrackingOff
@@ -80,14 +80,14 @@ struct GrammarResult: Equatable {
 }
 
 /// Deterministic Korean/English command grammar — the instant path that lets
-/// Jarvis execute any built-in function in milliseconds without a language model.
+/// Kyora execute any built-in function in milliseconds without a language model.
 ///
 /// Matching is lexical with fuzzy tolerance (edit distance on English words,
 /// substring matching on Korean stems so particles/endings don't matter).
 /// Compound requests ("make a red cube and clone it twice", "3D 공간 열고 큐브
 /// 만들어줘") are split into clauses; clauses that don't parse are merged back.
 struct CommandGrammar {
-    /// Set by the app: is this the name of an app Jarvis knows how to open? A known name
+    /// Set by the app: is this the name of an app Kyora knows how to open? A known name
     /// makes "open X" / "X 켜줘" a confident instant command instead of a guess.
     nonisolated(unsafe) static var isKnownApp: ((String) -> Bool)?
 
@@ -121,8 +121,8 @@ struct CommandGrammar {
         ("gold", ["gold", "golden", "금색", "골드", "황금"]),
     ]
 
-    static let voices = ["george": ["george", "조지"], "lewis": ["lewis", "louis", "루이스"],
-                         "daniel": ["daniel", "다니엘"], "fable": ["fable", "페이블"]]
+    static let voices = ["emma": ["emma", "엠마"], "isabella": ["isabella", "isabel", "이사벨라", "이자벨라"],
+                         "alice": ["alice", "앨리스", "엘리스"], "lily": ["lily", "lilly", "릴리"]]
 
     static let systemSettings: [(canonical: String, words: [String])] = [
         ("wifi", ["wi-fi", "wifi", "wireless", "와이파이"]),
@@ -137,10 +137,10 @@ struct CommandGrammar {
     ]
 
     static let fillerWords: Set<String> = [
-        "please", "can", "could", "would", "you", "will", "me", "for", "the", "a", "an", "some", "jarvis", "now",
+        "please", "can", "could", "would", "you", "will", "me", "for", "the", "a", "an", "some", "kyora", "now",
         "just", "kindly", "go", "ahead", "and", "to", "i", "want", "like", "need", "let", "lets", "us", "my", "it",
         "this", "that", "on", "in", "of", "up", "with", "be", "is", "are", "sir", "hey", "okay", "ok", "right",
-        "좀", "제발", "자비스", "지금", "부탁해", "부탁", "주세요", "해줘", "줘", "해", "할래", "해주세요", "하나", "그리고"
+        "좀", "제발", "쿄라", "지금", "부탁해", "부탁", "주세요", "해줘", "줘", "해", "할래", "해주세요", "하나", "그리고"
     ]
 
     // MARK: Normalised clause
@@ -388,7 +388,7 @@ struct CommandGrammar {
         let screenWords = ["screen", "화면"]
         let notVision = c.has(["reset", "tracking", "camera app", "카메라 앱", "초기화", "카메라 인식", "손 인식"])
         if c.has(["camera", "vision", "your eyes", "카메라", "비전"]) && !notVision {
-            // "make the camera on the robot black" edits a 3D design, not Jarvis' camera.
+            // "make the camera on the robot black" edits a 3D design, not Kyora's camera.
             let aboutDesign: Bool = !Lexed(c.original).matches(DesignVocabulary.subjects).isEmpty
             let weight: Float = aboutDesign ? 0.9 : 0.95
             if c.has(["back camera", "rear camera", "front camera", "selfie camera", "switch camera", "switch the camera", "flip the camera",
@@ -634,7 +634,7 @@ struct CommandGrammar {
             if let d = NumberParsing.duration(in: c.original) { p["seconds"] = String(Int(d)) }
             consider(.setTimer, p.isEmpty ? 0.7 : 0.94, p)
         }
-        if c.has(["alarm", "wake me", "알람", "깨워"]) && !c.has(["jarvis"]) {
+        if c.has(["alarm", "wake me", "알람", "깨워"]) && !c.has(["kyora"]) {
             var p: [String: String] = [:]
             if let t = NumberParsing.clockTime(in: c.original) { p["hour"] = String(t.hour); p["minute"] = String(t.minute) }
             consider(.setAlarm, p.isEmpty ? 0.7 : 0.94, p)

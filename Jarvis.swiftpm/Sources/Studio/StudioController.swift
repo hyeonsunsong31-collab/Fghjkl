@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 import os
 
-/// The local development studio inside Jarvis: workspace slots, each with its own files,
-/// stacked requests, versions and a terminal (the Jarvis shell). Requests build or adjust the
+/// The local development studio inside Kyora: workspace slots, each with its own files,
+/// stacked requests, versions and a terminal (the Kyora shell). Requests build or adjust the
 /// workspace's product; web products get a preview and a link, file products a file to share.
 @MainActor
 @Observable
@@ -33,7 +33,7 @@ final class StudioController {
     /// The web product shown in the preview tab.
     var previewURL: URL?
     var previewReload = 0
-    /// A link other devices on the same Wi-Fi can open while Jarvis runs.
+    /// A link other devices on the same Wi-Fi can open while Kyora runs.
     private(set) var shareLink: URL?
     var delivery: Delivery?
     @ObservationIgnored private var shells: [String: Shell] = [:]
@@ -180,7 +180,7 @@ final class StudioController {
     }
 
     /// Build a new product from the request, or apply it to the product already here: tested
-    /// templates first, the coding agent for everything else (and for code Jarvis did not make).
+    /// templates first, the coding agent for everything else (and for code Kyora did not make).
     private func carryOut(_ r: WorkRequest, in id: String) async -> Outcome {
         let fs = store.files(id)
         let existing = store.workspace(id)?.product
@@ -291,9 +291,9 @@ final class StudioController {
         delivery = Delivery(url: url, title: (out as NSString).lastPathComponent)
     }
 
-    /// Files sent to Jarvis with a request for work: copied into the active workspace, then
+    /// Files sent to Kyora with a request for work: copied into the active workspace, then
     /// patched (ROM + IPS/BPS/UPS), converted ("to json", "into an exe"), inspected, or the
-    /// request is queued for the workspace's product. Returns what Jarvis says.
+    /// request is queued for the workspace's product. Returns what Kyora says.
     func importAttachments(_ urls: [URL], request instruction: String, korean: Bool) async -> String {
         guard let id = activeID else { return "" }
         var imported: [String] = []

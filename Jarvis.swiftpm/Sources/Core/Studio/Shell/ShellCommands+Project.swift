@@ -516,7 +516,7 @@ extension Shell {
             store.save(w)
             return .ok("cleared the waiting requests")
         case "run":
-            return .ok("the queue runs automatically while Jarvis works on this workspace")
+            return .ok("the queue runs automatically while Kyora works on this workspace")
         default:
             return .fail("usage: queue [list|add REQUEST|clear]")
         }

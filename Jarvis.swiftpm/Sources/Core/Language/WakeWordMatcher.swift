@@ -1,8 +1,8 @@
 import Foundation
 
-/// Detects the wake phrase **"wake up Jarvis"** in streaming speech transcripts,
-/// tolerating recogniser errors ("wake up jervis", "wakeup javis", "wake of
-/// Jarvis") and Korean renderings ("웨이크 업 자비스", "자비스 일어나").
+/// Detects the wake phrase **"wake up Kyora"** in streaming speech transcripts,
+/// tolerating recogniser errors ("wake up kiora", "wakeup kyra", "wake up kia ora") and
+/// Korean renderings ("웨이크 업 쿄라", "쿄라 일어나").
 struct WakeWordMatcher {
     struct Match: Equatable {
         /// Text spoken after the wake phrase (a command to run immediately), if any.
@@ -11,26 +11,45 @@ struct WakeWordMatcher {
         var language: DetectedLanguage
     }
 
-    static let canonical = "wake up jarvis"
-    static let response = "Jarvis at your service, sir."
+    static let canonical = "wake up kyora"
+    static let response = "Kyora at your service, sir."
 
     private static let wakeVariants: Set<String> = ["wake", "wakes", "woke", "weak", "wait", "make", "wade", "way"]
     private static let upVariants: Set<String> = ["up", "app", "op", "a", "of", "upp"]
-    private static let koreanPhrases = ["웨이크업자비스", "웨이크업쟈비스", "웨이크업자비즈", "자비스일어나", "자비스깨어나", "자비스기상", "자비스일어나세요", "자비스깨어나라",
-                                        "일어나자비스", "깨어나자비스"]
-    /// "Jarvis" as the Korean recogniser writes it (also with a vocative: "자비스야").
-    private static let koreanJarvis = ["자비스", "쟈비스", "재비스", "자비즈", "자비쓰"]
-    /// The Korean recogniser often keeps English words in Latin letters ("Wake up 자비스").
-    private static let latinToHangul: [(String, String)] = [("wake up", "웨이크업"), ("wake-up", "웨이크업"), ("wakeup", "웨이크업"), ("jarvis", "자비스")]
+    private static let koreanPhrases = ["웨이크업쿄라", "웨이크업교라", "웨이크업키오라", "쿄라일어나", "쿄라깨어나", "쿄라기상", "쿄라일어나세요", "쿄라깨어나라",
+                                        "일어나쿄라", "깨어나쿄라"]
+    /// "Kyora" as the Korean recogniser writes it (also with a vocative: "쿄라야"). Never "켜라"
+    /// ("turn it on"), which is one letter away.
+    static let koreanNames = ["쿄라", "교라", "꾜라", "키오라", "큐라"]
+    /// The Korean recogniser often keeps English words in Latin letters ("Wake up 쿄라").
+    private static let latinToHangul: [(String, String)] = [("wake up", "웨이크업"), ("wake-up", "웨이크업"), ("wakeup", "웨이크업"),
+                                                            ("kyora", "쿄라"), ("kiora", "쿄라")]
+    /// Spellings an English recogniser produces for "Kyora".
+    private static let spellings: Set<String> = ["kyora", "kiora", "kyorah", "kiorah", "keora", "keyora", "kyoura", "kiyora", "kayora",
+                                                 "kaiora", "kyorra", "chiora", "kyara", "kiara", "kiaora"]
 
-    /// Is `word` a plausible recognition of "Jarvis"?
-    static func isJarvis(_ word: String) -> Bool {
+    /// Is `word` a plausible recognition of "Kyora"?
+    static func isAssistantName(_ word: String) -> Bool {
         let w = word.lowercased().filter { $0.isLetter }
         if w.isEmpty { return false }
-        if koreanJarvis.contains(where: { w.hasPrefix($0) }) { return true }
-        if ["jarvis", "jervis", "javis", "jarvas", "jarviss", "jarvish", "jarvi", "jarves", "jarvus", "garvis", "travis", "charvis", "jaravis"].contains(w) { return true }
-        if FuzzyMatch.distance(w, "jarvis") <= 2 && (w.hasPrefix("j") || w.hasPrefix("ch") || w.hasPrefix("g")) { return true }
-        return FuzzyMatch.phoneticKey(w) == FuzzyMatch.phoneticKey("jarvis")
+        if koreanNames.contains(where: { w.hasPrefix($0) }) { return true }
+        if spellings.contains(w) { return true }
+        // "Kyora's" / "Kyoras".
+        if w.count > 4, w.hasSuffix("s"), spellings.contains(String(w.dropLast())) { return true }
+        guard w.count >= 4, w.count <= 7, w.hasPrefix("k") else { return false }
+        let d = FuzzyMatch.distance(w, "kyora")
+        if d <= 1 { return true }
+        // Two letters off only for the close-sounding starts ending in "a" ("kiara", "keira"),
+        // never "korea" or "kyoto".
+        return d == 2 && w.hasSuffix("a") && ["ky", "ki", "ke", "ka"].contains(where: { w.hasPrefix($0) })
+    }
+
+    /// How many tokens from `i` spell the name: 1, 2 ("kia ora", "key ora") or 0.
+    static func nameLength(_ tokens: [String], at i: Int) -> Int {
+        guard i < tokens.count else { return 0 }
+        if isAssistantName(tokens[i]) { return 1 }
+        if i + 1 < tokens.count, tokens[i].count <= 3, !tokens[i].isEmpty, spellings.contains(tokens[i] + tokens[i + 1]) { return 2 }
+        return 0
     }
 
     func match(_ transcript: String) -> Match? {
@@ -44,21 +63,28 @@ struct WakeWordMatcher {
         guard !tokens.isEmpty else { return nil }
 
         for i in tokens.indices {
-            // "wake up jarvis" (3 tokens) or "wakeup jarvis" (2 tokens)
-            var jarvisIndex: Int?
+            // "wake up kyora" (3 tokens) or "wakeup kyora" (2 tokens), or "Kyora, wake up".
+            var nameEnd: Int?
             var confidence = 0.0
-            if i + 2 < tokens.count, Self.wakeVariants.contains(tokens[i]), Self.upVariants.contains(tokens[i + 1]), Self.isJarvis(tokens[i + 2]) {
-                jarvisIndex = i + 2
-                confidence = tokens[i] == "wake" && tokens[i + 1] == "up" && tokens[i + 2] == "jarvis" ? 1 : 0.8
-            } else if i + 1 < tokens.count, ["wakeup", "wakup", "wakeapp"].contains(tokens[i]), Self.isJarvis(tokens[i + 1]) {
-                jarvisIndex = i + 1
-                confidence = 0.85
-            } else if i + 2 < tokens.count, Self.isJarvis(tokens[i]), Self.wakeVariants.contains(tokens[i + 1]), Self.upVariants.contains(tokens[i + 2]) {
-                // "Jarvis, wake up"
-                jarvisIndex = i + 2
-                confidence = 0.75
+            if i + 2 < tokens.count, Self.wakeVariants.contains(tokens[i]), Self.upVariants.contains(tokens[i + 1]) {
+                let n: Int = Self.nameLength(tokens, at: i + 2)
+                if n > 0 {
+                    nameEnd = i + 1 + n
+                    confidence = tokens[i] == "wake" && tokens[i + 1] == "up" && tokens[i + 2] == "kyora" ? 1 : 0.8
+                }
             }
-            guard let j = jarvisIndex else { continue }
+            if nameEnd == nil, i + 1 < tokens.count, ["wakeup", "wakup", "wakeapp"].contains(tokens[i]) {
+                let n: Int = Self.nameLength(tokens, at: i + 1)
+                if n > 0 { nameEnd = i + n; confidence = 0.85 }
+            }
+            if nameEnd == nil {
+                let n: Int = Self.nameLength(tokens, at: i)
+                if n > 0, i + n + 1 < tokens.count, Self.wakeVariants.contains(tokens[i + n]), Self.upVariants.contains(tokens[i + n + 1]) {
+                    nameEnd = i + n + 1
+                    confidence = 0.75
+                }
+            }
+            guard let j = nameEnd else { continue }
             let rest = original[(j + 1)...].joined(separator: " ")
                 .trimmingCharacters(in: CharacterSet.punctuationCharacters.union(.whitespaces))
             return Match(trailingCommand: rest, confidence: confidence, language: .english)

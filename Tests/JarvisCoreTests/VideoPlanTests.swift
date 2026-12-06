@@ -86,8 +86,8 @@ final class VideoPlanTests: XCTestCase {
         XCTAssertEqual(k.title, "고양이와 공")
         XCTAssertTrue(k.narration.contains { $0.text.contains("고양이가") || $0.text.contains("고양이") })
 
-        let own = plan("make a video of a robot that says \"Hello there. I am Jarvis.\"")
-        XCTAssertEqual(own.narration.map(\.text).joined(separator: " "), "Hello there. I am Jarvis.")
+        let own = plan("make a video of a robot that says \"Hello there. I am Kyora.\"")
+        XCTAssertEqual(own.narration.map(\.text).joined(separator: " "), "Hello there. I am Kyora.")
 
         let script = VideoScript(title: "Moon Walk", lines: ["Line one.", "Line two.", "Line three."])
         let scripted = VideoPlanner.plan(VideoBrief.parse("make a 12 second video of an astronaut walking on the moon with narration"), script: script)

@@ -3,7 +3,7 @@ import CoreImage
 import UIKit
 import os
 
-/// Jarvis' eyes during a conversation: the live camera, understood on device every moment.
+/// Kyora's eyes during a conversation: the live camera, understood on device every moment.
 /// The latest scene goes into every turn's context, so anything about what is in view can be
 /// asked ("what am I holding?", "read this", "how many fingers?", "what colour is my shirt?").
 @MainActor
@@ -171,7 +171,7 @@ final class FrameAnalyzer: @unchecked Sendable {
         waiter?.resume(returning: nil)
     }
 
-    /// The newest frame saved as a JPEG in Jarvis' inbox.
+    /// The newest frame saved as a JPEG in Kyora's inbox.
     private func newestBuffer() -> CVPixelBuffer? {
         lock.lock(); defer { lock.unlock() }
         return latestBuffer
@@ -208,7 +208,7 @@ private final class PixelHolder: @unchecked Sendable {
     init(_ buffer: CVPixelBuffer) { self.buffer = buffer }
 }
 
-/// Where files sent to Jarvis are kept (Files app › Jarvis › Inbox).
+/// Where files sent to Kyora are kept (Files app › Kyora › Inbox).
 enum Inbox {
     static var root: URL { JarvisPaths.ensure(JarvisPaths.root.appendingPathComponent("Inbox", isDirectory: true)) }
 

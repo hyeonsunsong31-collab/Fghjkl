@@ -68,7 +68,7 @@ enum MusicQuery {
     // MARK: Korean ("아이유 좋은날 틀어줘")
 
     private static let koreanVerbs = ["틀어", "재생", "들려", "플레이", "켜"]
-    private static let koreanLeading = ["자비스야", "자비스", "유튜브에서", "유튜브로", "멜론에서", "지금", "한번", "한 번"]
+    private static let koreanLeading = ["쿄라야", "쿄라", "유튜브에서", "유튜브로", "멜론에서", "지금", "한번", "한 번"]
     private static let koreanTrailing = ["노래를", "노래 좀", "음악을", "음악 좀", "곡을", "노래", "음악", "곡", "좀", "을", "를",
                                          "유튜브에서", "유튜브로", "한번", "한 번"]
 
@@ -183,7 +183,7 @@ enum YouTubeResults {
     }
 }
 
-/// Classifies answers to Jarvis' "Shall I …?" confirmation questions.
+/// Classifies answers to Kyora's "Shall I …?" confirmation questions.
 enum ConfirmationReply {
     /// true = yes, false = no, nil = neither (a new request).
     static func classify(_ text: String) -> Bool? {

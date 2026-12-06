@@ -16,7 +16,7 @@ struct RootView: View {
             // make room for it), the content is lifted above it.
             let overlap: CGFloat = jarvis.typing ? min(geo.size.height * 0.55, KeyboardWatcher.shared.overlap(with: geo.frame(in: .global))) : 0
             let lift: CGFloat = jarvis.typing ? KeyboardWatcher.shared.lift : 0
-            // Jarvis' own keyboard (when the system one does not appear): everything sits above it.
+            // Kyora's own keyboard (when the system one does not appear): everything sits above it.
             let ownKeyboard: CGFloat = KeyboardRouter.shared.visibleOnMainScreen ? JarvisKeyboardView.height(width: geo.size.width) : 0
             let usableHeight: CGFloat = geo.size.height - ownKeyboard
             ZStack {
@@ -57,8 +57,8 @@ struct RootView: View {
                             .onLongPressGesture(minimumDuration: 0.8) { jarvis.sleep() }
                             .onTapGesture { jarvis.coreTapped() }
                         if !jarvis.isAwake {
-                            Text(jarvis.currentLanguage == .korean ? "\"Wake up Jarvis\" 라고 말씀하시거나 비상 웨이크 버튼을 누르십시오"
-                                                                   : "Say \"Wake up Jarvis\" or press the emergency wake button")
+                            Text(jarvis.currentLanguage == .korean ? "\"Wake up Kyora\" 라고 말씀하시거나 비상 웨이크 버튼을 누르십시오"
+                                                                   : "Say \"Wake up Kyora\" or press the emergency wake button")
                                 .font(Holo.mono(12)).foregroundStyle(Holo.ice.opacity(0.7)).multilineTextAlignment(.center)
                                 // Hidden (layout kept) while the onboarding card sits on top of it.
                                 .opacity(jarvis.activePanel == .onboarding ? 0 : 1)

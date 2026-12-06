@@ -3,14 +3,14 @@ import UIKit
 import Observation
 import os
 
-/// Where Jarvis' own keyboard types: the focused field's text and what "send" does with it.
+/// Where Kyora's own keyboard types: the focused field's text and what "send" does with it.
 struct KeyboardTarget {
     let id: String
     let text: Binding<String>
     let submit: (String) -> Void
 }
 
-/// Jarvis' own on-screen keyboard. Apps run from Swift Playground on iPadOS 27 get no system
+/// Kyora's own on-screen keyboard. Apps run from Swift Playground on iPadOS 27 get no system
 /// keyboard at all (the field shows its cursor, but no keyboard appears; Apple has confirmed the
 /// incompatibility), so text input cannot depend on it. When a field is focused and the system
 /// keyboard has not appeared shortly after, this keyboard appears and types into the field —
@@ -20,7 +20,7 @@ struct KeyboardTarget {
 final class KeyboardRouter {
     static let shared = KeyboardRouter()
 
-    /// Jarvis' keyboard is on screen.
+    /// Kyora's keyboard is on screen.
     private(set) var visible = false
     /// The field it types into.
     private(set) var targetID: String?
@@ -40,9 +40,9 @@ final class KeyboardRouter {
     /// Fields inside a sheet: the sheet shows the keyboard itself (the main screen's is behind it).
     static let sheetTargets: Set<String> = ["input-check"]
 
-    /// Jarvis' keyboard belongs on the main screen now (not in a sheet).
+    /// Kyora's keyboard belongs on the main screen now (not in a sheet).
     var visibleOnMainScreen: Bool { visible && !Self.sheetTargets.contains(targetID ?? "") }
-    /// Jarvis' keyboard belongs in the sheet with this field.
+    /// Kyora's keyboard belongs in the sheet with this field.
     func visibleInSheet(_ id: String) -> Bool { visible && targetID == id }
     private static let missingKey = "JarvisSystemKeyboardMissing"
     private static let worksKey = "JarvisSystemKeyboardWorks"
@@ -100,7 +100,7 @@ final class KeyboardRouter {
         visible = false
     }
 
-    /// The ⌨︎ button: show or hide Jarvis' keyboard for this field.
+    /// The ⌨︎ button: show or hide Kyora's keyboard for this field.
     func toggle(for target: KeyboardTarget) {
         if visible && targetID == target.id {
             hide(resign: false)
@@ -111,14 +111,14 @@ final class KeyboardRouter {
         }
     }
 
-    /// The system keyboard appeared (it works here): Jarvis' keyboard steps aside.
+    /// The system keyboard appeared (it works here): Kyora's keyboard steps aside.
     func systemKeyboardAppeared() {
         UserDefaults.standard.removeObject(forKey: Self.missingKey)
         UserDefaults.standard.set(UIDevice.current.systemVersion, forKey: Self.worksKey)
         autoTask?.cancel()
         if visible && mode != "always" {
             visible = false
-            InputDiagnostics.shared.note("System keyboard appeared: Jarvis keyboard hidden")
+            InputDiagnostics.shared.note("System keyboard appeared: Kyora keyboard hidden")
         }
     }
 
@@ -143,8 +143,8 @@ final class KeyboardRouter {
         guard target != nil else { return }
         if !visible {
             visible = true
-            InputDiagnostics.shared.note("Jarvis keyboard shown (\(reason)) for \(targetID ?? "?")")
-            Log.agent.info("Jarvis keyboard: shown (\(reason, privacy: .public))")
+            InputDiagnostics.shared.note("Kyora keyboard shown (\(reason)) for \(targetID ?? "?")")
+            Log.agent.info("Kyora keyboard: shown (\(reason, privacy: .public))")
         }
     }
 
@@ -153,7 +153,7 @@ final class KeyboardRouter {
         editor.endComposition()
         if visible {
             visible = false
-            InputDiagnostics.shared.note("Jarvis keyboard hidden")
+            InputDiagnostics.shared.note("Kyora keyboard hidden")
         }
         if resign {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -183,8 +183,8 @@ final class KeyboardRouter {
         lastKeyPress = Date()
         editor.endComposition()
         let text: String = target.text.wrappedValue
-        Log.agent.info("Jarvis keyboard: send (\(text.count, privacy: .public) characters) for \(target.id, privacy: .public)")
-        InputDiagnostics.shared.note("Jarvis keyboard: send (\(text.count) characters)")
+        Log.agent.info("Kyora keyboard: send (\(text.count, privacy: .public) characters) for \(target.id, privacy: .public)")
+        InputDiagnostics.shared.note("Kyora keyboard: send (\(text.count) characters)")
         target.submit(text)
     }
 
@@ -266,7 +266,7 @@ struct JarvisKeyboardView: View {
     private var topBar: some View {
         HStack(spacing: 10) {
             Image(systemName: "keyboard").foregroundStyle(Holo.cyan)
-            Text(ko ? "자비스 키보드" : "JARVIS KEYBOARD")
+            Text(ko ? "쿄라 키보드" : "KYORA KEYBOARD")
                 .font(Holo.mono(10, .bold))
                 .foregroundStyle(Holo.cyan)
             Text(ko ? "· 시스템 키보드가 뜨지 않아 대신 표시합니다" : "· shown because the system keyboard did not appear")
@@ -464,7 +464,7 @@ struct JarvisKeyboardField: ViewModifier {
 }
 
 extension View {
-    /// Lets Jarvis' own keyboard type into this text field when the system keyboard does not appear.
+    /// Lets Kyora's own keyboard type into this text field when the system keyboard does not appear.
     func jarvisKeyboard(id: String, text: Binding<String>, focused: FocusState<Bool>.Binding, submit: @escaping (String) -> Void) -> some View {
         modifier(JarvisKeyboardField(id: id, text: text, focused: focused, submit: submit))
     }

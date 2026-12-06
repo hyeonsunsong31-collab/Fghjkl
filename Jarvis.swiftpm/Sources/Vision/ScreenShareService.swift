@@ -5,29 +5,29 @@ import os
 
 /// Screen sharing during a conversation.
 ///
-/// - Jarvis' own screen, live: ReplayKit in-app capture (or, if that is refused, a snapshot of
-///   Jarvis' window every 2 s) — the browser page, the studio preview, the 3D space…
+/// - Kyora's own screen, live: ReplayKit in-app capture (or, if that is refused, a snapshot of
+///   Kyora's window every 2 s) — the browser page, the studio preview, the 3D space…
 /// - Other apps: iOS lets only a separate broadcast extension watch other apps live, which a
 ///   Swift Playground app cannot contain. So while sharing, every new screenshot (side button +
 ///   volume up, AssistiveTouch, or back tap) is picked up from Photos at once and understood, and
-///   Jarvis keeps talking in the background (Split View or Slide Over keep it on screen).
+///   Kyora keeps talking in the background (Split View or Slide Over keep it on screen).
 @MainActor
 @Observable
 final class ScreenShareService: NSObject, PHPhotoLibraryChangeObserver {
     var isSharing = false
-    /// Jarvis' own screen is captured live (ReplayKit) or by window snapshots.
+    /// Kyora's own screen is captured live (ReplayKit) or by window snapshots.
     var liveCapture = false
     var snapshotFallback = false
     /// New screenshots of other apps are watched.
     var watchingScreenshots = false
-    /// Photos access is "limited": new screenshots stay hidden from Jarvis until full access is given.
+    /// Photos access is "limited": new screenshots stay hidden from Kyora until full access is given.
     var limitedPhotos = false
     var latest: SceneSummary?
     /// Where `latest` came from: "jarvis" (this app's screen) or "screenshot".
     var latestOrigin = ""
     var status = ""
 
-    /// A new screenshot was understood (Jarvis says what it sees).
+    /// A new screenshot was understood (Kyora says what it sees).
     @ObservationIgnored var onScreenshot: ((SceneSummary) -> Void)?
     @ObservationIgnored private let analyzer = ScreenAnalyzer()
     @ObservationIgnored private var since = Date()
@@ -35,7 +35,7 @@ final class ScreenShareService: NSObject, PHPhotoLibraryChangeObserver {
     @ObservationIgnored private var lastScreenshotID: String?
     @ObservationIgnored private var observing = false
 
-    /// Start sharing; returns what Jarvis should say about it.
+    /// Start sharing; returns what Kyora should say about it.
     /// `replayKit: false` skips the system capture prompt (window snapshots instead).
     func start(korean: Bool, replayKit: Bool = true) async -> String {
         if !isSharing {
@@ -65,7 +65,7 @@ final class ScreenShareService: NSObject, PHPhotoLibraryChangeObserver {
         }
         let asking: Bool = PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined
         if korean {
-            var text = "화면 공유를 시작했습니다. 자비스 화면은 실시간으로 봅니다."
+            var text = "화면 공유를 시작했습니다. 쿄라 화면은 실시간으로 봅니다."
             if watchingScreenshots {
                 text += " 다른 앱은 스크린샷을 찍으시면 바로 보고 말씀드리겠습니다."
             } else if asking {
@@ -77,7 +77,7 @@ final class ScreenShareService: NSObject, PHPhotoLibraryChangeObserver {
             }
             return text
         }
-        var text = "Screen sharing is on, sir. I can see Jarvis' screen live."
+        var text = "Screen sharing is on, sir. I can see Kyora's screen live."
         if watchingScreenshots {
             text += " For other apps, take a screenshot and I'll look at it straight away."
         } else if asking {
@@ -121,7 +121,7 @@ final class ScreenShareService: NSObject, PHPhotoLibraryChangeObserver {
         Log.agent.info("Screen share: stopped")
     }
 
-    /// A fresh, full look at what is shared: the newest screenshot if it is recent, else Jarvis' screen.
+    /// A fresh, full look at what is shared: the newest screenshot if it is recent, else Kyora's screen.
     func describeNow() async -> SceneSummary? {
         if latestOrigin == "screenshot", let latest, Date().timeIntervalSince(latest.date) < 120 { return latest }
         guard let image = Self.windowSnapshot() else { return latest }
@@ -131,7 +131,7 @@ final class ScreenShareService: NSObject, PHPhotoLibraryChangeObserver {
         return summary
     }
 
-    // MARK: Jarvis' own screen
+    // MARK: Kyora's own screen
 
     private func startReplayKit() async -> Bool {
         let recorder = RPScreenRecorder.shared()
@@ -168,7 +168,7 @@ final class ScreenShareService: NSObject, PHPhotoLibraryChangeObserver {
         analyzer.offer(image: image)
     }
 
-    /// Jarvis' window as a picture (drawn at 1x to keep it cheap).
+    /// Kyora's window as a picture (drawn at 1x to keep it cheap).
     static func windowSnapshot() -> CGImage? {
         let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
         guard let window = windows.first(where: { $0.isKeyWindow }) ?? windows.first else { return nil }

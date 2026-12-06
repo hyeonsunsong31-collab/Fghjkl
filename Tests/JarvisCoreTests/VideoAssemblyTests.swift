@@ -106,7 +106,7 @@ final class VideoAssemblyTests: XCTestCase {
         let name: String = VideoAssembly.fileName(title: "Fox: the \"Night\" Run/2", date: date)
         XCTAssertFalse(name.contains(":") || name.contains("/") || name.contains("\""))
         XCTAssertTrue(name.hasSuffix("Fox the Night Run2"))
-        XCTAssertTrue(VideoAssembly.fileName(title: "   ", date: date).hasSuffix("Jarvis video"))
+        XCTAssertTrue(VideoAssembly.fileName(title: "   ", date: date).hasSuffix("Kyora video"))
 
         XCTAssertEqual(VideoAssembly.softRenderSize(width: 1280, height: 720).height, 360)
         XCTAssertEqual(VideoAssembly.softRenderSize(width: 1280, height: 720).width, 640)

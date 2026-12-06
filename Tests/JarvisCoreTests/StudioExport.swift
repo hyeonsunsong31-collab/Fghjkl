@@ -4,7 +4,7 @@ import XCTest
 /// Writes sample packages for checks with outside tools (unzip, tar, Python) and on a real
 /// Windows machine in CI. Runs only when JARVIS_STUDIO_EXPORT names a folder.
 final class StudioExport: XCTestCase {
-    static let settingsINI = "; Jarvis export sample\n[player]\nname = Ana\nspeed = 7\n"
+    static let settingsINI = "; Kyora export sample\n[player]\nname = Ana\nspeed = 7\n"
     static let gameHTML = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Tiny</title><link rel=\"stylesheet\" href=\"style.css\"></head>"
         + "<body><canvas id=\"c\" width=\"200\" height=\"100\"></canvas><script src=\"js/game.js\"></script></body></html>\n"
 

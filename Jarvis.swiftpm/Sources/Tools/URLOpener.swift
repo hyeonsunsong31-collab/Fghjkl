@@ -2,10 +2,10 @@ import SwiftUI
 import UIKit
 import os
 
-/// Opens URLs that leave Jarvis: other apps, phone calls, messages, Shortcuts, the App Store.
+/// Opens URLs that leave Kyora: other apps, phone calls, messages, Shortcuts, the App Store.
 ///
-/// Inside Swift Playground, Jarvis runs *hosted* by the Playground app, and iOS can refuse a
-/// plain `UIApplication.open` because Jarvis is not the frontmost application. So every route
+/// Inside Swift Playground, Kyora runs *hosted* by the Playground app, and iOS can refuse a
+/// plain `UIApplication.open` because Kyora is not the frontmost application. So every route
 /// iOS offers is tried in turn until one succeeds:
 /// 1. SwiftUI's `openURL` action (what `Link` uses), captured from the root view;
 /// 2. the window scene's `open`, which asks on behalf of the scene;
@@ -39,7 +39,7 @@ enum URLOpener {
     }
 
     /// Wait for a completion-handler result; nil when none arrives in time (a handler that never
-    /// fires must not leave Jarvis stuck "thinking").
+    /// fires must not leave Kyora stuck "thinking").
     private static func answer(within seconds: Double, _ start: (@escaping (Bool) -> Void) -> Void) async -> Bool? {
         await withCheckedContinuation { (c: CheckedContinuation<Bool?, Never>) in
             let once = ResumeOnce()

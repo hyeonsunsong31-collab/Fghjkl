@@ -2,14 +2,14 @@ import AppIntents
 import UniformTypeIdentifiers
 import UIKit
 
-// App Intents make Jarvis' functions available to Siri, Spotlight, the
+// App Intents make Kyora's functions available to Siri, Spotlight, the
 // Shortcuts app, Control Center, the Action button and AssistiveTouch when the
 // app is installed as a standalone app (TestFlight / Xcode). In Swift
-// Playgrounds the equivalent is the "Wake up Jarvis" shortcut using jarvis://wake.
+// Playgrounds the equivalent is the "Wake up Kyora" shortcut using kyora://wake.
 
 struct WakeJarvisIntent: AppIntent {
-    static let title: LocalizedStringResource = "Wake up Jarvis"
-    static let description = IntentDescription("Wakes Jarvis, shows the hologram and starts listening.")
+    static let title: LocalizedStringResource = "Wake up Kyora"
+    static let description = IntentDescription("Wakes Kyora, shows the hologram and starts listening.")
     static let openAppWhenRun: Bool = true
 
     @MainActor
@@ -20,8 +20,8 @@ struct WakeJarvisIntent: AppIntent {
 }
 
 struct AskJarvisIntent: AppIntent {
-    static let title: LocalizedStringResource = "Ask Jarvis"
-    static let description = IntentDescription("Sends a request to Jarvis by voice or text.")
+    static let title: LocalizedStringResource = "Ask Kyora"
+    static let description = IntentDescription("Sends a request to Kyora by voice or text.")
     static let openAppWhenRun: Bool = true
 
     @Parameter(title: "Request")
@@ -64,7 +64,7 @@ struct ToggleHandTrackingIntent: AppIntent {
 }
 
 struct MuteMicrophoneIntent: AppIntent {
-    static let title: LocalizedStringResource = "Mute Jarvis' microphone"
+    static let title: LocalizedStringResource = "Mute Kyora's microphone"
 
     @Parameter(title: "Muted", default: true)
     var muted: Bool
@@ -77,7 +77,7 @@ struct MuteMicrophoneIntent: AppIntent {
 }
 
 struct PlayMusicIntent: AppIntent {
-    static let title: LocalizedStringResource = "Play music with Jarvis"
+    static let title: LocalizedStringResource = "Play music with Kyora"
     static let openAppWhenRun: Bool = true
 
     @Parameter(title: "Song or artist")
@@ -92,14 +92,14 @@ struct PlayMusicIntent: AppIntent {
 
 /// Returns the latest wallpaper snapshot — use with Shortcuts' "Set Wallpaper".
 struct WorkspaceSnapshotIntent: AppIntent {
-    static let title: LocalizedStringResource = "Jarvis 3D workspace image"
+    static let title: LocalizedStringResource = "Kyora 3D workspace image"
     static let description = IntentDescription("Returns the latest snapshot of the 3D workspace for use as a wallpaper.")
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<IntentFile> {
         let latest = RecordKeeper.shared.recentArtifacts(limit: 200).first { $0.path.contains("wallpaper-") }
         guard let latest else {
-            throw NSError(domain: "Jarvis", code: 1, userInfo: [NSLocalizedDescriptionKey: "No wallpaper snapshot yet. Say “set as wallpaper” first."])
+            throw NSError(domain: "Kyora", code: 1, userInfo: [NSLocalizedDescriptionKey: "No wallpaper snapshot yet. Say “set as wallpaper” first."])
         }
         let url = JarvisPaths.documents.appendingPathComponent(latest.path)
         return .result(value: IntentFile(fileURL: url, filename: url.lastPathComponent, type: .png))
@@ -110,13 +110,13 @@ struct JarvisShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: WakeJarvisIntent(),
                     phrases: ["Wake up \(.applicationName)", "\(.applicationName) wake up", "\(.applicationName) 깨워", "\(.applicationName) 일어나"],
-                    shortTitle: "Wake Jarvis", systemImageName: "sparkles")
+                    shortTitle: "Wake Kyora", systemImageName: "sparkles")
         AppShortcut(intent: Open3DSpaceIntent(),
                     phrases: ["Open \(.applicationName) workshop", "\(.applicationName) 3D 공간 열어"],
                     shortTitle: "3D Space", systemImageName: "cube.transparent")
         AppShortcut(intent: AskJarvisIntent(),
                     phrases: ["Ask \(.applicationName)", "\(.applicationName)에게 물어봐"],
-                    shortTitle: "Ask Jarvis", systemImageName: "text.bubble")
+                    shortTitle: "Ask Kyora", systemImageName: "text.bubble")
         AppShortcut(intent: WorkspaceSnapshotIntent(),
                     phrases: ["Get \(.applicationName) wallpaper", "\(.applicationName) 배경화면"],
                     shortTitle: "Workspace image", systemImageName: "photo")

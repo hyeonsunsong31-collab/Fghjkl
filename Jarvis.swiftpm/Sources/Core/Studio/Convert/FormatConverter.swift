@@ -209,7 +209,7 @@ enum FormatConverter {
         return ext.isEmpty ? name : String(name.dropLast(ext.count + 1))
     }
 
-    /// Files inside an archive (ZIP, tar, tar.gz, a Jarvis .exe package); throws for anything else.
+    /// Files inside an archive (ZIP, tar, tar.gz, a Kyora .exe package); throws for anything else.
     static func unpack(_ bytes: [UInt8], filename: String) throws -> [PackageFile] {
         if ZipArchive.isZip(bytes) {
             let z = try ZipArchive(bytes: bytes)

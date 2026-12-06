@@ -51,7 +51,7 @@ struct SettingsPanel: View {
     }
 
     private var voiceSection: some View {
-        group(ko ? "영국 신사 음성 (Kokoro 뉴럴)" : "British gentleman voice (Kokoro neural)") {
+        group(ko ? "영국 여성 음성 (Kokoro 뉴럴 · 로봇 에코 질감)" : "British lady voice (Kokoro neural · robotic echo texture)") {
             Text(jarvis.kokoroStatus).font(Holo.mono(11)).foregroundStyle(Holo.ice.opacity(0.8))
             if let p = jarvis.kokoroProgress { ProgressView(value: p).tint(Holo.cyan) }
             HStack {
@@ -64,7 +64,7 @@ struct SettingsPanel: View {
                     .buttonStyle(.borderedProminent).tint(Holo.cyan)
             }
             Text(voiceSummary).font(Holo.mono(10)).foregroundStyle(Holo.ice.opacity(0.6))
-            Text(ko ? "더 자연스러운 한국어 남성 음성은 설정 › 손쉬운 사용 › 음성 콘텐츠 › 음성에서 '고품질' 음성을 내려받으면 자동 적용됩니다."
+            Text(ko ? "더 자연스러운 한국어 여성 음성은 설정 › 손쉬운 사용 › 음성 콘텐츠 › 음성에서 '고품질' 음성을 내려받으면 자동 적용됩니다."
                     : "Higher-quality system voices can be downloaded in Settings › Accessibility › Spoken Content › Voices.")
                 .font(.system(size: 11, design: .rounded)).foregroundStyle(Holo.ice.opacity(0.6))
         }
@@ -72,7 +72,7 @@ struct SettingsPanel: View {
 
     private func voiceButton(_ voice: String) -> some View {
         let selected: Bool = jarvis.englishVoice == voice
-        let title: String = voice.replacingOccurrences(of: "bm_", with: "").capitalized
+        let title: String = voice.replacingOccurrences(of: "bf_", with: "").capitalized
         return Button(title) {
             jarvis.setEnglishVoice(voice)
             jarvis.speech.speak("Good evening, sir. This is my voice.", language: .english)
@@ -163,7 +163,7 @@ struct SettingsPanel: View {
         Binding(get: { jarvis.attentionEnabled }, set: { jarvis.setAttention($0) })
     }
 
-    /// Whom Jarvis answers: it tells speech meant for it from speech to other people.
+    /// Whom Kyora answers: it tells speech meant for it from speech to other people.
     private var addresseeSection: some View {
         let learned: String = jarvis.addressee.voiceSummary
         let corrections: Int = jarvis.addressee.correctionCount
@@ -189,7 +189,7 @@ struct SettingsPanel: View {
 
     private var permissionSection: some View {
         group(ko ? "권한" : "Permissions") {
-            Button(ko ? "iOS 설정에서 Jarvis 권한 열기" : "Open Jarvis permissions in iOS Settings") {
+            Button(ko ? "iOS 설정에서 Kyora 권한 열기" : "Open Kyora permissions in iOS Settings") {
                 if let url = URL(string: UIApplication.openSettingsURLString) { Task { await URLOpener.open(url) } }
             }
             .foregroundStyle(Holo.cyan)
@@ -215,28 +215,28 @@ struct SetupGuideView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section(ko ? "1. \"Wake up Jarvis\" 단축어 만들기 (Siri·어디서나 깨우기)" : "1. Create the \"Wake up Jarvis\" shortcut (Siri, anywhere)") {
-                    Text(ko ? "단축어 앱 › + › '동작 추가' › 'URL 열기' 선택 › URL에 jarvis://wake 입력 › 이름을 'Wake up Jarvis'로 저장합니다. 이제 \"Siri야, Wake up Jarvis\"라고 말하면 어느 화면에서든 자비스가 깨어납니다."
-                            : "Shortcuts › + › Add Action › 'Open URL' › enter jarvis://wake › name it 'Wake up Jarvis'. Now \"Siri, Wake up Jarvis\" wakes me from anywhere.")
+                Section(ko ? "1. \"Wake up Kyora\" 단축어 만들기 (Siri·어디서나 깨우기)" : "1. Create the \"Wake up Kyora\" shortcut (Siri, anywhere)") {
+                    Text(ko ? "단축어 앱 › + › '동작 추가' › 'URL 열기' 선택 › URL에 kyora://wake 입력 › 이름을 'Wake up Kyora'로 저장합니다. 이제 \"Siri야, Wake up Kyora\"라고 말하면 어느 화면에서든 쿄라가 깨어납니다."
+                            : "Shortcuts › + › Add Action › 'Open URL' › enter kyora://wake › name it 'Wake up Kyora'. Now \"Siri, Wake up Kyora\" wakes me from anywhere.")
                     Button(ko ? "단축어 앱 열기" : "Open Shortcuts") { Task { await ShortcutsBridge.openCreateShortcut() } }
                 }
                 Section(ko ? "2. 항상 떠 있는 비상 웨이크 버튼 (AssistiveTouch)" : "2. Always-on-screen wake button (AssistiveTouch)") {
-                    Text(ko ? "설정 › 손쉬운 사용 › 터치 › AssistiveTouch 켜기 › '단일 탭'을 'Wake up Jarvis' 단축어로 지정합니다. 모든 앱 위에 떠 있는 버튼 한 번으로 자비스를 깨웁니다."
-                            : "Settings › Accessibility › Touch › AssistiveTouch on › set Single-Tap to the 'Wake up Jarvis' shortcut. A floating button over every app wakes me with one tap.")
+                    Text(ko ? "설정 › 손쉬운 사용 › 터치 › AssistiveTouch 켜기 › '단일 탭'을 'Wake up Kyora's 단축어로 지정합니다. 모든 앱 위에 떠 있는 버튼 한 번으로 쿄라를 깨웁니다."
+                            : "Settings › Accessibility › Touch › AssistiveTouch on › set Single-Tap to the 'Wake up Kyora's shortcut. A floating button over every app wakes me with one tap.")
                     Text(ko ? "같은 단축어를 제어 센터, 뒷면 탭(손쉬운 사용 › 터치 › 뒷면 탭), 아이폰 동작 버튼에도 지정할 수 있습니다."
                             : "Assign the same shortcut to Control Center, Back Tap (Accessibility › Touch › Back Tap) or the iPhone Action button.")
                 }
                 Section(ko ? "3. 자동 실행에 가장 가까운 설정" : "3. Closest thing to auto-start") {
-                    Text(ko ? "iOS는 전원을 켤 때 앱을 자동 실행하는 기능을 허용하지 않습니다. 대신 단축어 › 자동화 › '충전기 연결 시' 또는 '특정 시간' › 'Wake up Jarvis' 실행 › '즉시 실행'으로 설정하면 자동으로 깨어납니다."
-                            : "iOS never lets apps launch at power-on. Instead: Shortcuts › Automation › 'When charger connects' or 'Time of Day' › run 'Wake up Jarvis' › Run Immediately.")
+                    Text(ko ? "iOS는 전원을 켤 때 앱을 자동 실행하는 기능을 허용하지 않습니다. 대신 단축어 › 자동화 › '충전기 연결 시' 또는 '특정 시간' › 'Wake up Kyora's 실행 › '즉시 실행'으로 설정하면 자동으로 깨어납니다."
+                            : "iOS never lets apps launch at power-on. Instead: Shortcuts › Automation › 'When charger connects' or 'Time of Day' › run 'Wake up Kyora's › Run Immediately.")
                 }
                 Section(ko ? "4. 3D 공간을 배경화면으로" : "4. 3D workspace as wallpaper") {
-                    Text(ko ? "\"배경화면으로 저장해\"라고 말하면 사진 앨범 'Jarvis Space'에 저장됩니다. 단축어 › 자동화 › '앱을 닫을 때(Jarvis)' › '사진 찾기: 앨범 Jarvis Space, 최신 1개' › '배경화면 설정'을 추가하면 자동으로 바탕화면이 바뀝니다."
-                            : "Say \"set as wallpaper\" to save into the 'Jarvis Space' album. Add an automation: 'When Jarvis is closed' › 'Find Photos (album Jarvis Space, latest 1)' › 'Set Wallpaper'.")
+                    Text(ko ? "\"배경화면으로 저장해\"라고 말하면 사진 앨범 'Kyora Space'에 저장됩니다. 단축어 › 자동화 › '앱을 닫을 때(Kyora)' › '사진 찾기: 앨범 Kyora Space, 최신 1개' › '배경화면 설정'을 추가하면 자동으로 바탕화면이 바뀝니다."
+                            : "Say \"set as wallpaper\" to save into the 'Kyora Space' album. Add an automation: 'When Kyora is closed' › 'Find Photos (album Kyora Space, latest 1)' › 'Set Wallpaper'.")
                 }
-                Section(ko ? "5. Jarvis Bridge (시스템 설정·다른 앱 제어)" : "5. Jarvis Bridge (system settings & other apps)") {
-                    Text(ko ? "docs/SHORTCUTS.ko.md의 레시피대로 'Jarvis Bridge' 단축어를 만들면 와이파이·블루투스·집중 모드·다크 모드·메시지 전송·홈 장비·다른 앱의 동작까지 음성으로 제어할 수 있습니다."
-                            : "Build the 'Jarvis Bridge' shortcut from docs/SHORTCUTS.ko.md to control Wi-Fi, Bluetooth, Focus, Dark Mode, messages, Home accessories and other apps' actions by voice.")
+                Section(ko ? "5. Kyora Bridge (시스템 설정·다른 앱 제어)" : "5. Kyora Bridge (system settings & other apps)") {
+                    Text(ko ? "docs/SHORTCUTS.ko.md의 레시피대로 'Kyora Bridge' 단축어를 만들면 와이파이·블루투스·집중 모드·다크 모드·메시지 전송·홈 장비·다른 앱의 동작까지 음성으로 제어할 수 있습니다."
+                            : "Build the 'Kyora Bridge' shortcut from docs/SHORTCUTS.ko.md to control Wi-Fi, Bluetooth, Focus, Dark Mode, messages, Home accessories and other apps' actions by voice.")
                 }
             }
             .navigationTitle(ko ? "설정 가이드" : "Setup guide")
@@ -254,13 +254,13 @@ struct OnboardingPanel: View {
     var body: some View {
         VStack(spacing: 18) {
             ArcCore(phase: .listening, level: 0.3, size: 140)
-            Text("J.A.R.V.I.S").font(Holo.display(30, .bold)).foregroundStyle(Holo.cyan).holoGlow()
-            Text(ko ? "완전 로컬 에이전틱 AI · 영국 신사 집사" : "Fully on-device agentic AI · your British butler")
+            Text("K.Y.O.R.A").font(Holo.display(30, .bold)).foregroundStyle(Holo.cyan).holoGlow()
+            Text(ko ? "완전 로컬 에이전틱 AI · 영국 숙녀 집사" : "Fully on-device agentic AI · your British butler")
                 .font(Holo.mono(12)).foregroundStyle(Holo.ice.opacity(0.8))
             Group {
                 switch step {
                 case 0:
-                    onboardingText(ko ? "마이크·음성 인식·카메라·알림 권한을 허용하면 \"Wake up Jarvis\" 음성 웨이크, 음성 대화, 손동작 3D 조작, 타이머를 사용할 수 있습니다."
+                    onboardingText(ko ? "마이크·음성 인식·카메라·알림 권한을 허용하면 \"Wake up Kyora\" 음성 웨이크, 음성 대화, 손동작 3D 조작, 타이머를 사용할 수 있습니다."
                                       : "Allow microphone, speech recognition, camera and notifications for voice wake, conversation, gesture control and timers.")
                     Button(ko ? "권한 허용" : "Grant permissions") {
                         Task {
@@ -271,15 +271,15 @@ struct OnboardingPanel: View {
                     }
                     .buttonStyle(.borderedProminent).tint(Holo.cyan)
                 case 1:
-                    onboardingText(ko ? "영국 신사 음성(Kokoro)을 한 번만 내려받으면(약 95MB) 이후 완전 오프라인으로 동작합니다. 지금 내려받지 않으면 시스템 음성을 사용합니다."
-                                      : "Download the British gentleman voice (Kokoro, ~95 MB) once; afterwards everything runs offline. Otherwise the system voice is used.")
+                    onboardingText(ko ? "영국 여성 음성(Kokoro)을 한 번만 내려받으면(약 95MB) 이후 완전 오프라인으로 동작합니다. 지금 내려받지 않으면 시스템 음성을 사용합니다."
+                                      : "Download the British lady voice (Kokoro, ~95 MB) once; afterwards everything runs offline. Otherwise the system voice is used.")
                     HStack {
                         Button(ko ? "내려받기" : "Download") { jarvis.installKokoro(); step = 2 }.buttonStyle(.borderedProminent).tint(Holo.cyan)
                         Button(ko ? "나중에" : "Later") { step = 2 }.foregroundStyle(Holo.ice)
                     }
                 default:
-                    onboardingText(ko ? "앱 밖에서도 깨우려면 설정 › 가이드의 'Wake up Jarvis' 단축어와 AssistiveTouch 설정을 해 주십시오. 언제든 화면 오른쪽 아래 비상 웨이크 버튼으로 깨울 수 있습니다."
-                                      : "To wake me outside the app, follow the 'Wake up Jarvis' shortcut and AssistiveTouch guide in Settings. The emergency wake button is always at the bottom right.")
+                    onboardingText(ko ? "앱 밖에서도 깨우려면 설정 › 가이드의 'Wake up Kyora's 단축어와 AssistiveTouch 설정을 해 주십시오. 언제든 화면 오른쪽 아래 비상 웨이크 버튼으로 깨울 수 있습니다."
+                                      : "To wake me outside the app, follow the 'Wake up Kyora's shortcut and AssistiveTouch guide in Settings. The emergency wake button is always at the bottom right.")
                     Button(ko ? "시작하기" : "Begin") { jarvis.completeOnboarding() }
                     .buttonStyle(.borderedProminent).tint(Holo.cyan)
                 }

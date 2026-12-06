@@ -6,7 +6,7 @@ import Foundation
 /// from cortical and contextual features; the action with the strongest net Go
 /// is released (GPi disinhibition of the thalamus). A critic estimates the
 /// expected reward; the dopamine reward-prediction error δ then potentiates D1
-/// and depresses D2 synapses of the chosen action (and vice-versa), so Jarvis
+/// and depresses D2 synapses of the chosen action (and vice-versa), so Kyora
 /// learns which way of answering works best for which situation.
 final class BasalGanglia {
     /// [grammarConfidence, complexity, questionness, novelty, deepThinkAvailable,

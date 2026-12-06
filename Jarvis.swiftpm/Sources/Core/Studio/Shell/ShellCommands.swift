@@ -1,6 +1,6 @@
 import Foundation
 
-/// Built-in commands of the Jarvis shell.
+/// Built-in commands of the Kyora shell.
 extension Shell {
     static let commandHelp: [(group: String, commands: [(String, String)])] = [
         ("Files", [("ls [-la] [path]", "list files"), ("tree [path]", "folder tree"), ("cd / pwd", "change / show folder"),
@@ -54,7 +54,7 @@ extension Shell {
         "java": "No Java VM is allowed in iOS apps; I can port the program or write it for a PC build.", "javac": "No Java compiler on iOS.",
         "dotnet": ".NET can't run inside an iOS app.", "mono": ".NET can't run inside an iOS app.",
         "wine": "Windows programs can't run on iOS (no foreign executables). `inspect` analyses them; `ai` can rebuild their features.",
-        "apt": "There is no package manager inside iOS apps; everything Jarvis needs is built in.", "apt-get": "No package manager inside iOS apps.",
+        "apt": "There is no package manager inside iOS apps; everything Kyora needs is built in.", "apt-get": "No package manager inside iOS apps.",
         "brew": "No package manager inside iOS apps.", "sudo": "There is no root access on iOS, and none is needed in your workspace.",
         "docker": "Containers can't run on iOS.", "ssh": "SSH isn't available in the workspace shell.", "scp": "SSH isn't available in the workspace shell.",
         "ps": "Apps on iOS can't list or start processes; the workspace runs everything in the app's own runtimes.",
@@ -132,8 +132,8 @@ extension Shell {
             case "history": return .ok(history.enumerated().map { String(format: "%5d  %@", $0.offset + 1, $0.element) }.joined(separator: "\n"))
             case "clear": return ShellOutput(stdout: Array(ShellOutput.clearMarker.utf8))
             case "date": return .ok(ISO8601DateFormatter().string(from: Date()))
-            case "whoami": return .ok("jarvis")
-            case "uname": return .ok(args.contains("-a") ? "Jarvis jsh 1.0 (iPadOS/iOS sandbox, built-in commands, WebKit + Pyodide runtimes)" : "Jarvis")
+            case "whoami": return .ok("kyora")
+            case "uname": return .ok(args.contains("-a") ? "Kyora jsh 1.0 (iPadOS/iOS sandbox, built-in commands, WebKit + Pyodide runtimes)" : "Kyora")
             case "which": return .ok(args.map { Self.builtins.contains($0) ? "\($0): built-in" : "\($0): not available" }.joined(separator: "\n"))
             case "true", "exit": return ShellOutput()
             case "false": return ShellOutput(status: 1)
@@ -158,7 +158,7 @@ extension Shell {
             if let native = Self.nativeTools[topic] { return .ok(native) }
             return .fail("help: no command named \(topic)")
         }
-        var lines = ["Jarvis shell — every command runs inside this workspace (type `help <command>`).", ""]
+        var lines = ["Kyora shell — every command runs inside this workspace (type `help <command>`).", ""]
         for group in Self.commandHelp {
             lines.append("[\(group.group)]")
             for (usage, what) in group.commands {

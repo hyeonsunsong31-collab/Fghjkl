@@ -60,7 +60,7 @@ struct StudioPanel: View {
                     .textFieldStyle(.roundedBorder)
                     .accessibilityIdentifier("studio-request")
                     .onSubmit { send(requestText) }
-                    // Jarvis' own keyboard types here when the system keyboard does not appear.
+                    // Kyora's own keyboard types here when the system keyboard does not appear.
                     .jarvisKeyboard(id: "studio", text: $requestText, focused: $requestFocused, submit: { text in send(text) })
                     // A multi-line field takes Return as a new line: here Return sends the request.
                     .onChange(of: requestText) { _, value in
@@ -73,7 +73,7 @@ struct StudioPanel: View {
                     Image(systemName: "keyboard").foregroundStyle(Holo.ice.opacity(0.8))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(korean ? "자비스 키보드" : "Jarvis keyboard")
+                .accessibilityLabel(korean ? "쿄라 키보드" : "Kyora keyboard")
                 Button { send(requestText) } label: {
                     Image(systemName: "paperplane.fill").foregroundStyle(Holo.cyan)
                 }
@@ -160,7 +160,7 @@ private struct WorkspaceBar: View {
     }
 
     /// Renaming inline (not in an alert: an alert's field gets no keyboard in a Swift Playground
-    /// app on iPadOS 27, and Jarvis' own keyboard cannot type into an alert).
+    /// app on iPadOS 27, and Kyora's own keyboard cannot type into an alert).
     private var renameRow: some View {
         HStack(spacing: 8) {
             TextField(korean ? "작업공간 이름" : "Workspace name", text: $newName)

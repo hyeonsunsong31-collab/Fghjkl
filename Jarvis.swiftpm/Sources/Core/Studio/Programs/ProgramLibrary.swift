@@ -279,7 +279,7 @@ enum ProgramLibrary {
 
     static func readme(_ info: TemplateInfo, _ b: ProgramBrief, title: String, handled: [String], unhandled: [String]) -> String {
         let ko = b.korean
-        var lines = ["# \(title)", "", ko ? "Jarvis가 만든 \(info.nameKO) \(info.kind == "game" ? "게임" : "앱")입니다." : "A \(info.nameEN) \(info.kind) made by Jarvis.", ""]
+        var lines = ["# \(title)", "", ko ? "Jarvis가 만든 \(info.nameKO) \(info.kind == "game" ? "게임" : "앱")입니다." : "A \(info.nameEN) \(info.kind) made by Kyora.", ""]
         lines.append(ko ? "## 조작" : "## Controls")
         lines.append(ko ? info.controlsKO : info.controlsEN)
         lines.append("")

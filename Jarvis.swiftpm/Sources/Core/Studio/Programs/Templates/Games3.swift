@@ -4,7 +4,7 @@ import Foundation
 /// blocks. Same kit and test hooks as the other games.
 enum GamesThree {
     static let memory = #"""
-    /* Memory Match — turn two cards over, find every pair. Made by Jarvis. */
+    /* Memory Match — turn two cards over, find every pair. Made by Kyora. */
     (function () {
       'use strict';
       var K = Kit;
@@ -201,7 +201,7 @@ enum GamesThree {
     """#
 
     static let tictactoe = #"""
-    /* Tic-tac-toe and five in a row — against the computer or a friend. Made by Jarvis. */
+    /* Tic-tac-toe and five in a row — against the computer or a friend. Made by Kyora. */
     (function () {
       'use strict';
       var K = Kit;
@@ -494,7 +494,7 @@ enum GamesThree {
     """#
 
     static let merge = #"""
-    /* Merge Tiles — slide the tiles, join equal numbers, reach the target. Made by Jarvis. */
+    /* Merge Tiles — slide the tiles, join equal numbers, reach the target. Made by Kyora. */
     (function () {
       'use strict';
       var K = Kit;
@@ -665,7 +665,7 @@ enum GamesThree {
     """#
 
     static let blocks = #"""
-    /* Block Drop — turn and fit the falling pieces, clear full rows. Made by Jarvis. */
+    /* Block Drop — turn and fit the falling pieces, clear full rows. Made by Kyora. */
     (function () {
       'use strict';
       var K = Kit;

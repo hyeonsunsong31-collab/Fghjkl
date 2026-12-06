@@ -56,7 +56,7 @@ struct DendriticBranch: Codable, Equatable {
     }
 }
 
-/// **Synaptic Perceptron** — the new neuron unit of Jarvis' neural core.
+/// **Synaptic Perceptron** — the new neuron unit of Kyora's neural core.
 ///
 /// Classic perceptron: `y = φ(Σ wᵢxᵢ + b)`.
 ///

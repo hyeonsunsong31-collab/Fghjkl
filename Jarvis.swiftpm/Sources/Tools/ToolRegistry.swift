@@ -24,7 +24,7 @@ final class ToolRegistry {
     }
 
     private func execute(_ name: String, _ args: [String: String]) async -> (Bool, String) {
-        guard let c = controller else { return (false, "Jarvis is not ready.") }
+        guard let c = controller else { return (false, "Kyora is not ready.") }
         switch name {
         case "run_command":
             let phrase = args["command"] ?? ""

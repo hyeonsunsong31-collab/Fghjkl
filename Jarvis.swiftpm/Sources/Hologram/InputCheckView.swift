@@ -33,7 +33,7 @@ struct InputCheckView: View {
                     }
                 }
             }
-            // The main screen's Jarvis keyboard is behind this sheet: the sheet shows its own.
+            // The main screen's Kyora keyboard is behind this sheet: the sheet shows its own.
             if KeyboardRouter.shared.visibleInSheet("input-check") {
                 JarvisKeyboardView()
                     .frame(height: JarvisKeyboardView.height(width: 600))
@@ -52,7 +52,7 @@ struct InputCheckView: View {
                 .submitLabel(.send)
                 .onSubmit { sendTest() }
                 .jarvisKeyboard(id: "input-check", text: $testText, focused: $testFocused, submit: { _ in sendTest() })
-            Picker(ko ? "자비스 키보드" : "Jarvis keyboard", selection: $keyboardMode) {
+            Picker(ko ? "쿄라 키보드" : "Kyora keyboard", selection: $keyboardMode) {
                 Text(ko ? "자동" : "Automatic").tag("auto")
                 Text(ko ? "항상" : "Always").tag("always")
                 Text(ko ? "끄기" : "Off").tag("off")
@@ -61,14 +61,14 @@ struct InputCheckView: View {
             Button {
                 sendTest()
             } label: {
-                Label(ko ? "자비스에게 보내기" : "Send to Jarvis", systemImage: "arrow.up.circle.fill")
+                Label(ko ? "쿄라에게 보내기" : "Send to Kyora", systemImage: "arrow.up.circle.fill")
             }
             .disabled(testText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         } header: {
             Text(ko ? "입력 시험" : "Typing test")
         } footer: {
-            Text(ko ? "여기서 보낸 말도 대화창에 그대로 전달됩니다. 시스템 키보드가 뜨지 않으면(iPadOS 27의 Swift Playgrounds 문제) 자비스 키보드가 대신 나타납니다. '항상'을 고르면 늘 자비스 키보드를 씁니다."
-                    : "What you send here goes to the conversation like anything typed in the chat. When the system keyboard does not appear (a Swift Playground problem on iPadOS 27) the Jarvis keyboard appears instead; \"Always\" uses it every time.")
+            Text(ko ? "여기서 보낸 말도 대화창에 그대로 전달됩니다. 시스템 키보드가 뜨지 않으면(iPadOS 27의 Swift Playgrounds 문제) 쿄라 키보드가 대신 나타납니다. '항상'을 고르면 늘 쿄라 키보드를 씁니다."
+                    : "What you send here goes to the conversation like anything typed in the chat. When the system keyboard does not appear (a Swift Playground problem on iPadOS 27) the Kyora keyboard appears instead; \"Always\" uses it every time.")
         }
     }
 
@@ -124,7 +124,7 @@ struct InputCheckView: View {
         } header: {
             Text(ko ? "조치" : "Actions")
         } footer: {
-            Text(ko ? "기록 파일: 파일 앱 › Jarvis › Logs › input.txt" : "Log file: Files › Jarvis › Logs › input.txt")
+            Text(ko ? "기록 파일: 파일 앱 › Kyora › Logs › input.txt" : "Log file: Files › Kyora › Logs › input.txt")
         }
     }
 

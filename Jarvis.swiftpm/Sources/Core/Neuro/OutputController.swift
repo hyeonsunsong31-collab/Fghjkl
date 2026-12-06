@@ -20,7 +20,7 @@ enum ControlViolation: Equatable {
 
 /// **Output controller** — the measurement end of the control objective.
 ///
-/// Every candidate answer is checked against Jarvis' constraints *before* it is
+/// Every candidate answer is checked against Kyora's constraints *before* it is
 /// spoken or shown. Violations are (a) repaired locally where possible,
 /// (b) sent back to the language model as a precise correction instruction
 /// otherwise, and (c) reported to the brain, whose synaptic perceptrons learn

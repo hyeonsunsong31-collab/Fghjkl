@@ -29,8 +29,8 @@ final class TTSFrontEndTests: XCTestCase {
 
     func testWakeResponsePhonemes() throws {
         let p = try makePhonemizer()
-        let ph = p.phonemize("Jarvis at your service, sir.")
-        XCTAssertEqual(ph, "ʤˈɑːvɪs at jɔː sˈɜːvɪs, sˈɜː.")
+        let ph = p.phonemize("Kyora at your service, sir.")
+        XCTAssertEqual(ph, "kiˈɔːɹə at jɔː sˈɜːvɪs, sˈɜː.")
         let ids = p.tokenIDs(ph)
         XCTAssertEqual(ids.count, ph.count, "every GB phoneme must exist in the Kokoro vocabulary")
     }

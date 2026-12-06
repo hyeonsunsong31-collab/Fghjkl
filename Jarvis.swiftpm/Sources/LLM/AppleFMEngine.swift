@@ -15,7 +15,7 @@ final class ToolCallLog {
 
 struct RunCommandTool: Tool {
     let name = "run_command"
-    let description = "Run any built-in Jarvis function from a short command phrase in the user's language, e.g. 'make three red cubes', 'open the 3D space', 'play jazz', 'turn on the flashlight', 'open KakaoTalk', 'set a timer for 5 minutes', 'make a pixel art video of a cat chasing a butterfly', '배경화면으로 저장해'."
+    let description = "Run any built-in Kyora function from a short command phrase in the user's language, e.g. 'make three red cubes', 'open the 3D space', 'play jazz', 'turn on the flashlight', 'open KakaoTalk', 'set a timer for 5 minutes', 'make a pixel art video of a cat chasing a butterfly', '배경화면으로 저장해'."
     func call(arguments: Arguments) async throws -> String {
         await ToolRegistry.shared.invoke("run_command", ["command": arguments.command])
     }
@@ -31,7 +31,7 @@ struct WebSearchTool: Tool {
 
 struct ReadPageTool: Tool {
     let name = "read_page"
-    let description = "Open a web page (or the page currently shown in Jarvis' browser when url is 'current') and return its readable text."
+    let description = "Open a web page (or the page currently shown in Kyora's browser when url is 'current') and return its readable text."
     func call(arguments: Arguments) async throws -> String {
         await ToolRegistry.shared.invoke("read_page", ["url": arguments.url])
     }
@@ -72,7 +72,7 @@ struct MemoryTool: Tool {
 
 struct FilesTool: Tool {
     let name = "files"
-    let description = "List, read or write text files in the Jarvis folder of the Files app."
+    let description = "List, read or write text files in the Kyora folder of the Files app."
     func call(arguments: Arguments) async throws -> String {
         await ToolRegistry.shared.invoke("files", ["action": arguments.action, "filename": arguments.filename, "content": arguments.content])
     }

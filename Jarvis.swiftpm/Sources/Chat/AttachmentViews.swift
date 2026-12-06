@@ -60,7 +60,7 @@ struct AttachmentChips: View {
     }
 }
 
-/// Getting files into Jarvis: drops from other apps, the photo picker and the pasteboard.
+/// Getting files into Kyora: drops from other apps, the photo picker and the pasteboard.
 enum AttachmentDrop {
     /// Dropped files are copied into the inbox (the originals vanish when the drop ends).
     static func load(_ providers: [NSItemProvider], completion: @escaping @MainActor ([URL]) -> Void) {

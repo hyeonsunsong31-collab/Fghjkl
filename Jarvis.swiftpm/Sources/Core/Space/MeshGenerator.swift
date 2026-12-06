@@ -508,7 +508,7 @@ enum MeshGenerator {
 
     /// Wavefront OBJ text (universal export format, also an artefact type).
     static func obj(_ meshes: [(name: String, mesh: MeshData, transform: (SIMD3<Float>) -> SIMD3<Float>)]) -> String {
-        var out = "# Exported by Jarvis\n"
+        var out = "# Exported by Kyora\n"
         var offset = 1
         for (name, mesh, transform) in meshes {
             out += "o \(name)\n"

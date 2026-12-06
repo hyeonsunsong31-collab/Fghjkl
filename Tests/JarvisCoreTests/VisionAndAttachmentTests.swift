@@ -67,7 +67,7 @@ final class SceneSummaryTests: XCTestCase {
         var screen = SceneSummary()
         screen.source = "screen"
         screen.labels = [SceneLabel(name: "night_sky", confidence: 0.6), SceneLabel(name: "keyboard", confidence: 0.45)]
-        screen.textLines = ["J.A.R.V.I.S", "LISTENING"]
+        screen.textLines = ["K.Y.O.R.A", "LISTENING"]
         XCTAssertTrue(screen.notableLabels().isEmpty, "\(screen.notableLabels())")
     }
 
@@ -167,7 +167,7 @@ final class VisionGrammarTests: XCTestCase {
 
     func testDescribing() {
         check("what do you see?", .describeScene, ["focus": "what"])
-        check("Jarvis, what is this", .describeScene, ["focus": "what"])
+        check("Kyora, what is this", .describeScene, ["focus": "what"])
         check("이거 뭐야?", .describeScene, ["focus": "what"])
         check("read this for me", .describeScene, ["focus": "text"])
         check("이거 읽어줘", .describeScene, ["focus": "text"])
@@ -185,12 +185,12 @@ final class VisionGrammarTests: XCTestCase {
 
     func testSelfCheck() {
         check("run a self check", .selfCheck)
-        check("Jarvis, diagnose yourself", .selfCheck)
+        check("Kyora, diagnose yourself", .selfCheck)
         check("repair yourself", .selfCheck)
         check("are you working properly?", .selfCheck)
         check("자가 진단해 줘", .selfCheck)
         check("스스로 점검해", .selfCheck)
-        check("자비스 제대로 작동하고 있어?", .selfCheck)
+        check("쿄라 제대로 작동하고 있어?", .selfCheck)
         // The input check (it also opens the live input check in the app).
         check("input check", .selfCheck)
         check("check the microphone", .selfCheck)

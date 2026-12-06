@@ -1,6 +1,6 @@
 import Foundation
 
-/// **Brain** — wires the regions into the loops that control Jarvis' output.
+/// **Brain** — wires the regions into the loops that control Kyora's output.
 ///
 /// ```
 ///  text ─► encoder ─► THALAMUS (relay + TRN gate) ─► context admitted to the LLM

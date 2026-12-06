@@ -3,10 +3,10 @@ import AVKit
 import SwiftUI
 import UIKit
 
-/// Keeps Jarvis present when you leave the app:
+/// Keeps Kyora present when you leave the app:
 /// - the audio session stays active (UIBackgroundModes: audio) so wake-word
 ///   listening continues in the background (best effort — iOS decides);
-/// - a **floating Picture-in-Picture hologram** shows Jarvis' status over other
+/// - a **floating Picture-in-Picture hologram** shows Kyora's status over other
 ///   apps; its play/pause button toggles listening, "restore" returns to the HUD.
 @MainActor
 final class PresenceManager: NSObject, AVPictureInPictureControllerDelegate, AVPictureInPictureSampleBufferPlaybackDelegate {
@@ -155,9 +155,9 @@ final class PresenceManager: NSObject, AVPictureInPictureControllerDelegate, AVP
         if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: gradientColors as CFArray, locations: locations) {
             cg.drawRadialGradient(gradient, startCenter: center, startRadius: 0, endCenter: center, endRadius: inner * 1.8, options: [])
         }
-        drawText("J.A.R.V.I.S", size: 26, weight: .bold, color: color, at: CGPoint(x: 240, y: 70))
+        drawText("K.Y.O.R.A", size: 26, weight: .bold, color: color, at: CGPoint(x: 240, y: 70))
         drawText(statusText(state), size: 18, weight: .semibold, color: UIColor(white: 0.9, alpha: 1), at: CGPoint(x: 240, y: 112))
-        let hint: String = state.isAwake ? "\u{25B6}\u{FE0E}/\u{275A}\u{275A} mic \u{00B7} \u{2922} open" : "say \u{201C}Wake up Jarvis\u{201D}"
+        let hint: String = state.isAwake ? "\u{25B6}\u{FE0E}/\u{275A}\u{275A} mic \u{00B7} \u{2922} open" : "say \u{201C}Wake up Kyora\u{201D}"
         drawText(hint, size: 13, weight: .regular, color: UIColor(red: 0.7, green: 0.95, blue: 1, alpha: 0.8), at: CGPoint(x: 240, y: 150))
     }
 

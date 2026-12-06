@@ -5,10 +5,10 @@ import UIKit
 /// volume, wallpaper…), send messages, control HomeKit scenes and run the
 /// App Intents of every other installed app.
 ///
-/// Jarvis calls a user-created shortcut named **"Jarvis Bridge"** with a JSON
+/// Kyora calls a user-created shortcut named **"Kyora Bridge"** with a JSON
 /// payload (see docs/SHORTCUTS.ko.md for the recipe) or runs any named shortcut.
 enum ShortcutsBridge {
-    static let bridgeName = "Jarvis Bridge"
+    static let bridgeName = "Kyora Bridge"
 
     /// Run a named shortcut, optionally passing text input. Returns true if Shortcuts opened.
     @MainActor
@@ -23,15 +23,15 @@ enum ShortcutsBridge {
             items.append(URLQueryItem(name: "input", value: "text"))
             items.append(URLQueryItem(name: "text", value: input))
         }
-        items.append(URLQueryItem(name: "x-success", value: "jarvis://bridge?status=success"))
-        items.append(URLQueryItem(name: "x-error", value: "jarvis://bridge?status=error"))
-        items.append(URLQueryItem(name: "x-cancel", value: "jarvis://bridge?status=cancel"))
+        items.append(URLQueryItem(name: "x-success", value: "kyora://bridge?status=success"))
+        items.append(URLQueryItem(name: "x-error", value: "kyora://bridge?status=error"))
+        items.append(URLQueryItem(name: "x-cancel", value: "kyora://bridge?status=cancel"))
         components.queryItems = items
         guard let url = components.url else { return false }
         return await URLOpener.open(url)
     }
 
-    /// Send a structured action to the Jarvis Bridge shortcut.
+    /// Send a structured action to the Kyora Bridge shortcut.
     @MainActor
     @discardableResult
     static func bridge(action: String, _ parameters: [String: String]) async -> Bool {

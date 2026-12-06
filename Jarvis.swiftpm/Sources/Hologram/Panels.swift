@@ -108,7 +108,7 @@ struct HistoryPanel: View {
                     .font(Holo.mono(11)).foregroundStyle(Holo.cyan)
             }
             Spacer()
-            Text(ko ? "파일 앱 › Jarvis 폴더에도 저장됩니다" : "Also saved in Files › Jarvis").font(Holo.mono(9)).foregroundStyle(Holo.ice.opacity(0.5))
+            Text(ko ? "파일 앱 › Kyora 폴더에도 저장됩니다" : "Also saved in Files › Kyora").font(Holo.mono(9)).foregroundStyle(Holo.ice.opacity(0.5))
         }
     }
 
@@ -229,7 +229,7 @@ struct HelpPanel: View {
 
     private var sections: [(String, [String])] {
         ko ? [
-            ("깨우기", ["\"Wake up Jarvis\" / \"자비스 일어나\"", "비상 웨이크 버튼(화면 오른쪽 아래)", "\"잘 자\" → 대기"]),
+            ("깨우기", ["\"Wake up Kyora\" / \"쿄라 일어나\"", "비상 웨이크 버튼(화면 오른쪽 아래)", "\"잘 자\" → 대기"]),
             ("3D 설계", ["\"금색 바퀴 6개와 스포일러가 달린 빨간 스포츠카 만들어\"", "\"파란 지붕에 굴뚝 있는 이층집\" · \"탑 6개인 성\" · \"눈이 빨간 로봇\"",
                         "만든 뒤 고치기: \"바퀴를 금색으로 바꿔\" · \"굴뚝 추가해\" · \"스포일러 빼줘\" · \"다리 두 개 더\"",
                         "\"높이 2미터\" · \"나무 의자\" · \"유리 탁자\" · \"홀로그램 모드\" / \"실사 모드\""]),
@@ -240,11 +240,11 @@ struct HelpPanel: View {
                      "\"실제 사진으로 바다 영상\" · \"내레이션 넣어줘\" · \"10초\" · \"세로 영상\"", "만든 뒤 고치기: \"더 길게\" · \"밤으로 바꿔줘\" · \"3D로 바꿔줘\""]),
             ("음악·웹", ["\"아이유 노래 틀어줘\" · \"일시정지\" · \"다음 곡\"", "\"서울 날씨 검색해줘\" · \"브라우저 열어\""]),
             ("기기", ["\"카카오톡 열어줘\" · \"손전등 켜\" · \"밝기 50%\"", "\"5분 타이머\" · \"오전 7시 알람\" · \"엄마한테 전화해\"",
-                     "\"와이파이 꺼\" (Jarvis Bridge 단축어 필요)"]),
+                     "\"와이파이 꺼\" (Kyora Bridge 단축어 필요)"]),
             ("대화·설정", ["\"심층 사고 켜\" · \"천천히 말해\" · \"목소리 루이스로 바꿔\"", "\"마이크 꺼\" · \"음성 꺼\" · \"기록 보여줘\" · \"신경망 보여줘\"",
                          "말하는 도중에 말씀하시면 즉시 멈추고 새 요청을 듣습니다"]),
         ] : [
-            ("Wake", ["\"Wake up Jarvis\"", "Emergency wake button (bottom right)", "\"Go to sleep\" → standby"]),
+            ("Wake", ["\"Wake up Kyora\"", "Emergency wake button (bottom right)", "\"Go to sleep\" → standby"]),
             ("3D design", ["\"Design a red sports car with six gold wheels and a spoiler\"", "\"A two-storey house with a blue roof and a chimney\" · \"A castle with 6 towers\"",
                            "Refine it: \"Make the wheels gold\" · \"Add a chimney\" · \"Remove the spoiler\" · \"Two more legs\"",
                            "\"2 metres tall\" · \"a wooden chair\" · \"a glass table\" · \"Hologram mode\" / \"Realistic mode\""]),
@@ -255,7 +255,7 @@ struct HelpPanel: View {
                        "\"A video of the ocean with real photos\" · \"With narration\" · \"10 seconds\" · \"Vertical\"", "Then: \"Make it longer\" · \"Now at night\" · \"Make it 3D\""]),
             ("Music & web", ["\"Play Bohemian Rhapsody\" · \"Pause\" · \"Next song\"", "\"Search for the best ramen in Seoul\" · \"Open the browser\""]),
             ("Device", ["\"Open KakaoTalk\" · \"Torch on\" · \"Brightness 50%\"", "\"Timer for 5 minutes\" · \"Alarm at 7am\" · \"Call mum\"",
-                        "\"Turn off Wi-Fi\" (needs the Jarvis Bridge shortcut)"]),
+                        "\"Turn off Wi-Fi\" (needs the Kyora Bridge shortcut)"]),
             ("Conversation", ["\"Deep think on\" · \"Speak slower\" · \"Use the Lewis voice\"", "\"Mute the mic\" · \"Text only\" · \"Show history\" · \"Show the neural core\"",
                               "Speak while I'm talking to interrupt me with a new request"]),
         ]

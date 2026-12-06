@@ -44,9 +44,10 @@ struct JarvisApp: App {
         return width > 0 ? CGFloat(width) : .infinity
     }
 
-    /// jarvis://wake · jarvis://ask?text=… · jarvis://open3d · jarvis://bridge?status=…
+    /// kyora://wake · kyora://ask?text=… · kyora://open3d · kyora://bridge?status=…
     private func handle(_ url: URL) {
-        guard url.scheme == "jarvis" else { return }
+        // kyora:// (and the older jarvis:// links in shortcuts made before the rename).
+        guard url.scheme == "kyora" || url.scheme == "jarvis" else { return }
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         switch url.host {
         case "wake":
@@ -64,7 +65,7 @@ struct JarvisApp: App {
             jarvis.sleep()
         case "bridge":
             let status = items.first(where: { $0.name == "status" })?.value ?? "success"
-            jarvis.statusNote = "Jarvis Bridge: \(status)"
+            jarvis.statusNote = "Kyora Bridge: \(status)"
         default:
             jarvis.wake(source: .shortcut)
         }

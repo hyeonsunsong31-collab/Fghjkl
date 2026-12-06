@@ -4,7 +4,7 @@ import Foundation
 /// its data on the device and exposes `window.__app.selfTest()`.
 enum AppsOne {
     static let todo = #"""
-    /* To-do list — add, tick off, filter, search and keep. Made by Jarvis. */
+    /* To-do list — add, tick off, filter, search and keep. Made by Kyora. */
     (function () {
       'use strict';
       var A = App;
@@ -120,7 +120,7 @@ enum AppsOne {
     """#
 
     static let calculator = #"""
-    /* Calculator — keypad, keyboard and history, with its own safe parser (no eval). Made by Jarvis. */
+    /* Calculator — keypad, keyboard and history, with its own safe parser (no eval). Made by Kyora. */
     (function () {
       'use strict';
       var A = App, C = A.config;
@@ -330,7 +330,7 @@ enum AppsOne {
     """#
 
     static let timer = #"""
-    /* Timer — countdown, stopwatch with laps and a focus (pomodoro) timer. Made by Jarvis. */
+    /* Timer — countdown, stopwatch with laps and a focus (pomodoro) timer. Made by Kyora. */
     (function () {
       'use strict';
       var A = App, C = A.config;
@@ -490,7 +490,7 @@ enum AppsOne {
     """#
 
     static let notes = #"""
-    /* Notes — write, find and keep notes on the device; save one as a text file. Made by Jarvis. */
+    /* Notes — write, find and keep notes on the device; save one as a text file. Made by Kyora. */
     (function () {
       'use strict';
       var A = App;

@@ -45,7 +45,7 @@ enum VideoNarrator {
     @MainActor
     private static func neural(_ text: String) async -> [Float] {
         do {
-            return try await KokoroEngine.shared.synthesize(text, voice: "bm_george", speed: 0.95)
+            return try await KokoroEngine.shared.synthesize(text, voice: KokoroEngine.defaultVoice, speed: 0.95)
         } catch {
             return []
         }

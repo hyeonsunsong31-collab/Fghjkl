@@ -2,7 +2,7 @@ import Foundation
 
 /// What one utterance's voice sounds like, in a few numbers: the long-term shape of its
 /// spectrum (mean mel-cepstrum, which follows the speaker's vocal tract rather than the words)
-/// and its pitch. Used to tell the voice that usually talks to Jarvis from other voices in the
+/// and its pitch. Used to tell the voice that usually talks to Kyora from other voices in the
 /// room (another person, the television), never to identify anyone.
 struct VoiceFeatures: Codable, Equatable {
     /// Mean mel-cepstral coefficients c1…c12 (c0, the loudness, is left out).
@@ -287,8 +287,8 @@ enum VoiceAnalyzer {
     }
 }
 
-/// The voice that talks to Jarvis, learned from utterances known to be the user's (the wake
-/// phrase, speech that names Jarvis, push-to-talk): a running mean and variance of each number.
+/// The voice that talks to Kyora, learned from utterances known to be the user's (the wake
+/// phrase, speech that names Kyora, push-to-talk): a running mean and variance of each number.
 struct VoiceProfile: Codable, Equatable {
     var count = 0
     var mean: [Double] = []

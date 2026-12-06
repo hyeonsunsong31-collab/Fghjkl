@@ -98,7 +98,7 @@ enum DeviceControls {
     static func scheduleTimer(seconds: Int, language: DetectedLanguage) async -> Bool {
         guard seconds > 0, await requestNotificationPermission() else { return false }
         let content = UNMutableNotificationContent()
-        content.title = "Jarvis"
+        content.title = "Kyora"
         content.body = language == .korean ? "타이머가 끝났습니다." : "Your timer has finished, sir."
         content.sound = .default
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(seconds), repeats: false)
@@ -109,7 +109,7 @@ enum DeviceControls {
     static func scheduleAlarm(hour: Int, minute: Int, language: DetectedLanguage) async -> Bool {
         guard await requestNotificationPermission() else { return false }
         let content = UNMutableNotificationContent()
-        content.title = "Jarvis"
+        content.title = "Kyora"
         content.body = language == .korean ? "알람 시간입니다." : "Good morning, sir. It's time."
         content.sound = .default
         var date = DateComponents()

@@ -5,7 +5,7 @@ import Darwin
 #endif
 
 /// A tiny static web server for the studio's web products, so a phone, laptop or TV on the same
-/// Wi-Fi can open what Jarvis built while the app runs (no account, no cloud, no cost).
+/// Wi-Fi can open what Kyora built while the app runs (no account, no cloud, no cost).
 final class LocalWebServer: @unchecked Sendable {
     private let queue = DispatchQueue(label: "jarvis.web-server")
     private let lock = NSLock()

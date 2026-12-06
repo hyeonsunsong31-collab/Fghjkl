@@ -25,7 +25,7 @@ enum ContextBuilder {
         let userName: String = language == .korean ? "사용자" : "User"
         for (i, m) in recent.enumerated() {
             let recency: Float = Float(i + 1) / Float(max(1, recent.count))
-            let speaker: String = m.role == .user ? userName : "Jarvis"
+            let speaker: String = m.role == .user ? userName : "Kyora"
             let text: String = speaker + ": " + String(m.text.prefix(400))
             out.append(ContextChannel(id: "msg-\(m.id)", kind: .conversation, text: text,
                                       salience: 0.5, recency: recency, encoder: encoder))

@@ -213,7 +213,7 @@ final class SceneController {
 
     private func mesh(for obj: SceneObject) -> MeshResource? {
         if obj.shape == "text" {
-            return MeshResource.generateText(obj.text ?? "Jarvis", extrusionDepth: 0.012,
+            return MeshResource.generateText(obj.text ?? "Kyora", extrusionDepth: 0.012,
                                              font: .systemFont(ofSize: 0.07, weight: .semibold),
                                              containerFrame: .zero, alignment: .center, lineBreakMode: .byWordWrapping)
         }

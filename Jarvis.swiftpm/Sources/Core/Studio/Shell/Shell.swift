@@ -51,11 +51,11 @@ final class Shell {
         self.store = store
         self.workspaceID = workspaceID
         self.host = host
-        env = ["HOME": "/", "USER": "jarvis", "SHELL": "jsh", "PATH": "(built-in)", "LANG": "en_GB.UTF-8"]
+        env = ["HOME": "/", "USER": "kyora", "SHELL": "jsh", "PATH": "(built-in)", "LANG": "en_GB.UTF-8"]
     }
 
     var prompt: String {
-        let name = store?.workspace(workspaceID)?.name ?? "jarvis"
+        let name = store?.workspace(workspaceID)?.name ?? "kyora"
         return "\(name):\(cwd)$ "
     }
 

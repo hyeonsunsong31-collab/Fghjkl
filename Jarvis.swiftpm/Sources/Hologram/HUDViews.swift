@@ -53,7 +53,7 @@ struct StatusBar: View {
     private var identity: some View {
         HStack(spacing: 6) {
             Circle().fill(Holo.phaseColor(jarvis.phase)).frame(width: 8, height: 8).holoGlow(Holo.phaseColor(jarvis.phase), radius: 6)
-            HUDLabel(text: "J.A.R.V.I.S", color: Holo.cyan, size: 12).fixedSize()
+            HUDLabel(text: "K.Y.O.R.A", color: Holo.cyan, size: 12).fixedSize()
             HUDLabel(text: BuildInfo.label, color: Holo.ice.opacity(0.55), size: 8).fixedSize()
         }
     }
@@ -69,7 +69,7 @@ struct StatusBar: View {
     private var phaseText: String {
         let ko = jarvis.currentLanguage == .korean
         switch jarvis.phase {
-        case .asleep: return ko ? "대기 · \"Wake up Jarvis\"" : "STANDBY · SAY \"WAKE UP JARVIS\""
+        case .asleep: return ko ? "대기 · \"Wake up Kyora\"" : "STANDBY · SAY \"WAKE UP KYORA\""
         case .listening: return ko ? "듣는 중" : "LISTENING"
         case .thinking: return ko ? "생각 중" : "THINKING"
         case .speaking: return ko ? "말하는 중" : "SPEAKING"

@@ -131,7 +131,7 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild \
-            -scheme Jarvis \
+            -scheme Kyora \
             -destination 'generic/platform=iOS' \
             -skipMacroValidation \
             -skipPackagePluginValidation \
@@ -202,7 +202,7 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild \
-            -scheme Jarvis \
+            -scheme Kyora \
             -destination 'generic/platform=iOS Simulator' \
             -skipMacroValidation \
             -skipPackagePluginValidation \
@@ -226,7 +226,7 @@ jobs:
           phase() { echo "==== $1 ($(date +%T))"; }
           # Screenshots are evidence, not assertions: retry a stuck capture, never fail the run on one.
           shot() { for i in 1 2 3; do t 90 xcrun simctl io "$DEVICE" screenshot "$1" && return 0; echo "screenshot $1 attempt $i failed"; sleep 5; done; return 0; }
-          xcodebuild -scheme Jarvis -destination 'generic/platform=iOS Simulator' -derivedDataPath dd \
+          xcodebuild -scheme Kyora -destination 'generic/platform=iOS Simulator' -derivedDataPath dd \
             -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO build > sim-build.log 2>&1 || (tail -50 sim-build.log; exit 1)
           APP=$(find dd/Build/Products -name "*.app" -maxdepth 3 | head -1)
           echo "app: $APP"
@@ -500,7 +500,7 @@ jobs:
             shot ../screenshot-keytaps.png
             kill $LOGPID || true
             echo "---- app log (Jarvis keyboard taps) ----"; grep -E "Jarvis keyboard|Input handled|Input event: (Request|Text field)" ../app-log-keytaps.txt | tail -12 || true
-            if grep -q "Jarvis keyboard: send (2 characters) for chat" ../app-log-keytaps.txt && grep -q "Input handled (text)" ../app-log-keytaps.txt; then
+            if grep -q "Kyora keyboard: send (2 characters) for chat" ../app-log-keytaps.txt && grep -q "Input handled (text)" ../app-log-keytaps.txt; then
               echo "REAL TAPS ON THE JARVIS KEYBOARD TYPE AND SEND ✅"
             else
               echo "REAL TAPS ON THE JARVIS KEYBOARD DID NOT TYPE AND SEND ❌"; exit 1
@@ -746,7 +746,7 @@ jobs:
         run: |
           set -x
           t() { local secs=$1; shift; perl -e 'alarm shift @ARGV; exec @ARGV' "$secs" "$@"; }
-          xcodebuild -scheme Jarvis -destination 'generic/platform=iOS Simulator' -derivedDataPath dd \
+          xcodebuild -scheme Kyora -destination 'generic/platform=iOS Simulator' -derivedDataPath dd \
             -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO \
             OTHER_SWIFT_FLAGS='$(inherited) -continue-building-after-errors' build > video-build.log 2>&1 \
             || { grep -E "error:" video-build.log | sort -u | head -80; exit 1; }

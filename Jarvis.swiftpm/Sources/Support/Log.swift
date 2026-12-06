@@ -14,13 +14,32 @@ enum Log {
     static let model = Logger(subsystem: subsystem, category: "model")
 }
 
-/// Well-known directories inside the app sandbox. `Documents/Jarvis` is visible
+/// Well-known directories inside the app sandbox. `Documents/Kyora` is visible
 /// in the Files app (UIFileSharingEnabled), so every log and artefact is accessible.
 enum JarvisPaths {
     static var documents: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     }
-    static var root: URL { ensure(documents.appendingPathComponent("Jarvis", isDirectory: true)) }
+    static var root: URL {
+        _ = movedOldFolder
+        return ensure(documents.appendingPathComponent("Kyora", isDirectory: true))
+    }
+
+    /// The folder was called "Jarvis" before the assistant became Kyora: move it once, keeping
+    /// the records, logs, projects and videos (a rename on the same disk, so instant).
+    private static let movedOldFolder: Bool = {
+        let fm = FileManager.default
+        let old: URL = documents.appendingPathComponent("Jarvis", isDirectory: true)
+        let new: URL = documents.appendingPathComponent("Kyora", isDirectory: true)
+        guard fm.fileExists(atPath: old.path) else { return false }
+        if !fm.fileExists(atPath: new.path) { return (try? fm.moveItem(at: old, to: new)) != nil }
+        // Both exist: move over whatever the new folder lacks.
+        for name in (try? fm.contentsOfDirectory(atPath: old.path)) ?? [] {
+            let target: URL = new.appendingPathComponent(name)
+            if !fm.fileExists(atPath: target.path) { try? fm.moveItem(at: old.appendingPathComponent(name), to: target) }
+        }
+        return true
+    }()
     static var logs: URL { ensure(root.appendingPathComponent("Logs", isDirectory: true)) }
     static var artifacts: URL { ensure(root.appendingPathComponent("Artifacts", isDirectory: true)) }
     static var projects: URL { ensure(root.appendingPathComponent("Projects", isDirectory: true)) }

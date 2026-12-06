@@ -5,7 +5,7 @@ import AVFoundation
 import Speech
 import os
 
-/// What Jarvis understood from one attached file.
+/// What Kyora understood from one attached file.
 struct AttachmentContent: Equatable {
     var kindName: String
     var category: FileKind.Category

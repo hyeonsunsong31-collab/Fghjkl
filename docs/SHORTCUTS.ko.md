@@ -1,6 +1,6 @@
-# Jarvis Bridge 단축어 레시피
+# Kyora Bridge 단축어 레시피
 
-iOS는 앱이 와이파이·블루투스·집중 모드 같은 시스템 설정을 직접 바꾸거나 다른 앱을 조작하는 것을 허용하지 않습니다. 대신 **단축어(Shortcuts)** 는 이런 동작을 공식적으로 지원하므로, Jarvis는 `Jarvis Bridge`라는 단축어에 JSON 명령을 보내 실행을 위임합니다.
+iOS는 앱이 와이파이·블루투스·집중 모드 같은 시스템 설정을 직접 바꾸거나 다른 앱을 조작하는 것을 허용하지 않습니다. 대신 **단축어(Shortcuts)** 는 이런 동작을 공식적으로 지원하므로, Jarvis는 `Kyora Bridge`라는 단축어에 JSON 명령을 보내 실행을 위임합니다.
 
 Jarvis가 보내는 형식(텍스트 입력):
 
@@ -17,7 +17,7 @@ Jarvis가 보내는 형식(텍스트 입력):
 
 ## 만들기 (약 5분)
 
-1. **단축어** 앱 › **+** › 이름을 정확히 **Jarvis Bridge** 로 지정.
+1. **단축어** 앱 › **+** › 이름을 정확히 **Kyora Bridge** 로 지정.
 2. 단축어 설정(ⓘ)에서 "공유 시트에 표시"는 꺼도 됩니다. 입력 유형은 **텍스트**.
 3. 다음 동작을 차례로 추가합니다.
 
@@ -51,12 +51,12 @@ Jarvis가 보내는 형식(텍스트 입력):
 
 | action | 분기 안의 동작 | Jarvis에게 말하기 |
 |---|---|---|
-| `home` | 홈 제어(Control Home) › 원하는 장면/액세서리 | "단축어 Jarvis Bridge 실행" 대신 개별 단축어를 쓰는 편이 간단합니다(아래) |
+| `home` | 홈 제어(Control Home) › 원하는 장면/액세서리 | "단축어 Kyora Bridge 실행" 대신 개별 단축어를 쓰는 편이 간단합니다(아래) |
 | `message` | 메시지 보내기(Send Message): 받는 사람 = 사전 값 `to`, 내용 = `body` | 문자 보내기는 Jarvis가 메시지 앱을 미리 채워 열어 줍니다 |
-| `wallpaper` | 사진 찾기(Jarvis Space, 최신 1) → 배경화면 설정 | "배경화면으로 저장해" 후 자동화로 처리하는 것을 권장 |
+| `wallpaper` | 사진 찾기(Kyora Space, 최신 1) → 배경화면 설정 | "배경화면으로 저장해" 후 자동화로 처리하는 것을 권장 |
 
 가장 쉬운 확장 방법은 **원하는 동작마다 단축어를 하나씩 만들고 이름을 붙이는 것**입니다. Jarvis는 "단축어 '거실 불 켜기' 실행해" / "run the shortcut 'Morning Routine'"처럼 **이름으로 어떤 단축어든 실행**할 수 있습니다. 다른 앱이 제공하는 단축어 동작(App Intents)도 이런 방식으로 모두 Jarvis가 쓸 수 있습니다.
 
-## "Wake up Jarvis" 단축어 (복습)
+## "Wake up Kyora" 단축어 (복습)
 
-`URL 열기: jarvis://wake` 하나만 넣고 이름을 **Wake up Jarvis** 로 저장하십시오. Siri·AssistiveTouch·제어 센터·자동화에서 자비스를 깨우는 데 쓰입니다. 자세한 설정은 [SETUP.ko.md](SETUP.ko.md) 2·3장을 참고하십시오.
+`URL 열기: jarvis://wake` 하나만 넣고 이름을 **Wake up Kyora** 로 저장하십시오. Siri·AssistiveTouch·제어 센터·자동화에서 쿄라를 깨우는 데 쓰입니다. 자세한 설정은 [SETUP.ko.md](SETUP.ko.md) 2·3장을 참고하십시오.

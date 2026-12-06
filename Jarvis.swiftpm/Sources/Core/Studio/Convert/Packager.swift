@@ -105,7 +105,7 @@ enum Packager {
         """
         let launcher = """
         #!/bin/sh
-        # Opens the packaged file with its default app (made by Jarvis).
+        # Opens the packaged file with its default app (made by Kyora).
         HERE="$(cd "$(dirname "$0")/../Resources/payload" && pwd)"
         exec open "$HERE/\(shellEscape(open))"
         """
@@ -134,7 +134,7 @@ enum Packager {
         }
         let script = """
         #!/bin/sh
-        # \(safe) — self-extracting package made by Jarvis. Run: sh "\(safe).sh"
+        # \(safe) — self-extracting package made by Kyora. Run: sh "\(safe).sh"
         set -e
         DEST="${JARVIS_DEST:-${TMPDIR:-/tmp}/jarvis-\(shellEscape(safe))}"
         mkdir -p "$DEST"

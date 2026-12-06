@@ -61,7 +61,7 @@ final class FastCommandExecutor {
             return CommandOutcome(success: true)
         case .stopSpeaking:
             c.speech.stop()
-            // "Stop" / "그만" while a song plays and Jarvis was not talking means the music.
+            // "Stop" / "그만" while a song plays and Kyora was not talking means the music.
             let bargeIn: Bool = Date().timeIntervalSince(c.lastSpeechInterruption) < 2
             if !bargeIn && c.music.isPlaying { _ = await c.music.pause() }
             return CommandOutcome(success: true)
@@ -107,7 +107,7 @@ final class FastCommandExecutor {
             c.deepThinkEnabled = false
             return CommandOutcome(success: true)
         case .setVoice:
-            if let v = p["voice"] { c.setEnglishVoice("bm_" + v) }
+            if let v = p["voice"] { c.setEnglishVoice("bf_" + v) }
             return CommandOutcome(success: true)
         case .speakFaster:
             c.adjustSpeechRate(faster: true)
@@ -338,7 +338,7 @@ final class FastCommandExecutor {
             return CommandOutcome(success: ok, detail: ok ? "" : (ko ? "단축어 앱을 열 수 없습니다." : "The Shortcuts app could not be opened."))
         case .systemSetting:
             let ok = await ShortcutsBridge.setSystemSetting(p["setting"] ?? "", value: p["value"] ?? "toggle")
-            return CommandOutcome(success: ok, detail: ok ? "" : (ko ? "'Jarvis Bridge' 단축어가 필요합니다. 설정의 안내를 참고해 주십시오." : "This needs the 'Jarvis Bridge' shortcut; see the guide in Settings."))
+            return CommandOutcome(success: ok, detail: ok ? "" : (ko ? "'Kyora Bridge' 단축어가 필요합니다. 설정의 안내를 참고해 주십시오." : "This needs the 'Kyora Bridge' shortcut; see the guide in Settings."))
         case .call:
             let (ok, detail) = await c.personal.call(p["contact"] ?? "")
             if !ok { c.offerLink(URLOpener.lastRefused, title: ko ? "탭하여 전화 걸기" : "Tap to call") }

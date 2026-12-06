@@ -19,7 +19,7 @@ extension JarvisController {
                 let labels = summary.labels.prefix(4).map { $0.name }.joined(separator: ",")
                 Log.agent.info("Vision test: text='\(text, privacy: .public)' codes='\(codes, privacy: .public)' colours=\(colours, privacy: .public) labels=\(labels, privacy: .public)")
             }
-            // 2) "What's on my screen?" reads Jarvis' own screen.
+            // 2) "What's on my screen?" reads Kyora's own screen.
             let reply1 = await self.ask("what's on my screen")
             Log.agent.info("Vision test: screen reply='\(String(reply1.prefix(200)), privacy: .public)'")
             // 3) Screen sharing during the conversation (window snapshots in CI: no system prompt).
@@ -36,10 +36,10 @@ extension JarvisController {
             Log.agent.info("Vision test: sharing=\(sharing, privacy: .public) live=\(live, privacy: .public) watching=\(watching, privacy: .public)")
             _ = await self.ask("stop sharing")
             Log.agent.info("Vision test: stopped=\(!self.screenShare.isSharing, privacy: .public)")
-            // 4) The camera: the simulator has none, so Jarvis must say so (not fail silently).
+            // 4) The camera: the simulator has none, so Kyora must say so (not fail silently).
             let reply2 = await self.ask("what do you see?")
             Log.agent.info("Vision test: camera reply='\(String(reply2.prefix(200)), privacy: .public)'")
-            // 5) The self-check: everything Jarvis depends on, repaired where possible.
+            // 5) The self-check: everything Kyora depends on, repaired where possible.
             let spoken = await self.ask("run a self check")
             let report: String = self.messages.last(where: { $0.role == .assistant && $0.text.hasPrefix("Self-check:") })?.text ?? ""
             let lines: Int = report.split(separator: "\n").count
@@ -81,7 +81,7 @@ extension JarvisController {
         }
     }
 
-    /// Submit like the user and return Jarvis' reply (waits up to 30 s).
+    /// Submit like the user and return Kyora's reply (waits up to 30 s).
     private func ask(_ text: String) async -> String {
         let before = messages.count
         submit(text, modality: .text)
@@ -115,7 +115,7 @@ enum VisionTestImage {
             ctx.cgContext.fillEllipse(in: CGRect(x: 700, y: 330, width: 240, height: 240))
             let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.boldSystemFont(ofSize: 66), .foregroundColor: UIColor.black]
             ("JARVIS VISION 42" as NSString).draw(at: CGPoint(x: 40, y: 50), withAttributes: attributes)
-            ("안녕하세요 자비스" as NSString).draw(at: CGPoint(x: 40, y: 150), withAttributes: attributes)
+            ("안녕하세요 쿄라" as NSString).draw(at: CGPoint(x: 40, y: 150), withAttributes: attributes)
             if let qr = qr("https://example.com/jarvis") { qr.draw(in: CGRect(x: 60, y: 290, width: 300, height: 300)) }
         }
         return image.cgImage

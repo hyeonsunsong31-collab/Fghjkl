@@ -2,7 +2,7 @@ import SwiftUI
 import WebKit
 import Observation
 
-/// Jarvis' own web browser with full agentic control: navigate, search, read
+/// Kyora's own web browser with full agentic control: navigate, search, read
 /// page text, click, fill forms, scroll and save downloads as artefacts.
 /// (Safari itself cannot be scripted by other apps; this browser can.)
 @MainActor

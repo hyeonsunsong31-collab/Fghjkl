@@ -3,12 +3,12 @@ import UIKit
 /// Launch installed apps by name (Korean or English) through their URL schemes.
 /// iOS does not allow listing installed apps; this catalog covers popular apps
 /// in Korea and worldwide plus Apple's own apps. Unknown apps fall back to an
-/// App Store search, and anything else can be routed through the Jarvis Bridge shortcut.
+/// App Store search, and anything else can be routed through the Kyora Bridge shortcut.
 enum AppCatalog {
     struct Entry {
         let names: [String]
         let url: String
-        /// Website used when iOS will not open the app itself (shown in Jarvis' browser).
+        /// Website used when iOS will not open the app itself (shown in Kyora's browser).
         var web: String? = nil
         /// The app's name as people write it ("YouTube", not "youtube").
         var display: String {
@@ -126,7 +126,7 @@ enum AppCatalog {
                                   : "\(entry.display) doesn't seem to be installed, or iOS wouldn't let me check.")
             }
             return .failed(ko ? "iOS가 Swift Playground 안에서 \(entry.display) 앱을 여는 것을 허용하지 않았습니다. TestFlight로 설치한 Jarvis에서는 바로 열립니다."
-                              : "iOS didn't let me open \(entry.display) from inside Swift Playground; it opens directly when Jarvis is installed through TestFlight.")
+                              : "iOS didn't let me open \(entry.display) from inside Swift Playground; it opens directly when Kyora is installed through TestFlight.")
         }
         let term = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? name
         if let store = URL(string: "itms-apps://search.itunes.apple.com/WebObjects/MZSearch.woa/wa/search?media=software&term=\(term)"),

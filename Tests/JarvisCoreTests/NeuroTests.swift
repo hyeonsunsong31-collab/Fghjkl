@@ -340,7 +340,7 @@ final class BrainTests: XCTestCase {
     func input(_ text: String, g: Float = 0, intent: IntentClass? = nil) -> BrainInput {
         BrainInput(text: text, language: LanguageDetector.detect(text).language, isVoice: false,
                    grammarConfidence: g, grammarIntent: intent,
-                   channels: [ContextChannel(id: "c1", kind: .conversation, text: "User: hello Jarvis", recency: 0.9)],
+                   channels: [ContextChannel(id: "c1", kind: .conversation, text: "User: hello Kyora", recency: 0.9)],
                    body: BodyState(), deepThinkAvailable: false)
     }
 

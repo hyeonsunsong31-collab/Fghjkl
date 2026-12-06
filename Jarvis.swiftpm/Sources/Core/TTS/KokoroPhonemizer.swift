@@ -65,7 +65,7 @@ final class KokoroPhonemizer {
     static let maxTokens = 128
 
     static let specials: [String: String] = [
-        "jarvis": "ʤˈɑːvɪs", "a": "ɐ", "ipad": "ˈIpad", "iphone": "ˈIfQn", "ios": "ˌIˌQˈɛs", "ai": "ˌAˈI",
+        "kyora": "kiˈɔːɹə", "jarvis": "ʤˈɑːvɪs", "a": "ɐ", "ipad": "ˈIpad", "iphone": "ˈIfQn", "ios": "ˌIˌQˈɛs", "ai": "ˌAˈI",
         "usdz": "jˌuːˌɛsdˌiːzˈɛd", "wi-fi": "wˈIfI", "wifi": "wˈIfI", "kakaotalk": "kˈɑːkaʊtˌɔːk",
         "okay": "ˌQkˈA", "ok": "ˌQkˈA", "sir": "sˈɜː"
     ]

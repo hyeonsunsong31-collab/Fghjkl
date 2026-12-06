@@ -1,6 +1,6 @@
 import Foundation
 
-/// The Windows (x64) launcher Jarvis puts in front of a package to make a real .exe.
+/// The Windows (x64) launcher Kyora puts in front of a package to make a real .exe.
 ///
 /// Built from `tools/exe-stub/stub.c` with `tools/exe-stub/build.sh` (mingw-w64, no C runtime,
 /// deterministic output). Running the .exe restores the packaged files and opens the main one

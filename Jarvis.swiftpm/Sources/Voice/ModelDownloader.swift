@@ -2,7 +2,7 @@ import Foundation
 
 /// Downloads model files (Hugging Face repos, GitHub raw files) with byte-level
 /// progress. Used once for Kokoro and the optional Deep-Think model; after that
-/// Jarvis is fully offline.
+/// Kyora is fully offline.
 final class ModelDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     struct Item: Hashable {
         let url: URL

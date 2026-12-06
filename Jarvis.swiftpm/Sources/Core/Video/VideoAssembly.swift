@@ -181,7 +181,7 @@ enum VideoAssembly {
         var clean: String = String(title.filter { !refused.contains($0) })
         clean = clean.trimmingCharacters(in: .whitespacesAndNewlines)
         if clean.count > 60 { clean = String(clean.prefix(60)).trimmingCharacters(in: .whitespaces) }
-        if clean.isEmpty { clean = "Jarvis video" }
+        if clean.isEmpty { clean = "Kyora video" }
         return f.string(from: date) + " " + clean
     }
 

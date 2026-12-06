@@ -2,7 +2,7 @@ import AVFoundation
 import os
 
 /// Owns the single `AVAudioEngine` shared by microphone capture and speech
-/// playback. Voice-processing I/O (echo cancellation) is enabled so Jarvis can
+/// playback. Voice-processing I/O (echo cancellation) is enabled so Kyora can
 /// keep listening while it speaks — the basis of barge-in — and all speech is
 /// played through the same engine so the canceller knows what to remove.
 ///
@@ -30,7 +30,7 @@ final class AudioEngineHub: @unchecked Sendable {
 
     /// User preference: echo cancellation (voice-processing I/O). **Off by default**: on some
     /// devices it leaves the microphone silent or keeps the engine from starting, and listening
-    /// must work everywhere. Jarvis' own voice is filtered out by the voice gate instead; the
+    /// must work everywhere. Kyora's own voice is filtered out by the voice gate instead; the
     /// option stays in Settings.
     static let voiceProcessingKey = "JarvisVoiceProcessing"
     static var voiceProcessingPreferred: Bool {
@@ -373,6 +373,13 @@ final class AudioEngineHub: @unchecked Sendable {
         onQueue { self.schedule(buffer, generation: gen, completion: completion) }
     }
 
+    /// Any PCM buffer as mono floats at the playback rate (any thread), e.g. to colour it first.
+    func playbackSamples(_ buffer: AVAudioPCMBuffer) -> [Float] {
+        let ready: AVAudioPCMBuffer? = buffer.format == playbackFormat ? buffer : Self.convert(buffer, to: playbackFormat)
+        guard let ready, ready.frameLength > 0, let channel = ready.floatChannelData else { return [] }
+        return Array(UnsafeBufferPointer(start: channel[0], count: Int(ready.frameLength)))
+    }
+
     /// Queue any PCM buffer, converted to the playback format when needed (any thread).
     func play(buffer: AVAudioPCMBuffer, completion: (() -> Void)? = nil) {
         let ready: AVAudioPCMBuffer?
@@ -434,7 +441,7 @@ final class AudioEngineHub: @unchecked Sendable {
         }
         if !player.isPlaying { player.play() }
         // Safety net: if playback stalls (callbacks never arrive), report "drained" anyway
-        // so Jarvis does not stay in the speaking state forever.
+        // so Kyora does not stay in the speaking state forever.
         let duration: Double = Double(buffer.frameLength) / max(1, buffer.format.sampleRate)
         expectedDrain = max(Date(), expectedDrain).addingTimeInterval(duration)
         let deadline = expectedDrain.addingTimeInterval(2)

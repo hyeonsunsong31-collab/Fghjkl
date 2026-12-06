@@ -2,7 +2,7 @@
 import SwiftUI
 import UIKit
 
-/// Floating window while Jarvis looks: the live camera with what it understands, and the shared
+/// Floating window while Kyora looks: the live camera with what it understands, and the shared
 /// screen. Controls: flip camera, send the current view to the chat, collapse, stop.
 struct VisionWindow: View {
     @Environment(JarvisController.self) private var jarvis
