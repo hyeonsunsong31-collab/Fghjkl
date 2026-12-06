@@ -31,8 +31,14 @@ struct BenchTask: Equatable, Sendable {
 enum CodingBench {
     /// Bump when the tasks change, so results of different task sets are never compared.
     static let version: Int = 1
-    /// Repair rounds after the first answer (using failing public examples only).
-    static let repairRounds: Int = 2
+    /// Repair rounds after the first answer (using failing public examples only): six answers
+    /// in all, the same budget as the studio's coding agent (`CodeAgent.run`, six rounds).
+    static let repairRounds: Int = 5
+    /// Sampling temperature per answer: careful first, then more varied so a repeated mistake
+    /// is not simply written again.
+    static let temperatures: [Double] = [0.2, 0.35, 0.5, 0.7, 0.5, 0.35]
+    /// The answer that starts over from scratch instead of patching the previous code.
+    static let freshStartRound: Int = 3
     /// Loop iterations allowed per test case before the run counts as hung.
     static let loopLimit: Int = 3_000_000
 
@@ -46,7 +52,7 @@ enum CodingBench {
 
     /// What the model is asked: the task, the signature and the public examples. A repair round
     /// adds the previous code and the example it failed.
-    static func prompt(for task: BenchTask, previous: String? = nil, failure: String? = nil) -> String {
+    static func prompt(for task: BenchTask, previous: String? = nil, failure: String? = nil, freshStart: Bool = false) -> String {
         var lines: [String] = []
         lines.append("Write this JavaScript function.")
         lines.append("Task: " + task.prompt)
@@ -58,7 +64,10 @@ enum CodingBench {
         if !task.banned.isEmpty {
             lines.append("Do not use: " + task.banned.joined(separator: ", ") + ".")
         }
-        if let previous, let failure {
+        if freshStart, let failure {
+            lines.append("")
+            lines.append("Earlier attempts were wrong (" + failure + "). Think again about the task and the examples, then write a new solution from scratch.")
+        } else if let previous, let failure {
             lines.append("")
             lines.append("Your previous answer was:")
             lines.append("```javascript\n" + previous + "\n```")
@@ -343,7 +352,7 @@ enum CodingBench {
 
     /// One task end to end: ask, check on the examples, repair from the examples, then score on
     /// the hidden tests. `ask` sends a prompt to the on-device model and returns its answer.
-    static func solve(_ task: BenchTask, ask: (String) async -> String?, evaluate: (String) -> String?) async -> TaskResult {
+    static func solve(_ task: BenchTask, ask: (String, Double) async -> String?, evaluate: (String) -> String?) async -> TaskResult {
         let started: Date = Date()
         var code: String = ""
         var answers: Int = 0
@@ -352,7 +361,9 @@ enum CodingBench {
         var previous: String?
         var failure: String?
         for round in 0...repairRounds {
-            guard let answer = await ask(prompt(for: task, previous: previous, failure: failure)) else {
+            let fresh: Bool = round == freshStartRound
+            let temperature: Double = temperatures[Swift.min(round, temperatures.count - 1)]
+            guard let answer = await ask(prompt(for: task, previous: previous, failure: failure, freshStart: fresh), temperature) else {
                 note = "the model gave no answer"
                 break
             }

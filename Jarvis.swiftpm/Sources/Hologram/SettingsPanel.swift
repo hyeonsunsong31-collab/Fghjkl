@@ -227,8 +227,8 @@ struct SettingsPanel: View {
                 .font(Holo.mono(11, .bold)).buttonStyle(.bordered).tint(Holo.cyan)
             }
             if !stats.message.isEmpty { Text(stats.message).font(Holo.mono(10)).foregroundStyle(Holo.amber) }
-            Text(ko ? "JavaScript 과제 24개(쉬움·보통·어려움 각 8개)를 기기 안 모델이 직접 풀고, 모델이 보지 못한 숨겨진 테스트 146개로 채점합니다. 모델은 문제와 예시만 보며 틀리면 예시로만 두 번까지 고칩니다. 숫자는 이 측정에서만 나오며 손으로 넣은 값이 없습니다. Opus 5.5 같은 클라우드 모델은 실행하지 않으므로 비교 수치는 표시하지 않습니다."
-                    : "24 JavaScript tasks (8 easy, 8 medium, 8 hard) are solved by the on-device model and scored by 146 hidden tests it never sees. It gets the task and examples only, and may fix its answer twice from the examples. Every number comes from this measurement; none is written in by hand. No cloud model such as Opus 5.5 is run, so no comparison with one is shown.")
+            Text(ko ? "JavaScript 과제 24개(쉬움·보통·어려움 각 8개)를 기기 안 모델이 직접 풀고, 모델이 보지 못한 숨겨진 테스트 146개로 채점합니다. 모델은 문제와 예시만 보며, 틀리면 예시로만 다섯 번까지 고칩니다(스튜디오 코딩 에이전트와 같은 최대 6번). 숫자는 이 측정에서만 나오며 손으로 넣은 값이 없습니다. Opus 5.5 같은 클라우드 모델은 실행하지 않으므로 비교 수치는 표시하지 않습니다."
+                    : "24 JavaScript tasks (8 easy, 8 medium, 8 hard) are solved by the on-device model and scored by 146 hidden tests it never sees. It gets the task and examples only, and may fix its answer up to five times from the examples (the same six-answer budget as the studio's coding agent). Every number comes from this measurement; none is written in by hand. No cloud model such as Opus 5.5 is run, so no comparison with one is shown.")
                 .font(.system(size: 11, design: .rounded)).foregroundStyle(Holo.ice.opacity(0.6))
         }
         .onAppear { stats.measureIfNeeded(deepThink: jarvis.deepThink, korean: ko) }

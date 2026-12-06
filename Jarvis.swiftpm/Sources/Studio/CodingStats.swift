@@ -71,9 +71,9 @@ final class CodingStats {
             for task in CodingBench.tasks {
                 if Task.isCancelled { break }
                 self?.current = task.id
-                let result: CodingBench.TaskResult = await CodingBench.solve(task, ask: { (prompt: String) async -> String? in
-                    if useApple { return await BenchModel.askApple(prompt) }
-                    return await BenchModel.askDeepThink(prompt, engine: deepThink)
+                let result: CodingBench.TaskResult = await CodingBench.solve(task, ask: { (prompt: String, temperature: Double) async -> String? in
+                    if useApple { return await BenchModel.askApple(prompt, temperature: temperature) }
+                    return await BenchModel.askDeepThink(prompt, temperature: temperature, engine: deepThink)
                 }, evaluate: BenchModel.evaluate)
                 results.append(result)
                 self?.done = results.count
@@ -104,10 +104,10 @@ final class CodingStats {
 
 /// The model calls and the JavaScript engine, off the main actor.
 enum BenchModel {
-    static func askApple(_ prompt: String) async -> String? {
+    static func askApple(_ prompt: String, temperature: Double) async -> String? {
         let session = LanguageModelSession(instructions: CodingBench.instructions)
         do {
-            return try await session.respond(to: prompt, options: GenerationOptions(temperature: 0.2, maximumResponseTokens: 1200)).content
+            return try await session.respond(to: prompt, options: GenerationOptions(temperature: temperature, maximumResponseTokens: 1200)).content
         } catch {
             Log.agent.error("Coding stats: model error \(error.localizedDescription, privacy: .public)")
             return nil
@@ -115,9 +115,9 @@ enum BenchModel {
     }
 
     @MainActor
-    static func askDeepThink(_ prompt: String, engine: DeepThinkEngine) async -> String? {
+    static func askDeepThink(_ prompt: String, temperature: Double, engine: DeepThinkEngine) async -> String? {
         let request = LLMRequest(userText: CodingBench.instructions + "\n\n" + prompt, language: .english, context: [], withTools: false,
-                                 temperature: 0.2, maxTokens: 1200, verbosity: 1, correction: nil)
+                                 temperature: Float(temperature), maxTokens: 1200, verbosity: 1, correction: nil)
         return try? await engine.respond(request, onText: { _ in }).reply
     }
 

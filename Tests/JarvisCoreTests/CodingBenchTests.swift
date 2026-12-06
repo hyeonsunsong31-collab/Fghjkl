@@ -129,8 +129,10 @@ final class CodingBenchTests: XCTestCase {
         var prompts: [String] = []
         let wrong: String = "```javascript\nfunction rle(s){ return s; }\n```"
         let right: String = "```javascript\n" + (BenchReference.solutions["run-length"] ?? "") + "\n```"
-        let result = await CodingBench.solve(task, ask: { (p: String) async -> String? in
+        var temperatures: [Double] = []
+        let result = await CodingBench.solve(task, ask: { (p: String, temperature: Double) async -> String? in
             prompts.append(p)
+            temperatures.append(temperature)
             return prompts.count == 1 ? wrong : right
         }, evaluate: evaluate)
         XCTAssertTrue(result.passed)
@@ -138,9 +140,27 @@ final class CodingBenchTests: XCTestCase {
         XCTAssertEqual(result.answers, 2)
         XCTAssertEqual(result.testsPassed, task.tests.count)
         XCTAssertTrue(prompts[1].contains("Your previous answer was"))
+        XCTAssertEqual(temperatures, [0.2, 0.35])
         for p in prompts {
             for hidden in task.tests { XCTAssertFalse(p.contains(hidden.args), "hidden test \(hidden.args) leaked") }
         }
+    }
+
+    /// Always wrong: six answers, one of them a fresh start, never a hidden test in a prompt.
+    func testSixAnswersWithAFreshStart() async throws {
+        try requireNode()
+        let task: BenchTask = try XCTUnwrap(CodingBench.tasks.first { $0.id == "roman" })
+        var prompts: [String] = []
+        let result = await CodingBench.solve(task, ask: { (p: String, _: Double) async -> String? in
+            prompts.append(p)
+            return "```javascript\nfunction romanToInt(s){ return 0; }\n```"
+        }, evaluate: evaluate)
+        XCTAssertFalse(result.passed)
+        XCTAssertEqual(result.answers, 6)
+        XCTAssertEqual(prompts.count, 6)
+        XCTAssertTrue(prompts[3].contains("from scratch"))
+        XCTAssertFalse(prompts[3].contains("Your previous answer was"))
+        for p in prompts { for hidden in task.tests { XCTAssertFalse(p.contains(hidden.args)) } }
     }
 
     func testRunSummary() {
