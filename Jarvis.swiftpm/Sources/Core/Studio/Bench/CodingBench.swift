@@ -312,6 +312,19 @@ enum CodingBench {
         }
     }
 
+    /// Proves the scorer itself works in this JavaScript engine before any measurement: a
+    /// right answer must pass, a wrong one must fail and an endless loop must stop. Uses a
+    /// made-up task that is not part of the benchmark.
+    static func scorerWorks(evaluate: (String) -> String?) -> Bool {
+        let probe = BenchTask(id: "scorer-check", tier: .easy, function: "add", signature: "function add(a, b)", prompt: "Add a and b.",
+                              examples: [BenchCase(args: "[1,2]", expected: "3")],
+                              tests: [BenchCase(args: "[2,3]", expected: "5"), BenchCase(args: "[-1,1]", expected: "0")])
+        let right: Bool = score(code: "function add(a, b) { return a + b; }", task: probe, evaluate: evaluate).allPassed
+        let wrong: Bool = score(code: "function add(a, b) { return a - b; }", task: probe, evaluate: evaluate).allPassed
+        let loop: CaseReport = score(code: "function add(a, b) { while (true) {} }", task: probe, evaluate: evaluate)
+        return right && !wrong && !loop.allPassed && (loop.failure?.contains("loop limit") ?? false)
+    }
+
     /// Scores one candidate on the hidden tests with `evaluate` (a JavaScript engine).
     static func score(code: String, task: BenchTask, evaluate: (String) -> String?) -> CaseReport {
         if let broken = ruleBroken(code, task: task) {

@@ -108,6 +108,13 @@ final class CodingBenchTests: XCTestCase {
         XCTAssertEqual(CodingBench.guardLoops("a.forEach(x => x); obj.while = 1;"), "a.forEach(x => x); obj.while = 1;")
     }
 
+    func testScorerSelfCheck() throws {
+        try requireNode()
+        XCTAssertTrue(CodingBench.scorerWorks(evaluate: evaluate))
+        // A broken engine (no result) must not pass the check.
+        XCTAssertFalse(CodingBench.scorerWorks { _ in nil })
+    }
+
     func testExtractCode() {
         XCTAssertEqual(CodingBench.extractCode("Here:\n```javascript\nfunction f(){return 1;}\n```\nDone."), "function f(){return 1;}")
         XCTAssertEqual(CodingBench.extractCode("```\nfunction g(){}\n```"), "function g(){}")

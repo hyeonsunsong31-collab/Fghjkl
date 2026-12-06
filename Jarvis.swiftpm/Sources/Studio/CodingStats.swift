@@ -56,6 +56,12 @@ final class CodingStats {
                              : "No on-device language model to measure (turn on Apple Intelligence or download the Deep-Think model)."
             return
         }
+        // Never record a score from a broken scorer.
+        guard CodingBench.scorerWorks(evaluate: BenchModel.evaluate) else {
+            message = korean ? "채점기 자체 점검에 실패해 측정하지 않았습니다." : "The scorer failed its own check, so nothing was measured."
+            Log.agent.error("Coding stats: scorer self-check failed")
+            return
+        }
         running = true
         done = 0
         message = ""
