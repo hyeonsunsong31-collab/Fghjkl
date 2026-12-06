@@ -231,12 +231,16 @@ struct AddresseeDetector: Codable, Equatable {
                 cueKeys.append("remembered")
             }
         }
-        let ranked: [String] = f.keys
-            .map { (key: $0, weight: abs((weights[$0] ?? 0) * (f[$0] ?? 0))) }
-            .filter { $0.weight > 0.3 }
-            .sorted { $0.weight > $1.weight }
-            .map(\.key)
-        cueKeys += ranked
+        // A plain loop: the chained map/filter/sorted version took seconds to type-check.
+        var weighted: [(key: String, weight: Double)] = []
+        for key in f.keys {
+            let w: Double = Double(weights[key] ?? 0)
+            let v: Double = Double(f[key] ?? 0)
+            let weight: Double = Swift.abs(w * v)
+            if weight > 0.3 { weighted.append((key: key, weight: weight)) }
+        }
+        weighted.sort { (a: (key: String, weight: Double), b: (key: String, weight: Double)) -> Bool in a.weight > b.weight }
+        for item in weighted { cueKeys.append(item.key) }
         let cues: [String] = Array(cueKeys.prefix(3))
         return Verdict(directed: directed, probability: p, cues: cues, features: f, otherAddressee: a.otherAddressee, namedJarvis: named)
     }

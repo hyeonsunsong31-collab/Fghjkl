@@ -5,26 +5,48 @@ import UIKit
 struct JarvisApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
-    @State private var jarvis = JarvisController.shared
+    /// Built right after the first frame (behind `LaunchView`), never before it: a slow start
+    /// then shows Kyora's own start screen instead of a blank one, and iPadOS cannot end the
+    /// app for failing to draw in time.
+    @State private var jarvis: JarvisController?
+    /// A kyora:// link that arrived while Kyora was still starting.
+    @State private var pendingURL: URL?
+
+    init() {
+        LaunchTimer.markAppStart()
+    }
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                // CI: emulate a narrow window (the Swift Playground preview pane, Split View).
-                .frame(maxWidth: Self.testWidth)
-                .environment(jarvis)
-                // The hidden system volume slider (the only way an app can set the volume) needs
-                // a window: the app's own one. No other window is ever created.
-                .background(WindowReader { window in
-                    DeviceControls.installVolumeView(in: window)
-                    KeyboardWatcher.shared.start(window: window)
-                    let size = window.bounds.size
-                    InputDiagnostics.shared.note("Window \(Int(size.width))×\(Int(size.height)) pt")
-                })
-                .onOpenURL { url in handle(url) }
-                .onAppear { jarvis.start() }
+            Group {
+                if let jarvis {
+                    RootView()
+                        // CI: emulate a narrow window (the Swift Playground preview pane, Split View).
+                        .frame(maxWidth: Self.testWidth)
+                        .environment(jarvis)
+                        // The hidden system volume slider (the only way an app can set the volume) needs
+                        // a window: the app's own one. No other window is ever created.
+                        .background(WindowReader { window in
+                            DeviceControls.installVolumeView(in: window)
+                            KeyboardWatcher.shared.start(window: window)
+                            let size = window.bounds.size
+                            InputDiagnostics.shared.note("Window \(Int(size.width))×\(Int(size.height)) pt")
+                        })
+                        .onAppear {
+                            jarvis.start()
+                            LaunchTimer.markReady()
+                        }
+                } else {
+                    LaunchView()
+                        .task { await buildController() }
+                }
+            }
+            .onOpenURL { url in
+                if let jarvis { handle(url, jarvis: jarvis) } else { pendingURL = url }
+            }
         }
         .onChange(of: scenePhase) { _, phase in
+            guard let jarvis else { return }
             switch phase {
             case .active:
                 // First launch starts everything; every return to the foreground re-checks listening.
@@ -45,7 +67,23 @@ struct JarvisApp: App {
     }
 
     /// kyora://wake · kyora://ask?text=… · kyora://open3d · kyora://bridge?status=…
-    private func handle(_ url: URL) {
+    /// Builds the controller once the start screen is on the display.
+    @MainActor
+    private func buildController() async {
+        LaunchTimer.markFirstFrame()
+        // Let the start screen reach the display before the heavy work begins.
+        try? await Task.sleep(nanoseconds: 60_000_000)
+        let started: Date = Date()
+        let controller: JarvisController = JarvisController.shared
+        LaunchTimer.markController(seconds: Date().timeIntervalSince(started))
+        jarvis = controller
+        if let url = pendingURL {
+            pendingURL = nil
+            handle(url, jarvis: controller)
+        }
+    }
+
+    private func handle(_ url: URL, jarvis: JarvisController) {
         // kyora:// (and the older jarvis:// links in shortcuts made before the rename).
         guard url.scheme == "kyora" || url.scheme == "jarvis" else { return }
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -107,3 +145,23 @@ struct WindowReader: UIViewRepresentable {
         }
     }
 }
+
+/// Kyora's own start screen: drawn on the first frame, while the controller is being built.
+struct LaunchView: View {
+    var body: some View {
+        ZStack {
+            Color(red: 0.02, green: 0.05, blue: 0.10).ignoresSafeArea()
+            VStack(spacing: 14) {
+                Text("K.Y.O.R.A")
+                    .font(.system(size: 34, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Color(red: 0.0, green: 0.9, blue: 1.0))
+                Text("Starting · 시작하는 중")
+                    .font(.system(size: 14, design: .monospaced))
+                    .foregroundStyle(Color.white.opacity(0.7))
+                ProgressView()
+                    .tint(Color(red: 0.0, green: 0.9, blue: 1.0))
+            }
+        }
+    }
+}
+

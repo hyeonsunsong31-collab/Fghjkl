@@ -228,45 +228,58 @@ enum CodingBench {
     /// A self-contained JavaScript program: defines the candidate, runs it on `cases` with a
     /// deep comparison (numbers to 1e-9) and evaluates to a JSON report string.
     static func program(code: String, task: BenchTask, cases: [BenchCase]) -> String {
-        let list: String = "[" + cases.map { "[" + $0.args + "," + $0.expected + "]" }.joined(separator: ",") + "]"
-        let fn: String = task.function
-        return """
-        (function(){
-        var __lg = 0;
-        function __g(){ if (++__lg > \(loopLimit)) throw new Error("loop limit reached (endless loop?)"); return true; }
-        function __eq(a, b){
-          if (typeof a === "number" && typeof b === "number") { if (a !== a && b !== b) return true; return Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b)); }
-          if (Array.isArray(a) || Array.isArray(b)) { if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false; for (var i = 0; i < a.length; i++) { if (!__eq(a[i], b[i])) return false; } return true; }
-          if (a && b && typeof a === "object" && typeof b === "object") { var ka = Object.keys(a).sort(), kb = Object.keys(b).sort(); if (!__eq(ka, kb)) return false; for (var j = 0; j < ka.length; j++) { if (!__eq(a[ka[j]], b[ka[j]])) return false; } return true; }
-          return a === b;
+        var list: String = "["
+        for (i, c) in cases.enumerated() {
+            if i > 0 { list += "," }
+            list += "[" + c.args + "," + c.expected + "]"
         }
-        var __cases = \(list);
-        var __out = { defined: false, passed: [], failure: null };
-        var __fn;
-        try {
-          __fn = (function(){
-        \(guardLoops(code))
-        ;
-            return typeof \(fn) === "function" ? \(fn) : undefined;
-          })();
-        } catch (e) { __out.failure = "the code does not run: " + e; return JSON.stringify(__out); }
-        if (typeof __fn !== "function") { __out.failure = "there is no function named \(fn)"; return JSON.stringify(__out); }
-        __out.defined = true;
-        for (var c = 0; c < __cases.length; c++) {
-          var args = JSON.parse(JSON.stringify(__cases[c][0]));
-          var ok = false, got;
-          __lg = 0;
-          try { got = __fn.apply(null, args); ok = __eq(got, __cases[c][1]); } catch (e) { got = "an error: " + e; }
-          __out.passed.push(ok);
-          if (!ok && __out.failure === null) {
-            var shown; try { shown = JSON.stringify(got); } catch (e2) { shown = String(got); }
-            __out.failure = "\(fn)(" + JSON.stringify(__cases[c][0]).slice(1, -1) + ") gave " + shown + " but should give " + JSON.stringify(__cases[c][1]);
-          }
-        }
-        return JSON.stringify(__out);
-        })()
-        """
+        list += "]"
+        // Placeholders instead of string interpolation: a long interpolated literal took
+        // seconds to type-check.
+        var p: String = programTemplate
+        p = p.replacingOccurrences(of: "__LIMIT__", with: String(loopLimit))
+        p = p.replacingOccurrences(of: "__CASES__", with: list)
+        p = p.replacingOccurrences(of: "__FN__", with: task.function)
+        p = p.replacingOccurrences(of: "__CODE__", with: guardLoops(code))
+        return p
     }
+
+    private static let programTemplate: String = """
+    (function(){
+    var __lg = 0;
+    function __g(){ if (++__lg > __LIMIT__) throw new Error("loop limit reached (endless loop?)"); return true; }
+    function __eq(a, b){
+      if (typeof a === "number" && typeof b === "number") { if (a !== a && b !== b) return true; return Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b)); }
+      if (Array.isArray(a) || Array.isArray(b)) { if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false; for (var i = 0; i < a.length; i++) { if (!__eq(a[i], b[i])) return false; } return true; }
+      if (a && b && typeof a === "object" && typeof b === "object") { var ka = Object.keys(a).sort(), kb = Object.keys(b).sort(); if (!__eq(ka, kb)) return false; for (var j = 0; j < ka.length; j++) { if (!__eq(a[ka[j]], b[ka[j]])) return false; } return true; }
+      return a === b;
+    }
+    var __cases = __CASES__;
+    var __out = { defined: false, passed: [], failure: null };
+    var __fn;
+    try {
+      __fn = (function(){
+    __CODE__
+    ;
+        return typeof __FN__ === "function" ? __FN__ : undefined;
+      })();
+    } catch (e) { __out.failure = "the code does not run: " + e; return JSON.stringify(__out); }
+    if (typeof __fn !== "function") { __out.failure = "there is no function named __FN__"; return JSON.stringify(__out); }
+    __out.defined = true;
+    for (var c = 0; c < __cases.length; c++) {
+      var args = JSON.parse(JSON.stringify(__cases[c][0]));
+      var ok = false, got;
+      __lg = 0;
+      try { got = __fn.apply(null, args); ok = __eq(got, __cases[c][1]); } catch (e) { got = "an error: " + e; }
+      __out.passed.push(ok);
+      if (!ok && __out.failure === null) {
+        var shown; try { shown = JSON.stringify(got); } catch (e2) { shown = String(got); }
+        __out.failure = "__FN__(" + JSON.stringify(__cases[c][0]).slice(1, -1) + ") gave " + shown + " but should give " + JSON.stringify(__cases[c][1]);
+      }
+    }
+    return JSON.stringify(__out);
+    })()
+    """
 
     struct CaseReport: Equatable {
         var passed: [Bool]

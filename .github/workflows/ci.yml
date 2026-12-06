@@ -277,6 +277,7 @@ jobs:
           kill $LOGPID || true
           echo "---- app log (agent) ----"; grep -E "Script command|agent|space3d" ../app-log.txt | tail -60 || true
           if t 60 xcrun simctl spawn "$DEVICE" launchctl list | grep -q "$BUNDLE"; then echo "APP STILL RUNNING ✅"; else echo "APP NOT RUNNING ❌"; fi
+          echo "---- launch timing ----"; grep -m1 -o "Launch: start screen.*" ../app-log.txt || echo "launch timing not logged"
           t 60 xcrun simctl terminate "$DEVICE" "$BUNDLE" || true
           phase "2b confirmation, music, apps"
           # 2b) Yes/no confirmation, the requested song, and opening an app (web fallback when

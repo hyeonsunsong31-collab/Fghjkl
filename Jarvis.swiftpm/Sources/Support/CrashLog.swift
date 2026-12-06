@@ -91,6 +91,21 @@ enum CrashLog {
         }
     }
 
+    /// The last `bytes` of a file, without reading the rest (the previous session's stderr can
+    /// grow large over a long session, and reading it whole slowed every launch).
+    static func tail(of url: URL, bytes: Int) -> Data? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let size = try? handle.seekToEnd() else { return nil }
+        let start: UInt64 = size > UInt64(bytes) ? size - UInt64(bytes) : 0
+        do {
+            try handle.seek(toOffset: start)
+            return try handle.readToEnd()
+        } catch {
+            return nil
+        }
+    }
+
     /// Standard error goes to Logs/stderr.txt from now on (the previous session's file is kept as
     /// stderr-previous.txt); returns the previous session's Swift fatal-error lines, if any.
     private static func captureStandardError() -> String? {
@@ -101,8 +116,8 @@ enum CrashLog {
         if manager.fileExists(atPath: current.path) {
             try? manager.removeItem(at: previous)
             try? manager.moveItem(at: current, to: previous)
-            if let data = try? Data(contentsOf: previous) {
-                let text = String(decoding: data.suffix(64_000), as: UTF8.self)
+            if let data = CrashLog.tail(of: previous, bytes: 64_000) {
+                let text = String(decoding: data, as: UTF8.self)
                 let lines: [String] = text.split(separator: "\n").map { String($0) }
                     .filter { CrashLog.isSwiftTrapMessage($0) }
                 if !lines.isEmpty { fatal = lines.suffix(3).joined(separator: "\n") }

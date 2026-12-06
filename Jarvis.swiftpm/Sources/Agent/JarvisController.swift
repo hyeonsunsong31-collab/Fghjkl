@@ -127,8 +127,9 @@ final class JarvisController {
     @ObservationIgnored private var readContents: [UUID: AttachmentContent] = [:]
     @ObservationIgnored private var localCopies: [UUID: URL] = [:]
     @ObservationIgnored private var unreadable: Set<UUID> = []
-    let web = WebAgent()
-    let music = MusicService()
+    // Each owns a WKWebView (which starts web processes): made on first use, not at launch.
+    @ObservationIgnored lazy var web = WebAgent()
+    @ObservationIgnored lazy var music = MusicService()
     @ObservationIgnored let personal = PersonalDataTools()
     @ObservationIgnored let appleFM = AppleFMEngine()
     let deepThink = DeepThinkEngine()
@@ -153,23 +154,28 @@ final class JarvisController {
     @ObservationIgnored var lastInteraction = Date()
 
     private init() {
+        var mark: Date = Date()
         let brain = Brain()
         // A damaged saved brain must not end every launch: if loading it ever does, the next
         // launch starts with a fresh one (and says so).
         if StartupGuard.run("brain memory") { try? brain.load(from: JarvisPaths.brain) }
         self.brain = brain
+        LaunchTimer.step("brain", since: &mark)
         fallback.brain = brain
         restoreSettings()
+        LaunchTimer.step("settings", since: &mark)
         ToolRegistry.shared.controller = self
         wireServices()
         wireStudio()
         wireVideo()
         wireVision()
+        LaunchTimer.step("wiring", since: &mark)
         if let checkpoint = records.latestUnfinishedCheckpoint() {
             var wf = checkpoint.workflow
             wf.markInterrupted()
             interruptedWorkflow = wf
         }
+        LaunchTimer.step("checkpoint", since: &mark)
     }
 
     // MARK: Startup

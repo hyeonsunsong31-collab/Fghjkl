@@ -60,11 +60,11 @@ struct PixelImage: Equatable {
         }
         let a: Int = Int(c.3)
         let ia: Int = 255 - a
-        rgba[i] = UInt8((Int(c.0) * a + Int(rgba[i]) * ia) / 255)
-        rgba[i + 1] = UInt8((Int(c.1) * a + Int(rgba[i + 1]) * ia) / 255)
-        rgba[i + 2] = UInt8((Int(c.2) * a + Int(rgba[i + 2]) * ia) / 255)
+        rgba[i] = rasterBlend(Int(c.0), Int(rgba[i]), a, ia)
+        rgba[i + 1] = rasterBlend(Int(c.1), Int(rgba[i + 1]), a, ia)
+        rgba[i + 2] = rasterBlend(Int(c.2), Int(rgba[i + 2]), a, ia)
         let da: Int = Int(rgba[i + 3])
-        rgba[i + 3] = UInt8(Swift.min(255, a + da * ia / 255))
+        rgba[i + 3] = rasterAlpha(a, da, ia)
     }
 
     mutating func plot(_ x: Int, _ y: Int, _ c: VColor) { plot(x, y, c.bytes) }
@@ -91,10 +91,10 @@ struct PixelImage: Equatable {
                         buf[i + 2] = b.2
                         buf[i + 3] = 255
                     } else {
-                        buf[i] = UInt8((Int(b.0) * a + Int(buf[i]) * ia) / 255)
-                        buf[i + 1] = UInt8((Int(b.1) * a + Int(buf[i + 1]) * ia) / 255)
-                        buf[i + 2] = UInt8((Int(b.2) * a + Int(buf[i + 2]) * ia) / 255)
-                        buf[i + 3] = UInt8(Swift.min(255, a + Int(buf[i + 3]) * ia / 255))
+                        buf[i] = rasterBlend(Int(b.0), Int(buf[i]), a, ia)
+                        buf[i + 1] = rasterBlend(Int(b.1), Int(buf[i + 1]), a, ia)
+                        buf[i + 2] = rasterBlend(Int(b.2), Int(buf[i + 2]), a, ia)
+                        buf[i + 3] = rasterAlpha(a, Int(buf[i + 3]), ia)
                     }
                     i += 4
                 }
@@ -232,10 +232,10 @@ struct PixelImage: Equatable {
                                     dp[di + 2] = UInt8(b)
                                     dp[di + 3] = 255
                                 } else {
-                                    dp[di] = UInt8((r * a + Int(dp[di]) * ia) / 255)
-                                    dp[di + 1] = UInt8((g * a + Int(dp[di + 1]) * ia) / 255)
-                                    dp[di + 2] = UInt8((b * a + Int(dp[di + 2]) * ia) / 255)
-                                    dp[di + 3] = UInt8(Swift.min(255, a + Int(dp[di + 3]) * ia / 255))
+                                    dp[di] = rasterBlend(r, Int(dp[di]), a, ia)
+                                    dp[di + 1] = rasterBlend(g, Int(dp[di + 1]), a, ia)
+                                    dp[di + 2] = rasterBlend(b, Int(dp[di + 2]), a, ia)
+                                    dp[di + 3] = rasterAlpha(a, Int(dp[di + 3]), ia)
                                 }
                             }
                         }
@@ -314,9 +314,9 @@ struct PixelImage: Equatable {
                 let a: Int = Int(buf[i + 3])
                 if a < 255 {
                     let ia: Int = 255 - a
-                    buf[i] = UInt8((Int(buf[i]) * a + Int(b.0) * ia) / 255)
-                    buf[i + 1] = UInt8((Int(buf[i + 1]) * a + Int(b.1) * ia) / 255)
-                    buf[i + 2] = UInt8((Int(buf[i + 2]) * a + Int(b.2) * ia) / 255)
+                    buf[i] = rasterBlend(Int(buf[i]), Int(b.0), a, ia)
+                    buf[i + 1] = rasterBlend(Int(buf[i + 1]), Int(b.1), a, ia)
+                    buf[i + 2] = rasterBlend(Int(buf[i + 2]), Int(b.2), a, ia)
                     buf[i + 3] = 255
                 }
                 i += 4
@@ -407,3 +407,18 @@ enum Dither {
         return a.mixed(b, pick / s)
     }
 }
+
+// Small typed helpers: the same arithmetic written inline took the compiler a quarter of a
+// second per line to type-check.
+@inline(__always)
+func rasterBlend(_ source: Int, _ destination: Int, _ a: Int, _ ia: Int) -> UInt8 {
+    let v: Int = (source * a + destination * ia) / 255
+    return UInt8(clamping: v)
+}
+
+@inline(__always)
+func rasterAlpha(_ a: Int, _ destination: Int, _ ia: Int) -> UInt8 {
+    let v: Int = a + destination * ia / 255
+    return UInt8(clamping: Swift.min(255, v))
+}
+
