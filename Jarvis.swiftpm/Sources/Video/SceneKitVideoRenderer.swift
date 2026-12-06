@@ -200,8 +200,11 @@ final class SceneKitVideoRenderer {
         if l.fogDensity > 0.0001 {
             next.fogColor = Self.uiColor(environment.fog)
             next.fogStartDistance = 0
-            next.fogEndDistance = CGFloat(Swift.min(3 / l.fogDensity, 2500))
-            next.fogDensityExponent = 0.6
+            // Linear fog reaching full strength where the CPU renderer's exponential fog is
+            // about 90%; the HD-2D diorama keeps its distance clearer still.
+            let reach: Float = style == .hd2D ? 4 : 2.5
+            next.fogEndDistance = CGFloat(Swift.min(reach / l.fogDensity, 3000))
+            next.fogDensityExponent = 1
         }
         // Lights.
         let sun = SCNLight()

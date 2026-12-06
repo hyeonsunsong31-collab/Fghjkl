@@ -102,7 +102,7 @@ enum VideoFinish {
                     var kTilt: Float = 0
                     if tilt > 0 {
                         let d: Float = Swift.abs(v - focus)
-                        let t: Float = Swift.min(Swift.max((d - 0.18) / 0.3, 0), 1)
+                        let t: Float = Swift.min(Swift.max((d - 0.22) / 0.3, 0), 1)
                         kTilt = t * t * (3 - 2 * t) * tilt
                     }
                     let dy: Float = v - 0.5
