@@ -1279,7 +1279,9 @@ final class JarvisController {
     /// every 2 s for a minute and a half (the layout moves while typing and when the 3D space opens).
     private func logTouchTargets() {
         Task { @MainActor in
-            for _ in 0..<45 {
+            // Five minutes: the UI test's first tap can take well over a minute, and the
+            // keyboard's keys must still be reported after it finally lands.
+            for _ in 0..<150 {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 var fx = 0
                 var fy = 0
