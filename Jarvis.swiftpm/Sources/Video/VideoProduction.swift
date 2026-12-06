@@ -24,6 +24,8 @@ struct VideoResult: Codable, Identifiable, Equatable {
     var score: Int
     var credits: [String]
     var renderSeconds: Double
+    /// What was asked for, so changes still work after the app restarts.
+    var brief: VideoBrief?
 
     var url: URL { JarvisPaths.videos.appendingPathComponent(fileName) }
     var subtitlesURL: URL? { subtitleName.map { JarvisPaths.videos.appendingPathComponent($0) } }
@@ -140,7 +142,7 @@ final class VideoProduction {
         let result = VideoResult(id: UUID(), fileName: fileName, subtitleName: subtitleName, title: plan.title, style: plan.style,
                                  seconds: plan.duration, width: plan.width, height: plan.height, fps: plan.fps, created: started,
                                  request: brief.request, renderer: renderer, report: report.summary(korean: korean), passed: report.passed,
-                                 score: report.score, credits: credits, renderSeconds: Date().timeIntervalSince(started))
+                                 score: report.score, credits: credits, renderSeconds: Date().timeIntervalSince(started), brief: brief)
         if let t = thumbnail, let jpeg = UIImage(cgImage: t).jpegData(compressionQuality: 0.8) {
             try? jpeg.write(to: result.thumbnailURL)
         }
@@ -198,8 +200,11 @@ final class VideoProduction {
         let look: Look3D = Look3D.forStyle(plan.style)
 
         do {
+            var frameSeconds: Double = 0
+            var encodeSeconds: Double = 0
             for index in 0..<total {
                 try Task.checkCancellation()
+                let frameStarted = Date()
                 let t: Double = Double(index) / Double(plan.fps)
                 let frame: VideoFrame = VideoFrame.make(plan, at: t)
                 guard let buffer = encoder.makePixelBuffer() else { throw VideoEncoderError.write("no frame buffer") }
@@ -244,7 +249,16 @@ final class VideoProduction {
                     }
                 }
 
+                let composed = Date()
                 try await encoder.append(output, index: index)
+                encodeSeconds += Date().timeIntervalSince(composed)
+                frameSeconds += Date().timeIntervalSince(frameStarted)
+                if (index + 1) % 15 == 0 || index + 1 == total {
+                    let per: String = String(format: "%.2f", frameSeconds / Double(index + 1))
+                    let enc: String = String(format: "%.2f", encodeSeconds / Double(index + 1))
+                    let gpuPart: String = gpu.map { String(format: " gpu %.2f s at %ld%%", $0.averageSeconds, Int($0.scale * 100)) } ?? ""
+                    Log.tools.info("Video: frame \(index + 1, privacy: .public)/\(total, privacy: .public) \(per, privacy: .public) s/frame (encode \(enc, privacy: .public))\(gpuPart, privacy: .public) [\(self.renderer, privacy: .public)]")
+                }
 
                 // Frames for the quality check, the thumbnail and the preview.
                 let wantSample: Bool = nextSample < sampleTimes.count && t + 0.5 / Double(plan.fps) >= sampleTimes[nextSample]

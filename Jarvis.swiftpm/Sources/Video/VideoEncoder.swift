@@ -102,12 +102,22 @@ final class VideoEncoder {
         return status == kCVReturnSuccess ? buffer : nil
     }
 
-    /// Appends frame number `index`; the sound is kept half a second ahead of the picture so
-    /// the writer can interleave them.
+    /// Appends frame number `index`. The sound goes in about a second ahead of the picture,
+    /// but only as far as the writer takes it: it holds one track back until the other
+    /// catches up, so waiting on the sound here could block both for good.
     func append(_ buffer: CVPixelBuffer, index: Int) async throws {
         let seconds: Double = Double(index) / Double(fps)
-        try await appendAudio(until: seconds + 0.5)
-        try await waitUntilReady(videoInput)
+        try appendAudioWhileReady(until: seconds + 1.0, chunks: Int.max)
+        let started = Date()
+        while !videoInput.isReadyForMoreMediaData {
+            try checkWriter()
+            // The writer may be waiting for more sound to interleave with the picture.
+            try appendAudioWhileReady(until: Double.greatestFiniteMagnitude, chunks: 1)
+            try await Task.sleep(nanoseconds: 5_000_000)
+            if Date().timeIntervalSince(started) > 180 {
+                throw VideoEncoderError.write("the encoder stopped accepting frames")
+            }
+        }
         let time = CMTime(value: CMTimeValue(index), timescale: CMTimeScale(fps))
         if !adaptor.append(buffer, withPresentationTime: time) {
             throw VideoEncoderError.write(writer.error?.localizedDescription ?? "frame \(index)")
@@ -116,8 +126,20 @@ final class VideoEncoder {
 
     /// Closes the file. Returns its address once every byte is written.
     func finish() async throws -> URL {
-        try await appendAudio(until: Double.greatestFiniteMagnitude)
         videoInput.markAsFinished()
+        // The rest of the sound: nothing holds it back once the picture is complete.
+        let started = Date()
+        while let a = audio, audioFramesWritten < a.frames {
+            try checkWriter()
+            if audioInput?.isReadyForMoreMediaData == true {
+                try appendAudioWhileReady(until: Double.greatestFiniteMagnitude, chunks: 16)
+            } else {
+                try await Task.sleep(nanoseconds: 5_000_000)
+            }
+            if Date().timeIntervalSince(started) > 180 {
+                throw VideoEncoderError.write("the encoder stopped accepting sound")
+            }
+        }
         audioInput?.markAsFinished()
         let w: AVAssetWriter = writer
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
@@ -136,32 +158,30 @@ final class VideoEncoder {
 
     // MARK: Sound
 
-    private func waitUntilReady(_ input: AVAssetWriterInput) async throws {
-        var waited: Int = 0
-        while !input.isReadyForMoreMediaData {
-            if writer.status == .failed || writer.status == .cancelled {
-                throw VideoEncoderError.write(writer.error?.localizedDescription ?? "writer stopped")
-            }
-            if Task.isCancelled { throw CancellationError() }
-            try await Task.sleep(nanoseconds: 2_000_000)
-            waited += 1
-            if waited > 15_000 { throw VideoEncoderError.write("the encoder stopped accepting data") }
+    private func checkWriter() throws {
+        if writer.status == .failed || writer.status == .cancelled {
+            throw VideoEncoderError.write(writer.error?.localizedDescription ?? "writer stopped")
         }
+        if Task.isCancelled { throw CancellationError() }
     }
 
-    private func appendAudio(until seconds: Double) async throws {
+    /// Appends sound up to `seconds` (or `chunks` pieces of it) while the writer accepts it,
+    /// without waiting.
+    private func appendAudioWhileReady(until seconds: Double, chunks limit: Int) throws {
         guard let input = audioInput, let a = audio else { return }
-        let target: Int = seconds >= Double(a.frames) / Double(a.sampleRate) ? a.frames : Int(seconds * Double(a.sampleRate))
-        while audioFramesWritten < target {
+        let end: Double = Double(a.frames) / Double(a.sampleRate)
+        let target: Int = seconds >= end ? a.frames : Int(seconds * Double(a.sampleRate))
+        var appended: Int = 0
+        while audioFramesWritten < target && appended < limit && input.isReadyForMoreMediaData {
             let count: Int = Swift.min(4096, target - audioFramesWritten)
             guard let sample = makeAudioSample(a, start: audioFramesWritten, count: count) else {
                 throw VideoEncoderError.write("audio buffer")
             }
-            try await waitUntilReady(input)
             if !input.append(sample) {
                 throw VideoEncoderError.write(writer.error?.localizedDescription ?? "audio")
             }
             audioFramesWritten += count
+            appended += 1
         }
     }
 

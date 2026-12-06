@@ -81,10 +81,44 @@ final class SceneKitVideoRenderer {
             }
         }
         applyLights()
-        let image: UIImage = renderer.snapshot(atTime: frame.time, with: CGSize(width: width, height: height), antialiasingMode: .multisampling4X)
+        let started = Date()
+        let size = CGSize(width: Swift.max(16, Int(Double(width) * scale)), height: Swift.max(16, Int(Double(height) * scale)))
+        let image: UIImage = renderer.snapshot(atTime: frame.time, with: size, antialiasingMode: .multisampling2X)
+        let seconds: Double = Date().timeIntervalSince(started)
+        adapt(seconds)
         guard let cg = image.cgImage else { return nil }
         meter(cg, damping: 0.5)
         return cg
+    }
+
+    /// Part of the video size the GPU draws at (the compositor enlarges it smoothly).
+    private(set) var scale: Double = 1
+    private var recent: [Double] = []
+    /// Seconds per GPU frame, averaged over the frames drawn so far.
+    private(set) var averageSeconds: Double = 0
+    private var frames: Int = 0
+
+    /// A slow GPU (an old iPad, a virtual machine) draws smaller pictures rather than taking
+    /// minutes per video: half size above 0.6 s a frame, a third above 1.5 s.
+    private func adapt(_ seconds: Double) {
+        frames += 1
+        averageSeconds += (seconds - averageSeconds) / Double(frames)
+        recent.append(seconds)
+        if recent.count > 3 { recent.removeFirst() }
+        guard recent.count == 3 else { return }
+        let mean: Double = recent.reduce(0, +) / 3
+        var next: Double = scale
+        if mean > 1.5 && scale > 0.34 {
+            next = Swift.max(scale * 0.5, 0.34)
+        } else if mean > 0.6 && scale > 0.5 {
+            next = 0.5
+        }
+        if next != scale {
+            let before: String = String(format: "%.2f", mean)
+            Log.tools.info("Video: the GPU takes \(before, privacy: .public) s a frame; drawing at \(Int(next * 100), privacy: .public)% size")
+            scale = next
+            recent.removeAll()
+        }
     }
 
     /// The exposure the compositor should give the sky, in the light's units.
@@ -174,10 +208,10 @@ final class SceneKitVideoRenderer {
         sun.type = .directional
         sun.color = Self.uiColor(environment.sunColor)
         sun.castsShadow = true
-        sun.shadowMode = .deferred
-        sun.shadowRadius = 3
-        sun.shadowSampleCount = 8
-        sun.shadowMapSize = CGSize(width: 2048, height: 2048)
+        sun.shadowMode = .forward
+        sun.shadowRadius = 2
+        sun.shadowSampleCount = 4
+        sun.shadowMapSize = CGSize(width: 1024, height: 1024)
         sun.shadowColor = UIColor(white: 0, alpha: environment.interior ? 0.35 : 0.5)
         sun.automaticallyAdjustsShadowProjection = true
         sun.maximumShadowDistance = 80
@@ -210,6 +244,7 @@ final class SceneKitVideoRenderer {
         if let level = s3d.waterLevel {
             let floor = SCNFloor()
             floor.reflectivity = style == .realistic ? 0.3 : 0.18
+            floor.reflectionResolutionScaleFactor = 0.5
             floor.reflectionFalloffEnd = 40
             let m = SCNMaterial()
             m.diffuse.contents = Self.uiColor(environment.water)

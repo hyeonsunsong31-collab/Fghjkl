@@ -152,7 +152,7 @@ struct LiveArcCore: View {
 
     var body: some View {
         let speaking: Bool = jarvis.phase == .speaking
-        ArcCore(phase: jarvis.phase, level: speaking ? 0.6 : jarvis.inputLevel, size: size, paused: jarvis.typing)
+        ArcCore(phase: jarvis.phase, level: speaking ? 0.6 : jarvis.inputLevel, size: size, paused: jarvis.hudPaused)
     }
 }
 
@@ -161,7 +161,7 @@ struct LiveWaveform: View {
     @Environment(JarvisController.self) private var jarvis
 
     var body: some View {
-        HoloWaveform(level: jarvis.inputLevel, color: Holo.phaseColor(jarvis.phase), paused: jarvis.typing)
+        HoloWaveform(level: jarvis.inputLevel, color: Holo.phaseColor(jarvis.phase), paused: jarvis.hudPaused)
     }
 }
 

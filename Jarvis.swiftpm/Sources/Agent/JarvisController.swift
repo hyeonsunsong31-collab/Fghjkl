@@ -1113,6 +1113,9 @@ final class JarvisController {
         if on && !hands.isRunning { handTrackingEnabled = false }
     }
 
+    /// The HUD's animations rest while typing and while a video is made (the GPU is busy).
+    var hudPaused: Bool { typing || VideoStudio.shared.isWorking }
+
     func showPanel(_ panel: Panel?) {
         withAnimation(.spring(duration: 0.35)) { activePanel = panel }
     }

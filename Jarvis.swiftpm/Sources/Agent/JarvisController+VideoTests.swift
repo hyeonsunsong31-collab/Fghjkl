@@ -12,11 +12,11 @@ extension JarvisController {
             guard let self else { return }
             let studio = VideoStudio.shared
             let cases: [(String, VideoBrief.Style)] = [
-                ("make a 3 second 3D animation of a fox running in a forest at 480p", .toon3D),
-                ("make a 3 second realistic video of a car driving through a city at night at 480p", .realistic),
-                ("make a 3 second HD-2D video of a knight walking to a castle at 480p", .hd2D),
-                ("make a 3 second pixel art video of a cat chasing a ball in a meadow at 480p", .pixel2D),
-                ("make a 3 second 2D cartoon video of a dog playing on a beach with narration at 480p", .flat2D),
+                ("make a 2 second 3D animation of a fox running in a forest at 480p 24 fps", .toon3D),
+                ("make a 2 second realistic video of a car driving through a city at night at 480p 24 fps", .realistic),
+                ("make a 2 second HD-2D video of a knight walking to a castle at 480p 24 fps", .hd2D),
+                ("make a 2 second pixel art video of a cat chasing a ball in a meadow at 480p 24 fps", .pixel2D),
+                ("make a 3 second 2D cartoon video of a dog playing on a beach with narration at 480p 24 fps", .flat2D),
             ]
             for (text, style) in cases {
                 self.submit(text, modality: .text)
@@ -29,7 +29,7 @@ extension JarvisController {
             let night: Bool = studio.plan?.shots.allSatisfy { $0.timeOfDay == "night" } ?? false
             Log.agent.info("Video test: edit night=\(night, privacy: .public) style=\(edited?.style.rawValue ?? "none", privacy: .public)")
             // Real photographs from the open archives (the runner has internet).
-            self.submit("make a 3 second video of ocean waves with real photos at 480p", modality: .text)
+            self.submit("make a 2 second video of ocean waves with real photos at 480p 24 fps", modality: .text)
             let photos: VideoResult? = await Self.waitForVideo(studio)
             await Self.logVideo(photos, expected: "photographs", studio: studio)
             Log.agent.info("Video test: credits=\(photos?.credits.count ?? 0, privacy: .public)")

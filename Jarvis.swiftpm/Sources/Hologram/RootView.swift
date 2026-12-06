@@ -33,9 +33,9 @@ struct RootView: View {
                     if jarvis.handTrackingEnabled { HandOverlay().ignoresSafeArea() }
                 } else {
                     // Decoration pauses while typing so the keyboard always gets the main thread.
-                    HexBackdrop(paused: jarvis.typing)
+                    HexBackdrop(paused: jarvis.hudPaused)
                 }
-                Scanlines(paused: jarvis.typing).ignoresSafeArea()
+                Scanlines(paused: jarvis.hudPaused).ignoresSafeArea()
 
                 VStack(spacing: 10) {
                     StatusBar()

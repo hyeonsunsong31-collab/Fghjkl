@@ -224,6 +224,11 @@ final class VideoStudio {
         }
         history = found.sorted { $0.created > $1.created }
         if current == nil { current = history.first }
+        // "Make it longer" after a restart still means the last video.
+        if brief == nil, let last = history.first?.brief {
+            brief = last
+            korean = last.korean
+        }
     }
 
     func delete(_ r: VideoResult) {
@@ -235,6 +240,12 @@ final class VideoStudio {
 
     func select(_ r: VideoResult) {
         current = r
+        // Changes now apply to the video chosen.
+        if !isWorking, let b = r.brief {
+            brief = b
+            korean = b.korean
+            storyboard = VideoPlanner.plan(b).storyboard(korean: b.korean)
+        }
         if let thumb = UIImage(contentsOfFile: r.thumbnailURL.path) { preview = thumb }
     }
 
