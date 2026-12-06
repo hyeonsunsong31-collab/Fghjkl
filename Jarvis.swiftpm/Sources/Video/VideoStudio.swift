@@ -41,6 +41,17 @@ final class VideoStudio {
     var isWorking: Bool { phase == .working }
     /// A video exists (or is being made) that changes can apply to.
     var hasVideo: Bool { brief != nil }
+    /// When a video was last started, finished or chosen.
+    @ObservationIgnored private var lastActivity: Date?
+
+    /// Whether a sentence without the word "video" may change the last video: while one is
+    /// being made, with the studio open, or within half an hour of the last one.
+    func acceptsEdits(panelOpen: Bool) -> Bool {
+        guard brief != nil else { return false }
+        if panelOpen || isWorking { return true }
+        guard let t = lastActivity else { return false }
+        return Date().timeIntervalSince(t) < 30 * 60
+    }
 
     init() {
         loadHistory()
@@ -101,6 +112,7 @@ final class VideoStudio {
         preview = nil
         message = ""
         photoSource = b.source != .procedural
+        lastActivity = Date()
         estimate = VideoAssembly.estimatedSeconds(p, gpu3D: VideoProduction.gpuAvailable, photos: photoSource)
         startedAt = Date()
         let production = VideoProduction(plan: p, brief: b)
@@ -161,6 +173,7 @@ final class VideoStudio {
     private func finished(_ result: VideoResult) {
         phase = .done
         progress = 1
+        lastActivity = Date()
         current = result
         history.removeAll { $0.fileName == result.fileName }
         history.insert(result, at: 0)
@@ -240,6 +253,7 @@ final class VideoStudio {
 
     func select(_ r: VideoResult) {
         current = r
+        lastActivity = Date()
         // Changes now apply to the video chosen.
         if !isWorking, let b = r.brief {
             brief = b

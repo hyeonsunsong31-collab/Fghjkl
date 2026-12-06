@@ -132,7 +132,7 @@ final class Orchestrator {
             return
         }
         // With a video just made, "make it longer" / "밤으로 바꿔줘" / "3D로" change that video.
-        if files.isEmpty, VideoStudio.shared.hasVideo,
+        if files.isEmpty, VideoStudio.shared.acceptsEdits(panelOpen: c.activePanel == .video),
            VideoRouting.isVideoEdit(text, parsed: parsed, hasVideo: true, spaceOpen: c.spaceOpen) {
             c.showPanel(.video)
             let reply: String = VideoStudio.shared.refine(text, korean: language == .korean)
