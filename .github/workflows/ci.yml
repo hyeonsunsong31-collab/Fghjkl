@@ -472,41 +472,54 @@ jobs:
             if grep -q "Input check opened" ../app-log-touch.txt; then echo "INPUT CHECK OPENS FROM THE STATUS LINE ✅"; else echo "::warning::the input check did not open from a tap on the status line"; fi
             t 60 xcrun simctl terminate "$DEVICE" "$BUNDLE" || true
 
-            # Real finger taps on the Jarvis keyboard: tap the field, then h, i and send.
-            xcrun simctl spawn "$DEVICE" log stream --level info --style compact \
-              --predicate 'subsystem == "com.jarvis.local.assistant"' > ../app-log-keytaps.txt 2>&1 &
-            LOGPID=$!
-            t 300 xcrun simctl launch "$DEVICE" "$BUNDLE" -JarvisSkipOnboarding YES -JarvisNoMic YES -JarvisResetScene YES \
-              -JarvisOwnKeyboard always -JarvisKeyboardLayout english -JarvisLogTargets YES
-            for i in $(seq 1 24); do grep -q "Touch targets:" ../app-log-keytaps.txt 2>/dev/null && break; sleep 5; done
-            TARGETS=$(grep -o "Touch targets: .*" ../app-log-keytaps.txt | tail -1)
-            FX=$(echo "$TARGETS" | sed -E 's/.*field=([0-9]+),([0-9]+).*/\1/'); FY=$(echo "$TARGETS" | sed -E 's/.*field=([0-9]+),([0-9]+).*/\2/')
-            # AXe's first tap in a run can take a minute or more (it sets itself up); a second
-            # try covers the rare tap that never returns.
-            # The keyboard can take a while to show after a slow tap: a second tap only if it
-            # is still missing 40 s later (tapping the focused field again would hide it).
-            for LIMIT in 180 90; do
-              t $LIMIT axe tap -x "$FX" -y "$FY" --udid "$DEVICE" || true
-              for i in $(seq 1 20); do grep -q "Touch targets: .*key_send=" ../app-log-keytaps.txt 2>/dev/null && break 2; sleep 2; done
+            # Real finger taps on the Kyora keyboard: tap the field, then h, i and send.
+            # On the busy CI simulator AXe sometimes never delivers a tap at all (the app stays
+            # responsive, the field is never focused): then the phase runs once more from a fresh
+            # launch. Taps that land but do not type and send still fail at once.
+            KEYTAPS_OK=0
+            for ATTEMPT in 1 2; do
+              xcrun simctl spawn "$DEVICE" log stream --level info --style compact \
+                --predicate 'subsystem == "com.jarvis.local.assistant"' > ../app-log-keytaps.txt 2>&1 &
+              LOGPID=$!
+              t 300 xcrun simctl launch "$DEVICE" "$BUNDLE" -JarvisSkipOnboarding YES -JarvisNoMic YES -JarvisResetScene YES \
+                -JarvisOwnKeyboard always -JarvisKeyboardLayout english -JarvisLogTargets YES
+              for i in $(seq 1 24); do grep -q "Touch targets:" ../app-log-keytaps.txt 2>/dev/null && break; sleep 5; done
+              # Let AXe connect before the timed taps (its first call in a phase can take minutes).
+              t 120 axe describe-ui --udid "$DEVICE" > /dev/null 2>&1 || true
+              TARGETS=$(grep -o "Touch targets: .*" ../app-log-keytaps.txt | tail -1)
+              FX=$(echo "$TARGETS" | sed -E 's/.*field=([0-9]+),([0-9]+).*/\1/'); FY=$(echo "$TARGETS" | sed -E 's/.*field=([0-9]+),([0-9]+).*/\2/')
+              # The keyboard can take a while to show after a slow tap: a second tap only if it
+              # is still missing 40 s later (tapping the focused field again would hide it).
+              for LIMIT in 180 90; do
+                t $LIMIT axe tap -x "$FX" -y "$FY" --udid "$DEVICE" || true
+                for i in $(seq 1 20); do grep -q "Touch targets: .*key_send=" ../app-log-keytaps.txt 2>/dev/null && break 2; sleep 2; done
+              done
+              for i in $(seq 1 15); do grep -q "Touch targets: .*key_send=" ../app-log-keytaps.txt 2>/dev/null && break; sleep 2; done
+              TARGETS=$(grep -o "Touch targets: .*key_send=.*" ../app-log-keytaps.txt | tail -1)
+              echo "$TARGETS"
+              if [ -n "$TARGETS" ]; then
+                for KEY in h i send; do
+                  KX=$(echo "$TARGETS" | sed -E "s/.*key_${KEY}=([0-9]+),([0-9]+).*/\1/"); KY=$(echo "$TARGETS" | sed -E "s/.*key_${KEY}=([0-9]+),([0-9]+).*/\2/")
+                  t 90 axe tap -x "$KX" -y "$KY" --udid "$DEVICE" || true
+                  sleep 1
+                done
+              fi
+              sleep 8
+              shot ../screenshot-keytaps.png
+              kill $LOGPID || true
+              echo "---- app log (Kyora keyboard taps, attempt $ATTEMPT) ----"; grep -E "Kyora keyboard|Input handled|Input event: (Request|Text field)" ../app-log-keytaps.txt | tail -12 || true
+              t 60 xcrun simctl terminate "$DEVICE" "$BUNDLE" || true
+              if grep -q "Kyora keyboard: send (2 characters) for chat" ../app-log-keytaps.txt && grep -q "Input handled (text)" ../app-log-keytaps.txt; then
+                KEYTAPS_OK=1; break
+              fi
+              if grep -q "Text field focused" ../app-log-keytaps.txt; then break; fi
+              echo "::warning::attempt $ATTEMPT: AXe's taps never reached the app (the field was not focused)"
             done
-            for i in $(seq 1 15); do grep -q "Touch targets: .*key_send=" ../app-log-keytaps.txt 2>/dev/null && break; sleep 2; done
-            TARGETS=$(grep -o "Touch targets: .*key_send=.*" ../app-log-keytaps.txt | tail -1)
-            echo "$TARGETS"
-            for KEY in h i send; do
-              KX=$(echo "$TARGETS" | sed -E "s/.*key_${KEY}=([0-9]+),([0-9]+).*/\1/"); KY=$(echo "$TARGETS" | sed -E "s/.*key_${KEY}=([0-9]+),([0-9]+).*/\2/")
-              t 90 axe tap -x "$KX" -y "$KY" --udid "$DEVICE" || true
-              sleep 1
-            done
-            sleep 8
-            shot ../screenshot-keytaps.png
-            kill $LOGPID || true
-            echo "---- app log (Jarvis keyboard taps) ----"; grep -E "Jarvis keyboard|Input handled|Input event: (Request|Text field)" ../app-log-keytaps.txt | tail -12 || true
-            if grep -q "Kyora keyboard: send (2 characters) for chat" ../app-log-keytaps.txt && grep -q "Input handled (text)" ../app-log-keytaps.txt; then
-              echo "REAL TAPS ON THE JARVIS KEYBOARD TYPE AND SEND ✅"
+            if [ "$KEYTAPS_OK" = 1 ]; then
+              echo "REAL TAPS ON THE KYORA KEYBOARD TYPE AND SEND ✅"
             else
-              echo "REAL TAPS ON THE JARVIS KEYBOARD DID NOT TYPE AND SEND ❌"; exit 1
+              echo "REAL TAPS ON THE KYORA KEYBOARD DID NOT TYPE AND SEND ❌"; exit 1
             fi
-            t 60 xcrun simctl terminate "$DEVICE" "$BUNDLE" || true
           else
             tail -20 ../axe-install.txt || true
             echo "::warning::AXe could not be installed; the real-touch test was skipped"
