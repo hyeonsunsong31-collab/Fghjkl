@@ -277,7 +277,7 @@ final class SceneKitVideoRenderer {
                 node.geometry?.materials = [material(hex: part.color, finish: finish)]
                 node.simdTransform = world
                 props.addChildNode(node)
-                if placed.outline && style == .toon3D && finish != .emissive {
+                if placed.outline && style == .toon3D && finish != .emissive && Self.wantsOutline(part, transform: placed.transform) {
                     let hull = SCNNode(geometry: geometry.copy() as? SCNGeometry)
                     hull.geometry?.materials = [outlineMaterial(width: Self.outlineWidth(for: part.size))]
                     hull.simdTransform = world
@@ -535,6 +535,19 @@ final class SceneKitVideoRenderer {
         m.setValue(NSNumber(value: Float(bucket) / 500), forKey: "outlineWidth")
         outlineMaterials[bucket] = m
         return m
+    }
+
+    /// Ink outlines suit solid parts big enough to see: tiny details and flat pieces (whose
+    /// shells sit on one side only) are left without.
+    static func wantsOutline(_ part: ModelSpec.Part, transform: RigMatrix) -> Bool {
+        let flatShapes: Set<String> = ["plane", "disc", "disk", "ring", "prism", "wedge"]
+        if flatShapes.contains(part.shape) { return false }
+        let smallest: Float = Swift.min(part.size.x, Swift.min(part.size.y, part.size.z))
+        let largest: Float = Swift.max(part.size.x, Swift.max(part.size.y, part.size.z))
+        if smallest < largest * 0.12 { return false }
+        let c0: SIMD4<Float> = transform.c0
+        let scale: Float = (c0.x * c0.x + c0.y * c0.y + c0.z * c0.z).squareRoot()
+        return largest * scale >= 0.3
     }
 
     static func outlineWidth(for size: SIMD3<Float>) -> Float {

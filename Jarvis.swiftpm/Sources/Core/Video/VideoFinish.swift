@@ -64,7 +64,8 @@ enum VideoFinish {
             if look.bloom > 0.001 {
                 // Only what is brighter than the threshold glows.
                 glow = small
-                let threshold: Float = 0.72
+                // Display values: only real highlights (lamps, sun glints, snow in sun) glow.
+                let threshold: Float = 0.85
                 var i: Int = 0
                 let n: Int = sw * sh
                 glow.withUnsafeMutableBufferPointer { (g: inout UnsafeMutableBufferPointer<Float>) in
@@ -85,7 +86,7 @@ enum VideoFinish {
         let sat: Float = look.saturation
         let contrast: Float = look.contrast
         let vignette: Float = look.vignette
-        let bloom: Float = look.bloom
+        let bloom: Float = look.bloom * 0.6
         let tilt: Float = Swift.min(look.tiltShift, 1)
         let focus: Float = Float(focusY.clamped(0.2, 0.85))
         let fw: Float = Float(w)
@@ -96,11 +97,12 @@ enum VideoFinish {
                 while y < h {
                     let row: UnsafeMutablePointer<UInt8> = px + y * bytesPerRow
                     let v: Float = Float(y) / fh
-                    // The sharp band around the subject, softening above and below.
+                    // A wide sharp band around the subject, softening towards the top and
+                    // bottom like a miniature photographed close up.
                     var kTilt: Float = 0
                     if tilt > 0 {
                         let d: Float = Swift.abs(v - focus)
-                        let t: Float = Swift.min(Swift.max((d - 0.1) / 0.22, 0), 1)
+                        let t: Float = Swift.min(Swift.max((d - 0.18) / 0.3, 0), 1)
                         kTilt = t * t * (3 - 2 * t) * tilt
                     }
                     let dy: Float = v - 0.5

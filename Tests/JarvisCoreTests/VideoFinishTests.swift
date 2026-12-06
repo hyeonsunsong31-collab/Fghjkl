@@ -37,7 +37,7 @@ final class VideoFinishTests: XCTestCase {
         var real: PixelImage = base
         VideoFinish.apply(to: &real, look: Look3D(toonBands: 0, outline: 0, specular: 0, rim: 0, saturation: 1, contrast: 1, bloom: 1,
                                                   vignette: 0, grain: 0, tiltShift: 0, linear: true), focusY: 0.5)
-        XCTAssertGreaterThan(real.color(160 + 26, 90).luminance, base.color(160 + 26, 90).luminance + 0.02)
+        XCTAssertGreaterThan(real.color(160 + 26, 90).luminance, base.color(160 + 26, 90).luminance + 0.01)
         // Vignette darkens the corners, not the middle.
         var vig: PixelImage = base
         VideoFinish.apply(to: &vig, look: Look3D(toonBands: 0, outline: 0, specular: 0, rim: 0, saturation: 1, contrast: 1, bloom: 0,
