@@ -261,29 +261,30 @@ final class SceneKitVideoRenderer {
             node.castsShadow = false
             next.rootNode.addChildNode(node)
         }
-        // Scenery, merged into a few draw calls.
+        // Scenery, merged into a few draw calls. Every part gets its whole world transform
+        // (prop × part) on a node of its own: flattening a nested hierarchy lost the props'
+        // own placement and piled them all up at the origin.
         let props = SCNNode()
         let hulls = SCNNode()
         for placed in s3d.props {
-            let holder = SCNNode()
-            holder.simdTransform = Self.matrix(placed.transform)
             for part in placed.parts {
-                let m: RigMatrix = RigMatrix.translation(part.position).times(RigMatrix.euler(degrees: part.rotation))
+                let local: RigMatrix = RigMatrix.translation(part.position).times(RigMatrix.euler(degrees: part.rotation))
+                let world: simd_float4x4 = Self.matrix(placed.transform.times(local))
                 let geometry: SCNGeometry = cachedGeometry(part)
+                let finish: Finish3D = Finish3D.from(material: part.material)
                 // Copies share the vertex data but each has its own materials.
                 let node = SCNNode(geometry: geometry.copy() as? SCNGeometry)
-                node.geometry?.materials = [material(hex: part.color, finish: Finish3D.from(material: part.material))]
-                node.simdTransform = Self.matrix(m)
-                holder.addChildNode(node)
-                if placed.outline && style == .toon3D && Finish3D.from(material: part.material) != .emissive {
+                node.geometry?.materials = [material(hex: part.color, finish: finish)]
+                node.simdTransform = world
+                props.addChildNode(node)
+                if placed.outline && style == .toon3D && finish != .emissive {
                     let hull = SCNNode(geometry: geometry.copy() as? SCNGeometry)
                     hull.geometry?.materials = [outlineMaterial(width: Self.outlineWidth(for: part.size))]
-                    hull.simdTransform = holder.simdTransform * Self.matrix(m)
+                    hull.simdTransform = world
                     hull.castsShadow = false
                     hulls.addChildNode(hull)
                 }
             }
-            props.addChildNode(holder)
         }
         next.rootNode.addChildNode(props.flattenedClone())
         if !hulls.childNodes.isEmpty { next.rootNode.addChildNode(hulls.flattenedClone()) }

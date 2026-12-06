@@ -29,6 +29,7 @@ final class VideoEncoder {
     private var audioInput: AVAssetWriterInput?
     private var audio: AudioBuffer?
     private var audioFramesWritten: Int = 0
+    private var audioFinished: Bool = false
     private var audioFormat: CMAudioFormatDescription?
 
     init(url: URL, width: Int, height: Int, fps: Int, audio: AudioBuffer?) throws {
@@ -107,7 +108,7 @@ final class VideoEncoder {
     /// catches up, so waiting on the sound here could block both for good.
     func append(_ buffer: CVPixelBuffer, index: Int) async throws {
         let seconds: Double = Double(index) / Double(fps)
-        try appendAudioWhileReady(until: seconds + 1.0, chunks: Int.max)
+        try appendAudioWhileReady(until: seconds + 2.0, chunks: Int.max)
         let started = Date()
         while !videoInput.isReadyForMoreMediaData {
             try checkWriter()
@@ -140,7 +141,10 @@ final class VideoEncoder {
                 throw VideoEncoderError.write("the encoder stopped accepting sound")
             }
         }
-        audioInput?.markAsFinished()
+        if !audioFinished {
+            audioInput?.markAsFinished()
+            audioFinished = true
+        }
         let w: AVAssetWriter = writer
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             w.finishWriting { done.resume() }
@@ -182,6 +186,12 @@ final class VideoEncoder {
             }
             audioFramesWritten += count
             appended += 1
+        }
+        // The writer must hear that the sound has ended: otherwise it keeps waiting for more
+        // sound to interleave with the last frames and stops taking pictures.
+        if audioFramesWritten >= a.frames && !audioFinished {
+            input.markAsFinished()
+            audioFinished = true
         }
     }
 
