@@ -369,6 +369,10 @@ struct CommandGrammar {
         if c.has(["brain", "neural core", "neurons", "neural network", "neural", "뇌", "신경망", "뉴런", "신경 코어"]) && (c.has(open) || c.tokens.count <= 3) {
             consider(.showBrain, 0.9)
         }
+        // The measured coding stats live in Settings.
+        if c.has(["coding stats", "coding stat", "coding score", "coding benchmark", "코딩 스탯", "코딩 점수", "코딩 실력", "코딩 벤치마크"]) {
+            consider(.openSettings, 0.95)
+        }
         if c.has(["settings", "preferences", "설정", "환경설정", "환경 설정"]) && !c.hasAnySystemSetting {
             consider(.openSettings, c.has(open) || c.tokens.count <= 2 ? 0.9 : 0.6)
         }

@@ -28,6 +28,8 @@ final class GrammarTests: XCTestCase {
         assertIntent("turn on deep think mode", .deepThinkOn)
         assertIntent("deep think off", .deepThinkOff)
         assertIntent("use the isabella voice", .setVoice)
+        assertIntent("show my vibe coding stats", .openSettings)
+        assertIntent("코딩 스탯 보여줘", .openSettings)
         assertIntent("speak faster", .speakFaster)
         assertIntent("please slow down", .speakSlower)
         assertIntent("resume the task", .resumeTask)

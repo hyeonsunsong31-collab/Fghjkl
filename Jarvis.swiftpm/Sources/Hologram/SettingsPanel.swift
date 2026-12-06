@@ -19,6 +19,7 @@ struct SettingsPanel: View {
                     listeningSection
                     addresseeSection
                     modelSection
+                    codingStatsSection
                     presenceSection
                     permissionSection
                 }
@@ -193,6 +194,51 @@ struct SettingsPanel: View {
                 if let url = URL(string: UIApplication.openSettingsURLString) { Task { await URLOpener.open(url) } }
             }
             .foregroundStyle(Holo.cyan)
+        }
+    }
+
+    // MARK: Vibe-coding stats (measured)
+
+    private var codingStatsSection: some View {
+        let stats: CodingStats = CodingStats.shared
+        return group(ko ? "바이브 코딩 스탯 (기기에서 실측)" : "Vibe-coding stats (measured on this device)") {
+            if let run = stats.last {
+                let pct: Int = Int((run.rate * 100).rounded())
+                Text(ko ? "통과 \(run.passed)/\(run.total) 과제 · \(pct)%" : "Passed \(run.passed)/\(run.total) tasks · \(pct)%")
+                    .font(Holo.mono(15, .bold)).foregroundStyle(Holo.cyan)
+                Text(ko ? "첫 답에 바로 통과 \(run.firstTry)/\(run.total) · 엔진: \(run.engine)" : "Right on the first answer \(run.firstTry)/\(run.total) · engine: \(run.engine)")
+                    .font(Holo.mono(11)).foregroundStyle(Holo.ice.opacity(0.85))
+                ForEach(BenchTask.Tier.allCases, id: \.self) { (tier: BenchTask.Tier) in
+                    let t = run.tier(tier)
+                    Text("\(tierName(tier)) \(t.passed)/\(t.total)").font(Holo.mono(11)).foregroundStyle(Holo.ice.opacity(0.8))
+                }
+                Text(run.date.formatted(date: .abbreviated, time: .shortened)).font(Holo.mono(10)).foregroundStyle(Holo.ice.opacity(0.55))
+            } else if !stats.running {
+                Text(ko ? "아직 측정 결과가 없습니다." : "Not measured yet.").font(Holo.mono(11)).foregroundStyle(Holo.ice.opacity(0.7))
+            }
+            if stats.running {
+                ProgressView(value: Double(stats.done), total: Double(CodingBench.tasks.count)).tint(Holo.cyan)
+                Text(ko ? "측정 중 \(stats.done)/\(CodingBench.tasks.count) · \(stats.current)" : "Measuring \(stats.done)/\(CodingBench.tasks.count) · \(stats.current)")
+                    .font(Holo.mono(10)).foregroundStyle(Holo.ice.opacity(0.7))
+            } else {
+                Button(stats.last == nil ? (ko ? "측정" : "Measure") : (ko ? "다시 측정" : "Measure again")) {
+                    stats.measure(deepThink: jarvis.deepThink, korean: ko)
+                }
+                .font(Holo.mono(11, .bold)).buttonStyle(.bordered).tint(Holo.cyan)
+            }
+            if !stats.message.isEmpty { Text(stats.message).font(Holo.mono(10)).foregroundStyle(Holo.amber) }
+            Text(ko ? "JavaScript 과제 24개(쉬움·보통·어려움 각 8개)를 기기 안 모델이 직접 풀고, 모델이 보지 못한 숨겨진 테스트 146개로 채점합니다. 모델은 문제와 예시만 보며 틀리면 예시로만 두 번까지 고칩니다. 숫자는 이 측정에서만 나오며 손으로 넣은 값이 없습니다. Opus 5.5 같은 클라우드 모델은 실행하지 않으므로 비교 수치는 표시하지 않습니다."
+                    : "24 JavaScript tasks (8 easy, 8 medium, 8 hard) are solved by the on-device model and scored by 146 hidden tests it never sees. It gets the task and examples only, and may fix its answer twice from the examples. Every number comes from this measurement; none is written in by hand. No cloud model such as Opus 5.5 is run, so no comparison with one is shown.")
+                .font(.system(size: 11, design: .rounded)).foregroundStyle(Holo.ice.opacity(0.6))
+        }
+        .onAppear { stats.measureIfNeeded(deepThink: jarvis.deepThink, korean: ko) }
+    }
+
+    private func tierName(_ tier: BenchTask.Tier) -> String {
+        switch tier {
+        case .easy: return ko ? "쉬움" : "Easy"
+        case .medium: return ko ? "보통" : "Medium"
+        case .hard: return ko ? "어려움" : "Hard"
         }
     }
 
