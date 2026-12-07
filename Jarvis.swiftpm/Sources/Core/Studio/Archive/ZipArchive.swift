@@ -1,4 +1,7 @@
 import Foundation
+#if os(Windows)
+import WinSDK
+#endif
 
 /// One file or folder inside a ZIP archive.
 struct ZipEntry: Equatable {
@@ -155,6 +158,9 @@ struct ZipArchive {
         // Korean Windows tools write names in CP949 without the UTF-8 flag.
         let cp949 = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.dosKorean.rawValue)))
         if let s = String(bytes: bytes, encoding: cp949) { return s }
+        #elseif os(Windows)
+        // Same on the PC: code page 949 is what the iPad decodes as dosKorean.
+        if let s = decodeWindowsCodePage(bytes, 949) { return s }
         #endif
         return String(bytes: bytes, encoding: .isoLatin1) ?? String(decoding: bytes, as: UTF8.self)
     }
@@ -365,3 +371,25 @@ enum TarArchive {
         Int(s.trimmingCharacters(in: CharacterSet(charactersIn: " \0")), radix: 8) ?? 0
     }
 }
+
+#if os(Windows)
+/// Decodes bytes in a Windows code page (949 = Korean). nil when the bytes are not valid in that
+/// code page, as `String(bytes:encoding:)` does on the iPad.
+func decodeWindowsCodePage(_ bytes: [UInt8], _ codePage: UInt32) -> String? {
+    if bytes.isEmpty { return "" }
+    guard bytes.count < Int(Int32.max) else { return nil }
+    return bytes.withUnsafeBufferPointer { (src: UnsafeBufferPointer<UInt8>) -> String? in
+        src.baseAddress!.withMemoryRebound(to: CChar.self, capacity: src.count) { (p: UnsafePointer<CChar>) -> String? in
+            let flags = DWORD(MB_ERR_INVALID_CHARS)
+            let count = MultiByteToWideChar(codePage, flags, p, Int32(src.count), nil, 0)
+            guard count > 0 else { return nil }
+            var wide = [WCHAR](repeating: 0, count: Int(count))
+            let written: Int32 = wide.withUnsafeMutableBufferPointer { (dst: inout UnsafeMutableBufferPointer<WCHAR>) -> Int32 in
+                MultiByteToWideChar(codePage, flags, p, Int32(src.count), dst.baseAddress, count)
+            }
+            guard written == count else { return nil }
+            return String(decoding: wide, as: UTF16.self)
+        }
+    }
+}
+#endif

@@ -1,0 +1,147 @@
+name: PC (Windows)
+
+# Builds and checks the Windows PC version of Kyora (everything under pc/).
+# The iPad app and its CI (ci.yml) are not touched by this workflow.
+
+on:
+  push:
+    branches: ["claude/kyora-pc-**"]
+  workflow_dispatch:
+
+concurrency:
+  group: pc-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SWIFT_BRANCH: swift-6.2.3-release
+  SWIFT_TAG: 6.2.3-RELEASE
+
+jobs:
+  core:
+    name: kyora-core.exe (original Swift Core, native x64)
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      # Test fixtures and sources must reach the build byte for byte (no CRLF rewriting).
+      - name: Keep line endings exact
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: compnerd/gha-setup-swift@main
+        with:
+          branch: ${{ env.SWIFT_BRANCH }}
+          tag: ${{ env.SWIFT_TAG }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Toolchain
+        run: |
+          swift --version
+          node --version
+      - name: Stage the package (original Core minus LM + bridge, one module)
+        run: node pc/core-host/stage.mjs
+      - name: swift build -c release
+        run: swift build -c release --package-path pc/core-host/.stage
+      - name: Package kyora-core.exe with the Swift and VC++ runtime DLLs it loads
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bin = (swift build -c release --package-path pc/core-host/.stage --show-bin-path | Select-Object -Last 1).Trim()
+          $exe = Join-Path $bin 'kyora-core.exe'
+          $out = Join-Path $PWD 'dist\core'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item $exe $out
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -property installationPath
+          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC" -Recurse -Filter dumpbin.exe |
+            Where-Object { $_.FullName -match 'Hostx64\\x64' } | Select-Object -First 1 -ExpandProperty FullName
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC" -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } |
+            Sort-Object { [version]$_.Name } -Descending |
+            ForEach-Object { Join-Path $_.FullName 'x64\Microsoft.VC143.CRT' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+          Write-Host "dumpbin: $dumpbin"; Write-Host "VC++ runtime: $crt"
+          $searchDirs = @($bin) + ($env:PATH -split ';' | Where-Object { $_ -and (Test-Path $_) })
+          $systemDirs = @("$env:WINDIR\System32", "$env:WINDIR\SysWOW64", "$env:WINDIR") | ForEach-Object { $_.ToLowerInvariant() }
+          $crtNames = '^(vcruntime140(_1)?|msvcp140(_1|_2|_atomic_wait|_codecvt_ids)?|concrt140|vccorlib140)\.dll$'
+          $seen = @{}
+          $queue = [System.Collections.Generic.Queue[string]]::new()
+          $queue.Enqueue($exe)
+          while ($queue.Count -gt 0) {
+            $file = $queue.Dequeue()
+            $deps = & $dumpbin /nologo /dependents $file | ForEach-Object { if ($_ -match '^\s+([\w\.\-]+\.dll)\s*$') { $Matches[1] } }
+            foreach ($dll in $deps) {
+              $key = $dll.ToLowerInvariant()
+              if ($seen.ContainsKey($key)) { continue }
+              $seen[$key] = $true
+              if ($key -match '^(api|ext)-ms-') { continue }
+              if ($key -match $crtNames) {
+                # App-local VC++ runtime: works on PCs without the redistributable installed.
+                $src = Join-Path $crt $dll
+                if (Test-Path $src) { Copy-Item $src $out; Write-Host "vc++    $dll" } else { throw "VC++ runtime $dll not found in $crt" }
+                continue
+              }
+              $found = $null
+              foreach ($d in $searchDirs) { $p = Join-Path $d $dll; if (Test-Path $p) { $found = $p; break } }
+              if (-not $found) { Write-Host "system  $dll (not on PATH)"; continue }
+              if ($systemDirs -contains (Split-Path $found -Parent).ToLowerInvariant()) { Write-Host "system  $dll"; continue }
+              Copy-Item $found $out
+              Write-Host "runtime $dll <- $found"
+              $queue.Enqueue($found)
+            }
+          }
+          Get-ChildItem $out | Format-Table Name, Length -AutoSize | Out-String | Write-Host
+          & (Join-Path $out 'kyora-core.exe') --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kyora-core-windows-x64
+          path: dist/core
+          if-no-files-found: error
+      - name: Protocol smoke test (kyora-core.exe over stdio)
+        run: node pc/core-host/smoke/protocol-smoke.mjs dist/core/kyora-core.exe
+      - name: Original Core tests on Windows (all but the on-device LM runtime)
+        run: swift test --package-path pc/core-host/.stage
+
+  clean-machine:
+    name: kyora-core.exe + Electron app on a Windows without Swift (24H2 image)
+    needs: core
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: Keep line endings exact
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kyora-core-windows-x64
+          path: core
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Run with only Windows on PATH (no toolchain DLLs can leak in)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $node = (Get-Command node).Source
+          $env:PATH = "$env:WINDIR\System32;$env:WINDIR;$(Split-Path $node)"
+          if (Get-Command swift -ErrorAction SilentlyContinue) { throw 'swift is on PATH; this job must run without it' }
+          & .\core\kyora-core.exe --version
+          if ($LASTEXITCODE -ne 0) { throw "kyora-core.exe --version exited $LASTEXITCODE" }
+          & $node pc/core-host/smoke/protocol-smoke.mjs core/kyora-core.exe
+          if ($LASTEXITCODE -ne 0) { throw "smoke test failed ($LASTEXITCODE)" }
+      - name: Install the app's build tools
+        working-directory: pc/app
+        run: npm ci --no-audit --no-fund
+      - name: Type-check and build the Electron app
+        working-directory: pc/app
+        run: |
+          npm run typecheck
+          npm run build
+      - name: Start Kyora (Electron + kyora-core.exe) in smoke mode
+        shell: pwsh
+        working-directory: pc/app
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:KYORA_CORE = (Resolve-Path ..\..\core\kyora-core.exe).Path
+          $env:KYORA_DATA = Join-Path $env:RUNNER_TEMP 'kyora-data'
+          $electron = (Resolve-Path node_modules\electron\cli.js).Path
+          $out = node $electron out --smoke 2>&1 | Out-String
+          Write-Host $out
+          if ($out -notmatch '"smoke":"ok"') { throw 'Kyora did not report a successful start' }

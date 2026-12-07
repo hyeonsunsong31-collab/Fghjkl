@@ -239,6 +239,8 @@ enum TextSniffer {
         #if canImport(Darwin)
         let cp949 = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.dosKorean.rawValue)))
         if let s = String(bytes: body, encoding: cp949) { return s }
+        #elseif os(Windows)
+        if let s = decodeWindowsCodePage(body, 949) { return s }
         #endif
         let high = body.filter { $0 >= 0x80 }.count
         if high * 20 < body.count { return String(bytes: body, encoding: .isoLatin1) }
