@@ -58,8 +58,10 @@ export function installShell(c: JarvisController, desk: DesktopWindows): Tray {
   register(SHORTCUTS.input, () => desk.openOverlay());
   register(SHORTCUTS.focus, () => { void desk.focusMode(desk.mode !== 'focus'); });
 
-  // Starting Kyora again (the desktop shortcut, the Start menu) opens the input on the running one.
-  app.on('second-instance', () => {
+  // Starting Kyora again (the desktop shortcut, the Start menu) opens the input on the running one
+  // (the installer's --quit is handled in main).
+  app.on('second-instance', (_e, argv) => {
+    if (argv.includes('--quit') || argv.includes('--autostart')) return;
     if (c.phase === 'asleep') c.wake('button', false);
     desk.openOverlay();
   });

@@ -32,7 +32,7 @@ function DownloadRow({ item, ko }: { item: DownloadItem; ko: boolean }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
       <div style={{ display: 'flex', ...mono(11), color: css(Holo.ice, 0.9), gap: 8 }}>
-        <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'left' }}>{item.label}</span>
+        <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'left' }}>{(ko && item.labelKo) || item.label}</span>
         <span style={{ color: css(Holo.ice, 0.6) }}>{item.total > 0 ? bytes(item.total, ko) : ''}</span>
         <span style={{ color: css(tint), minWidth: 52, textAlign: 'right' }}>{status}</span>
       </div>

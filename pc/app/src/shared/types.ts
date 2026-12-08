@@ -114,6 +114,8 @@ export interface AttachmentChip {
 export interface DownloadItem {
   id: string;
   label: string;
+  /** The label in Korean (the card follows the conversation's language). */
+  labelKo?: string;
   received: number;
   total: number;
   state: 'waiting' | 'downloading' | 'verifying' | 'done' | 'failed' | 'skipped';

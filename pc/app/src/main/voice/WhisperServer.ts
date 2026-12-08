@@ -6,6 +6,7 @@
 // each segment's no-speech probability and the language probabilities (Korean or English).
 import { spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import path from 'node:path';
 import { Log } from '../support/log';
 import { freePort, helpFlags } from '../support/net';
 
@@ -19,6 +20,8 @@ export interface WhisperConfig {
   gpu: boolean;
   flashAttention?: boolean;
   label: string;
+  /** Folders searched for the libraries the server loads (CUDA's, when they are not beside it). */
+  extraPath?: string[];
 }
 
 export interface WhisperSegment {
@@ -176,7 +179,10 @@ export class WhisperServer extends EventEmitter {
     this.caps = await WhisperServer.capabilities(c.binary);
     const args = WhisperServer.args(c, this.port, this.caps);
     Log.voice.info(`whisper-server ${args.map((x) => (x.includes(' ') ? `"${x}"` : x)).join(' ')}`);
-    const proc = spawn(c.binary, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    // Windows spells it "Path": the same key is changed, never a second one added.
+    const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+    const env = c.extraPath?.length ? { ...process.env, [pathKey]: [...c.extraPath, process.env[pathKey] ?? ''].join(path.delimiter) } : process.env;
+    const proc = spawn(c.binary, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env });
     this.proc = proc;
     const onOutput = (d: Buffer) => { this.logTail = (this.logTail + d.toString('utf8')).slice(-12_000); };
     proc.stdout?.on('data', onOutput);

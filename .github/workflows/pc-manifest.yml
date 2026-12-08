@@ -1,0 +1,41 @@
+name: PC download manifest
+
+# Resolves pc/setup/manifest.src.json (what Kyora downloads, pinned) into manifest.json with every
+# file's size and SHA-256, after checking each release archive holds the program Kyora expects.
+# The result is an artifact; it is committed as pc/setup/manifest.json.
+
+on:
+  push:
+    branches: ["claude/kyora-pc-**"]
+    paths:
+      - pc/setup/manifest.src.json
+      - pc/setup/make-manifest.mjs
+      - .github/workflows/pc-manifest.yml
+  workflow_dispatch:
+
+jobs:
+  manifest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Resolve sizes and hashes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node pc/setup/make-manifest.mjs --out "$RUNNER_TEMP/manifest.json"
+      - name: Differences from the committed manifest
+        run: |
+          if [ -f pc/setup/manifest.json ]; then
+            jq -S 'del(.generated)' pc/setup/manifest.json > "$RUNNER_TEMP/old.json"
+            jq -S 'del(.generated)' "$RUNNER_TEMP/manifest.json" > "$RUNNER_TEMP/new.json"
+            diff -u "$RUNNER_TEMP/old.json" "$RUNNER_TEMP/new.json" || echo "::notice::manifest.json changed; commit the artifact"
+          else
+            echo "::notice::no manifest.json committed yet; commit the artifact"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kyora-manifest
+          path: ${{ runner.temp }}/manifest.json

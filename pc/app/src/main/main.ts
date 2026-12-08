@@ -3,16 +3,17 @@
 //
 //   electron out             normal start
 //   electron out --smoke     start everything, run one command end to end, print a JSON line, exit
-import { app, clipboard, desktopCapturer, ipcMain, nativeImage, powerMonitor, screen, session, shell, type BrowserWindow } from 'electron';
+import { app, clipboard, desktopCapturer, ipcMain, nativeImage, net, powerMonitor, screen, session, shell, type BrowserWindow } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { KyoraCore } from './core/KyoraCore';
 import { CoreAPI } from './core/CoreAPI';
-import { coreExe, JarvisPaths, modelsDir, newInboxFolder } from './paths';
+import { coreExe, installRoot, JarvisPaths, modelsDir, newInboxFolder, programRoot, repoRoot } from './paths';
 import { IPC, ACTIONS, type ActionName, type CoreInfo } from '../shared/ipc';
 import type { DetectedLanguage } from '../shared/types';
 import { RecordKeeper } from './memory/RecordKeeper';
-import { ModelManager } from './runtime/ModelManager';
+import { hasNvidiaGPU, ModelManager } from './runtime/ModelManager';
+import { FirstBoot, type Manifest } from './setup/FirstBoot';
 import { PerformanceProfile } from './support/PerformanceProfile';
 import { LocalLLMEngine } from './llm/LocalLLMEngine';
 import { DeepThinkEngine } from './llm/DeepThinkEngine';
@@ -67,9 +68,16 @@ if (smoke || desktopCheck) {
   process.env.KYORA_SKIP_ONBOARDING = '1';
 }
 
+// One Kyora at a time; Windows' Run entry and shortcuts name it (also for notifications).
+app.setAppUserModelId('Kyora');
 if (!app.requestSingleInstanceLock()) {
   app.quit();
+} else if (process.argv.includes('--quit')) {
+  // The installer asks a running Kyora to save and quit; none was running.
+  app.exit(0);
 } else {
+  // The installer (an update) or the uninstaller: save everything and quit.
+  app.on('second-instance', (_e, argv) => { if (argv.includes('--quit')) app.quit(); });
   app.whenReady().then(start).catch((e) => {
     console.error('Kyora failed to start:', e);
     CrashLog.write(`Start-up failed: ${e?.stack ?? e}\n`);
@@ -189,6 +197,10 @@ async function start() {
 
   StartupGuard.step('runtime');
   void runtime.start();
+  const firstBoot = await prepareFirstBoot(c, runtime, kokoro).catch((e) => {
+    Log.app.error(`Setup: ${e?.message ?? e}`);
+    return null;
+  });
 
   // Microphone and camera for Kyora's own pages (nothing else ever loads in its windows).
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === 'media' || permission === 'clipboard-read'));
@@ -213,6 +225,10 @@ async function start() {
     if (hudReady) return;
     hudReady = true;
     c.start();
+    // The AI engines and models download by themselves on the first start (and resume on the next).
+    if (firstBoot && !smoke && !desktopCheck && !c.setup?.done && Defaults.get<boolean>('KyoraAutoDownload') !== false) {
+      setTimeout(() => { void runFirstBoot(firstBoot); }, 3000);
+    }
     if (smoke) await runSmoke(c, api, ready, r.view);
     if (desktopCheck) await runDesktopCheck(c, desk);
   });
@@ -245,6 +261,62 @@ async function start() {
 
 let hudReady = false;
 let desktop: DesktopWindows | undefined;
+
+// The first-boot download ----------------------------------------------------------------------------------
+
+function manifestFile(): string | null {
+  const candidates = [
+    process.env.KYORA_MANIFEST,
+    installRoot ? path.join(installRoot, 'setup', 'manifest.json') : undefined,
+    repoRoot ? path.join(repoRoot, 'pc', 'setup', 'manifest.json') : undefined,
+  ];
+  return candidates.find((f): f is string => !!f && fs.existsSync(f)) ?? null;
+}
+
+/** The download of the AI engines and models (setup\manifest.json), shown by the onboarding card.
+ *  Windows only: the engines are Windows builds (elsewhere only with KYORA_MANIFEST, for tests). */
+async function prepareFirstBoot(c: JarvisController, runtime: ModelManager, kokoro: KokoroEngine): Promise<FirstBoot | null> {
+  if (process.platform !== 'win32' && !process.env.KYORA_MANIFEST) return null;
+  const file = manifestFile();
+  if (!file) { Log.app.warn('Setup: no download manifest; the AI engines and models are not downloaded'); return null; }
+  const manifest = JSON.parse(fs.readFileSync(file, 'utf8')) as Manifest;
+  // The language model restarts only between turns.
+  const idle = () => !c.busy && (c.phase === 'listening' || c.phase === 'asleep');
+  let reloadTimer: NodeJS.Timeout | undefined;
+  const boot: FirstBoot = new FirstBoot({
+    manifest, root: programRoot, nvidia: hasNvidiaGPU,
+    fetch: (url, init) => net.fetch(url, init),
+    onState: (s) => { c.setup = s; },
+    log: (line) => Log.app.info(`Setup: ${line}`),
+    release: (item) => runtime.release(path.join(programRoot, item.dest)),
+    onInstalled: async (item) => {
+      Log.app.info(`Setup: ${item.id} is in place`);
+      if (item.row === 'kokoro') {
+        // The voice loads once all of its files (dictionaries, the four voices) are in.
+        if (manifest.items.filter((i) => i.row === 'kokoro').every((i) => boot.installed(i)) && !kokoro.ready) await c.loadKokoroIfInstalled();
+      } else if (/^(bin\/(llama|whisper)|models\/(llm|llm-eco|whisper))\//.test(item.dest + '/')) {
+        clearTimeout(reloadTimer);
+        reloadTimer = setTimeout(() => { void runtime.reload(idle); }, 500);
+      }
+    },
+  });
+  c.setup = await boot.preview();
+  c.setupRunner = () => runFirstBoot(boot);
+  Log.app.info(`Setup: ${c.setup.done ? 'every engine and model is in place' : `${c.setup.items.length} download rows waiting`}`);
+  return boot;
+}
+
+let firstBootRetries = 0;
+/** Run the download; after a failure (the connection), try again a few minutes later. */
+async function runFirstBoot(boot: FirstBoot): Promise<boolean> {
+  const ok = await boot.run();
+  if (!ok && firstBootRetries < 3 && !/disk space/i.test(boot.state.error ?? '')) {
+    const minutes = [2, 5, 15][firstBootRetries++];
+    Log.app.warn(`Setup: trying the downloads again in ${minutes} min`);
+    setTimeout(() => { void runFirstBoot(boot); }, minutes * 60_000);
+  }
+  return ok;
+}
 
 // IPC to every window -----------------------------------------------------------------------------------
 

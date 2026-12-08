@@ -35,7 +35,7 @@ function files(dir: string, pattern: RegExp): string[] {
 }
 
 /** An NVIDIA GPU with a working driver answers nvidia-smi. */
-function hasNvidiaGPU(): Promise<boolean> {
+export function hasNvidiaGPU(): Promise<boolean> {
   return new Promise((resolve) => {
     execFile('nvidia-smi', ['-L'], { timeout: 5000, windowsHide: true }, (err, stdout) => resolve(!err && /GPU \d/.test(stdout)));
   });
@@ -95,7 +95,11 @@ export class ModelManager implements LocalRuntime {
     const speechModel = files(path.join(modelsDir, 'whisper'), /^ggml-.*\.bin$/i).filter((f) => !/silero/i.test(path.basename(f)))[0];
     if (whisperBackend && speechModel) {
       const [dir, gpu] = whisperBackend;
+      // A CUDA build without the CUDA libraries beside it finds them in llama.cpp's CUDA folder.
+      const cudaLibs = path.join(binDir, 'llama', 'cuda12');
+      const extraPath = gpu && !files(path.join(binDir, 'whisper', dir), /^cublas64_\d+\.dll$/i).length && files(cudaLibs, /^cublas64_\d+\.dll$/i).length ? [cudaLibs] : undefined;
       whisper = {
+        extraPath,
         binary: path.join(binDir, 'whisper', dir, `whisper-server${exe}`),
         model: speechModel,
         vadModel: files(path.join(modelsDir, 'whisper'), /^ggml-silero.*\.bin$/i)[0],
@@ -123,6 +127,50 @@ export class ModelManager implements LocalRuntime {
     if (this.whisperConfig) void this.whisper.start(this.whisperConfig).catch((e) => Log.voice.error(`whisper-server: ${e?.message ?? e}`));
     else this.whisper.noteNotInstalled();
     if (this.llamaConfig) void this.llama.start(this.llamaConfig).catch((e) => Log.llm.error(`llama-server: ${e?.message ?? e}`));
+  }
+
+  /** Files arrived (the first-boot download): start what can start now, and move to a better model
+   *  when one came in (the 9B after the 4B, the vision projector). The language model is only
+   *  restarted between turns: `idle` says when. */
+  async reload(idle: () => boolean = () => true): Promise<void> {
+    this.reloading = (this.reloading ?? Promise.resolve()).then(() => this.reloadNow(idle)).catch((e) => Log.llm.error(`Runtime reload: ${e?.message ?? e}`));
+    return this.reloading;
+  }
+  private reloading?: Promise<void>;
+  private reloadTimer?: NodeJS.Timeout;
+
+  private async reloadNow(idle: () => boolean) {
+    clearTimeout(this.reloadTimer);
+    this.started = true;
+    const found = await this.discover();
+    const w = found.whisper;
+    if (w && !(this.whisperConfig && w.binary === this.whisperConfig.binary && w.model === this.whisperConfig.model && w.vadModel === this.whisperConfig.vadModel)) {
+      await this.whisper.stop();
+      this.whisperConfig = w;
+      this.recogniserModel = path.basename(w.model);
+      Log.voice.info(`Local runtime: speech recogniser now ${w.label}`);
+      void this.whisper.start(w).catch((e) => Log.voice.error(`whisper-server: ${e?.message ?? e}`));
+    }
+    const l = found.llama;
+    if (l && !(this.llamaConfig && l.binary === this.llamaConfig.binary && l.model === this.llamaConfig.model && l.mmproj === this.llamaConfig.mmproj)) {
+      if (this.llama.ready && !idle()) {
+        // Mid-turn: try again shortly.
+        this.reloadTimer = setTimeout(() => { void this.reload(idle); }, 15_000);
+        return;
+      }
+      await this.llama.stop();
+      this.llamaConfig = l;
+      this.llmModel = path.basename(l.model);
+      Log.llm.info(`Local runtime: language model now ${l.label}`);
+      void this.llama.start(l).catch((e) => Log.llm.error(`llama-server: ${e?.message ?? e}`));
+    }
+  }
+
+  /** An engine folder is about to be replaced: stop the server that runs from it. */
+  async release(dir: string): Promise<void> {
+    const inside = (file?: string) => !!file && path.resolve(file).toLowerCase().startsWith(path.resolve(dir).toLowerCase() + path.sep);
+    if (inside(this.llamaConfig?.binary)) { await this.llama.stop(); this.llamaConfig = undefined; }
+    if (inside(this.whisperConfig?.binary)) { await this.whisper.stop(); this.whisperConfig = undefined; }
   }
 
   async restart(which: 'llama' | 'whisper'): Promise<boolean> {

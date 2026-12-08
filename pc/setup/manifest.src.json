@@ -1,0 +1,152 @@
+{
+  "$comment": "What Kyora downloads, pinned. make-manifest.mjs resolves sizes and SHA-256 into manifest.json (run in CI, where GitHub releases can be read).",
+  "bootstrap": {
+    "electron": { "version": "45.6.1" },
+    "npm": { "onnxruntime-node": "1.31.1", "onnxruntime-common": "1.31.1" }
+  },
+  "items": [
+    {
+      "id": "llama-cuda12", "row": "llm-engine", "when": "nvidia",
+      "label": "llama.cpp · CUDA 12", "labelKo": "llama.cpp · CUDA 12",
+      "github": { "repo": "ggml-org/llama.cpp", "tag": "b13085", "asset": "^llama-b\\d+-bin-win-cuda-12\\.\\d+-x64\\.zip$" },
+      "archive": "zip", "dest": "bin/llama/cuda12", "expect": "llama-server.exe"
+    },
+    {
+      "id": "llama-cudart", "row": "llm-engine", "when": "nvidia",
+      "label": "CUDA 12 runtime", "labelKo": "CUDA 12 런타임",
+      "github": { "repo": "ggml-org/llama.cpp", "tag": "b13085", "asset": "^cudart-llama-bin-win-cuda-12\\.\\d+-x64\\.zip$" },
+      "archive": "zip", "dest": "bin/llama/cuda12", "expect": "cudart64_12.dll"
+    },
+    {
+      "id": "llama-vulkan", "row": "llm-engine", "when": "always",
+      "label": "llama.cpp · Vulkan", "labelKo": "llama.cpp · Vulkan",
+      "github": { "repo": "ggml-org/llama.cpp", "tag": "b13085", "asset": "^llama-b\\d+-bin-win-vulkan-x64\\.zip$" },
+      "archive": "zip", "dest": "bin/llama/vulkan", "expect": "llama-server.exe"
+    },
+    {
+      "id": "llama-cpu", "row": "llm-engine", "when": "always",
+      "label": "llama.cpp · CPU", "labelKo": "llama.cpp · CPU",
+      "github": { "repo": "ggml-org/llama.cpp", "tag": "b13085", "asset": "^llama-b\\d+-bin-win-cpu-x64\\.zip$" },
+      "archive": "zip", "dest": "bin/llama/cpu", "expect": "llama-server.exe"
+    },
+    {
+      "id": "whisper-cuda", "row": "speech-engine", "when": "nvidia",
+      "label": "whisper.cpp · CUDA", "labelKo": "whisper.cpp · CUDA",
+      "github": { "repo": "ggml-org/whisper.cpp", "tag": "v1.9.6", "asset": "^whisper-cublas-12[\\d.]*-bin-x64\\.zip$" },
+      "archive": "zip", "dest": "bin/whisper/cuda", "expect": "whisper-server.exe"
+    },
+    {
+      "id": "whisper-cpu", "row": "speech-engine", "when": "always",
+      "label": "whisper.cpp · CPU", "labelKo": "whisper.cpp · CPU",
+      "github": { "repo": "ggml-org/whisper.cpp", "tag": "v1.9.6", "asset": "^whisper-bin-x64\\.zip$" },
+      "archive": "zip", "dest": "bin/whisper/cpu", "expect": "whisper-server.exe"
+    },
+    {
+      "id": "whisper-model", "row": "speech-model", "when": "always",
+      "label": "whisper large-v3-turbo (speech recognition)", "labelKo": "whisper large-v3-turbo (음성 인식)",
+      "hf": { "repo": "ggerganov/whisper.cpp", "rev": "5359861c739e955e79d9a303bcbc70fb988958b1", "path": "ggml-large-v3-turbo-q5_0.bin" },
+      "dest": "models/whisper/ggml-large-v3-turbo-q5_0.bin"
+    },
+    {
+      "id": "whisper-vad", "row": "speech-model", "when": "always",
+      "label": "Silero VAD", "labelKo": "Silero VAD",
+      "hf": { "repo": "ggml-org/whisper-vad", "rev": "9ffd54a1e1ee413ddf265af9913beaf518d1639b", "path": "ggml-silero-v6.2.0.bin" },
+      "dest": "models/whisper/ggml-silero-v6.2.0.bin"
+    },
+    {
+      "id": "kokoro-model", "row": "kokoro", "when": "always",
+      "label": "Kokoro-82M (English voice)", "labelKo": "Kokoro-82M (영어 음성)",
+      "hf": { "repo": "onnx-community/Kokoro-82M-v1.0-ONNX", "rev": "1939ad2a8e416c0acfeecc08a694d14ef25f2231", "path": "onnx/model.onnx" },
+      "dest": "models/Kokoro/model.onnx"
+    },
+    {
+      "id": "kokoro-vocab", "row": "kokoro", "when": "always",
+      "hf": { "repo": "aufklarer/Kokoro-82M-CoreML-INT8", "rev": "4ef656f55554ceb242ed11febbdbbffd60dd5938", "path": "vocab_index.json" },
+      "dest": "models/Kokoro/vocab_index.json"
+    },
+    {
+      "id": "kokoro-g2p-vocab", "row": "kokoro", "when": "always",
+      "hf": { "repo": "aufklarer/Kokoro-82M-CoreML-INT8", "rev": "4ef656f55554ceb242ed11febbdbbffd60dd5938", "path": "g2p_vocab.json" },
+      "dest": "models/Kokoro/g2p_vocab.json"
+    },
+    {
+      "id": "kokoro-us-gold", "row": "kokoro", "when": "always",
+      "hf": { "repo": "aufklarer/Kokoro-82M-CoreML-INT8", "rev": "4ef656f55554ceb242ed11febbdbbffd60dd5938", "path": "us_gold.json" },
+      "dest": "models/Kokoro/us_gold.json"
+    },
+    {
+      "id": "kokoro-gb-gold", "row": "kokoro", "when": "always",
+      "url": { "urls": [
+        "https://raw.githubusercontent.com/hexgrad/misaki/fba1236595f2d2bf21d414ba6e57d25256afada3/misaki/data/gb_gold.json",
+        "https://cdn.jsdelivr.net/gh/hexgrad/misaki@fba1236595f2d2bf21d414ba6e57d25256afada3/misaki/data/gb_gold.json"
+      ] },
+      "dest": "models/Kokoro/gb_gold.json"
+    },
+    {
+      "id": "kokoro-gb-silver", "row": "kokoro", "when": "always",
+      "url": { "urls": [
+        "https://raw.githubusercontent.com/hexgrad/misaki/fba1236595f2d2bf21d414ba6e57d25256afada3/misaki/data/gb_silver.json",
+        "https://cdn.jsdelivr.net/gh/hexgrad/misaki@fba1236595f2d2bf21d414ba6e57d25256afada3/misaki/data/gb_silver.json"
+      ] },
+      "dest": "models/Kokoro/gb_silver.json"
+    },
+    {
+      "id": "kokoro-g2p", "row": "kokoro", "when": "always",
+      "hf": { "repo": "PeterReid/graphemes_to_phonemes_en_us", "rev": "a5631b285d18d59483c32c0c3379cb9fac924f4b", "path": "model.safetensors" },
+      "dest": "models/Kokoro/g2p/model.safetensors"
+    },
+    {
+      "id": "kokoro-voice-emma", "row": "kokoro", "when": "always",
+      "hf": { "repo": "aufklarer/Kokoro-82M-CoreML-INT8", "rev": "4ef656f55554ceb242ed11febbdbbffd60dd5938", "path": "voices/bf_emma.json" },
+      "dest": "models/Kokoro/voices/bf_emma.json"
+    },
+    {
+      "id": "kokoro-voice-isabella", "row": "kokoro", "when": "always",
+      "hf": { "repo": "aufklarer/Kokoro-82M-CoreML-INT8", "rev": "4ef656f55554ceb242ed11febbdbbffd60dd5938", "path": "voices/bf_isabella.json" },
+      "dest": "models/Kokoro/voices/bf_isabella.json"
+    },
+    {
+      "id": "kokoro-voice-alice", "row": "kokoro", "when": "always",
+      "hf": { "repo": "aufklarer/Kokoro-82M-CoreML-INT8", "rev": "4ef656f55554ceb242ed11febbdbbffd60dd5938", "path": "voices/bf_alice.json" },
+      "dest": "models/Kokoro/voices/bf_alice.json"
+    },
+    {
+      "id": "kokoro-voice-lily", "row": "kokoro", "when": "always",
+      "hf": { "repo": "aufklarer/Kokoro-82M-CoreML-INT8", "rev": "4ef656f55554ceb242ed11febbdbbffd60dd5938", "path": "voices/bf_lily.json" },
+      "dest": "models/Kokoro/voices/bf_lily.json"
+    },
+    {
+      "id": "llm-eco", "row": "llm-eco", "when": "always",
+      "label": "Qwen3.5-4B (quick start · power saving)", "labelKo": "Qwen3.5-4B (빠른 시작 · 절전용)",
+      "hf": { "repo": "unsloth/Qwen3.5-4B-GGUF", "rev": "e87f176479d0855a907a41277aca2f8ee7a09523", "path": "Qwen3.5-4B-Q4_K_M.gguf" },
+      "dest": "models/llm-eco/Qwen3.5-4B-Q4_K_M.gguf"
+    },
+    {
+      "id": "llm", "row": "llm", "when": "always",
+      "label": "Qwen3.5-9B (language model)", "labelKo": "Qwen3.5-9B (언어 모델)",
+      "hf": { "repo": "unsloth/Qwen3.5-9B-GGUF", "rev": "3885219b6810b007914f3a7950a8d1b469d598a5", "path": "Qwen3.5-9B-Q4_K_S.gguf" },
+      "dest": "models/llm/Qwen3.5-9B-Q4_K_S.gguf"
+    },
+    {
+      "id": "llm-vision", "row": "llm-vision", "when": "always",
+      "label": "Qwen3.5-9B vision", "labelKo": "Qwen3.5-9B 비전",
+      "hf": { "repo": "unsloth/Qwen3.5-9B-GGUF", "rev": "3885219b6810b007914f3a7950a8d1b469d598a5", "path": "mmproj-F16.gguf" },
+      "dest": "models/llm/mmproj-F16.gguf"
+    },
+    {
+      "id": "ffmpeg", "row": "ffmpeg", "when": "always",
+      "label": "FFmpeg 9.1 (video · audio)", "labelKo": "FFmpeg 9.1 (영상 · 오디오)",
+      "url": { "urls": [
+        "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip",
+        "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip"
+      ] },
+      "archive": "zip", "dest": "bin/ffmpeg", "expect": "ffmpeg.exe"
+    }
+  ],
+  "rows": {
+    "llm-engine": { "label": "llama.cpp (language model engine)", "labelKo": "llama.cpp (언어 모델 엔진)" },
+    "speech-engine": { "label": "whisper.cpp (speech engine)", "labelKo": "whisper.cpp (음성 인식 엔진)" },
+    "speech-model": { "label": "whisper large-v3-turbo · Silero VAD", "labelKo": "whisper large-v3-turbo · Silero VAD" },
+    "kokoro": { "label": "Kokoro-82M voice · 4 British voices", "labelKo": "Kokoro-82M 음성 · 영국 목소리 4종" }
+  }
+}
