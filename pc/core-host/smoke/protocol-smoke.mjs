@@ -75,5 +75,48 @@ assert.equal(b2.loaded, true, JSON.stringify(b2));
 const stats = await core.call('brain.stats', { h: b2.h });
 assert.equal(stats.totalNeurons, '206158430208');
 
+// Files sent with a message (attach.*): the Core reads text itself and names what the app reads.
+const inbox = fs.mkdtempSync(path.join(os.tmpdir(), 'kyora-attach-'));
+const notes = path.join(inbox, 'notes.txt');
+fs.writeFileSync(notes, 'Meeting at 3 pm\nBring the slides\n');
+const text = await core.call('attach.read', { path: notes, name: 'notes.txt' });
+assert.equal(text.needs ?? null, null, JSON.stringify(text)); // Swift leaves nil fields out
+assert.ok(text.content.text.includes('Meeting at 3 pm'), JSON.stringify(text));
+assert.ok(/lines$/.test(text.content.summary), text.content.summary);
+const png = path.join(inbox, 'photo.png');
+fs.writeFileSync(png, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]));
+assert.equal((await core.call('attach.read', { path: png })).needs, 'image');
+const pdf = path.join(inbox, 'paper.pdf');
+fs.writeFileSync(pdf, '%PDF-1.4\n%\u00e2\u00e3\n1 0 obj\n<<>>\nendobj\n');
+assert.equal((await core.call('attach.read', { path: pdf })).needs, 'pdf');
+const empty = path.join(inbox, 'empty.txt');
+fs.writeFileSync(empty, '');
+const nothing = await core.call('attach.read', { path: empty });
+assert.equal(nothing.size, 0, JSON.stringify(nothing));
+const route = await core.call('attach.route', { text: 'convert this to a zip', kinds: ['code'] });
+assert.ok(['studio', 'conversation'].includes(route.value), JSON.stringify(route));
+assert.ok((await core.call('attach.defaultRequest', { korean: true, count: 1 })).value.length > 0);
+const described = await core.call('attach.describe', { files: [{ name: 'notes.txt', content: text.content }], question: 'what is this', korean: false });
+assert.ok(described.value.startsWith("Here's what the file holds, sir."), described.value);
+assert.ok(described.value.includes('Meeting at 3 pm'), described.value);
+
+// What the camera or the screen shows (vision.*): the Core's sentences in both languages.
+const scene = { source: 'camera', labels: [{ name: 'cup', confidence: 0.9 }], textLines: ['EXIT'], barcodes: [], faces: 1, people: 1,
+  animals: [], hands: 1, fingers: 3, colors: ['red'], brightness: 0.6, date: Date.now() / 1000 - 978307200 };
+const en = (await core.call('vision.sentence', { scene, korean: false })).value;
+const kr = (await core.call('vision.sentence', { scene, korean: true })).value;
+assert.ok(en.length > 0 && kr.length > 0 && en !== kr, `${en} / ${kr}`);
+assert.ok((await core.call('vision.readOut', { scene, korean: false })).value.includes('EXIT'));
+assert.ok((await core.call('vision.fingerAnswer', { scene, korean: false })).value.includes('3'));
+assert.equal((await core.call('vision.isEmpty', { scene })).value, false);
+assert.equal((await core.call('vision.colorName', { r: 1, g: 0, b: 0 })).value, 'red');
+const p = (x, y) => ({ x, y });
+// An open hand, palm towards the camera: every finger tip far above its knuckles.
+const hand = { wrist: p(0.5, 0.9), thumb: { tip: p(0.3, 0.6), ip: p(0.35, 0.68), mp: p(0.4, 0.75) },
+  fingers: [0.42, 0.48, 0.54, 0.6].map((x) => ({ tip: p(x, 0.3), pip: p(x, 0.5), mcp: p(x, 0.62) })) };
+const counted = await core.call('vision.fingers', { hands: [hand] });
+assert.equal(counted.perHand.length, 1);
+assert.ok(counted.total >= 4 && counted.total <= 5, JSON.stringify(counted));
+
 await core.close();
 console.log('kyora-core protocol smoke test passed');

@@ -31,8 +31,8 @@ enum AttachmentFileReader {
     static func readBytes(_ url: URL, max: Int) -> [UInt8]? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
-        guard let data = try? handle.read(upToCount: max) else { return nil }
-        return [UInt8](data ?? Data())
+        // nil from read(upToCount:) is the end of the file: an empty file reads as no bytes.
+        do { return [UInt8](try handle.read(upToCount: max) ?? Data()) } catch { return nil }
     }
 
     /// AttachmentReader.read without the platform branches.

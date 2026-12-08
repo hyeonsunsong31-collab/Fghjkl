@@ -129,6 +129,18 @@ export interface AddresseeContext {
 export interface Verdict { directed: boolean; probability: number; cues: string[] }
 
 /** One thing recognised in a picture, with its confidence 0…1 (SceneLabel). */
+/** The lattice loop's settings in kyora-core (LatticeLoop.Mode in the bridge). */
+export interface LatticeMode {
+  periodMs: number;
+  panelVisible: boolean;
+  paused: boolean;
+  panelCap: number;
+  idleCap: number;
+  synapsesPerSpike: number;
+  adaptiveTargetMs: number;
+  body: BodyState;
+}
+
 export interface SceneLabel { name: string; confidence: number }
 
 /** What Kyora sees in one camera frame, shared screen or picture (Core/Vision/SceneSummary.swift). */
@@ -204,7 +216,7 @@ export class CoreAPI {
   brainStats(h: string) { return this.call<any>('brain.stats', { h }); }
   async looksLikeQuestion(text: string, language: DetectedLanguage) { return (await this.call<{ value: boolean }>('brain.looksLikeQuestion', { text, language })).value; }
   budget(body: BodyState) { return this.call<ComputeBudget>('brain.budget', { body }); }
-  setLatticeMode(h: string, mode: Record<string, unknown>) { return this.call('lattice.setMode', { h, mode }); }
+  setLatticeMode(h: string, mode: LatticeMode) { return this.call('lattice.setMode', { h, mode }); }
 
   // Output control ----------------------------------------------------------------------------------
   verify(text: string, expected: DetectedLanguage, toolsSucceeded: boolean, characterLimit: number, forSpeech: boolean) {
@@ -239,7 +251,11 @@ export class CoreAPI {
   }
 
   // Attachments ----------------------------------------------------------------------------------------
-  attachRead(path: string, name?: string) { return this.call<AttachReadResult>('attach.read', { path, name }); }
+  async attachRead(path: string, name?: string): Promise<AttachReadResult> {
+    const r = await this.call<AttachReadResult>('attach.read', { path, name });
+    // Swift's encoder leaves nil fields out.
+    return { ...r, content: r.content ?? null, needs: r.needs ?? null };
+  }
   async attachRoute(text: string, kinds: string[]): Promise<'studio' | 'conversation'> {
     return (await this.call<{ value: string }>('attach.route', { text, kinds })).value === 'studio' ? 'studio' : 'conversation';
   }

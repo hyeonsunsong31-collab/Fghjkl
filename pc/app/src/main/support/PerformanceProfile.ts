@@ -14,22 +14,12 @@
 // - the coding and design budgets grow with the window (excerpts, plans, benchmark answers).
 // What Kyora decides is unchanged: the hypothalamus still regulates against battery and heat, the
 // cerebellum still sets the reply length (120 + 600 × verbosity, at most 900 / 400 tokens).
-import type { BodyState } from '../core/CoreAPI';
+import type { BodyState, LatticeMode } from '../core/CoreAPI';
 import type { LanguageEngine } from '../llm/types';
 import type { LlamaServer } from '../llm/LlamaServer';
 import { DeviceState } from './DeviceState';
 
-/** The lattice loop's settings in kyora-core (LatticeLoop.Mode in the bridge). */
-export interface LatticeMode {
-  periodMs: number;
-  panelVisible: boolean;
-  paused: boolean;
-  panelCap: number;
-  idleCap: number;
-  synapsesPerSpike: number;
-  adaptiveTargetMs: number;
-  body: BodyState;
-}
+export type { LatticeMode };
 
 /** The iPad's lattice settings (JarvisController's lattice loop). */
 export const ORIGINAL_LATTICE = { periodMs: 250, panelCap: 60_000, idleCap: 4_000, synapsesPerSpike: 48, adaptiveTargetMs: 0 } as const;
