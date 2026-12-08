@@ -19,6 +19,11 @@ enum StartupGuard {
 
     /// The step the previous launch was in when it died (nil when it started cleanly).
     private(set) static var previousFailure: String?
+    /// The previous launch (of this build or an older one) ended before its start-up finished:
+    /// this launch leaves out the optional heavy steps, so Kyora always comes up. The next
+    /// launch that finishes its start-up is a normal one again.
+    private(set) static var safeMode: Bool = false
+    private static let optionalHeavySteps: Set<String> = ["brain activity", "voice model", "apple intelligence", "picture in picture"]
     /// Steps skipped in this launch because they ended an earlier launch of this build.
     private(set) static var disabled: Set<String> = []
     /// The step running now ("done" once start-up has finished).
@@ -51,6 +56,7 @@ enum StartupGuard {
             if lines.first == build, let last = lines.last, last != "done" {
                 previousFailure = last
             }
+            if let last = lines.last, last != "done", lines.count > 1 { safeMode = true }
         }
         // "launch" (before any step) and "running" (after the last one) name no step to skip.
         if let failed = previousFailure, failed != "launch", failed != "running" {
@@ -79,6 +85,10 @@ enum StartupGuard {
         ensureBegun()
         if disabled.contains(name) {
             Log.app.error("Startup guard: skipping \(name, privacy: .public)")
+            return false
+        }
+        if safeMode && optionalHeavySteps.contains(name) {
+            Log.app.error("Startup guard: safe mode, leaving out \(name, privacy: .public)")
             return false
         }
         step(name)

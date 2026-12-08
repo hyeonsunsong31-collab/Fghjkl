@@ -284,6 +284,9 @@ final class JarvisController {
         } else if let step = StartupGuard.previousFailure, step != "launch", step != "running" {
             lines.append("\u{26A0}\u{FE0E} 지난 실행이 시작 단계 '\(step)'에서 끝났습니다 · The previous launch ended while starting '\(step)'.")
         }
+        if StartupGuard.safeMode {
+            lines.append("안전 모드로 시작했습니다: 지난 실행이 시작을 끝내지 못해 뇌 활동·음성 모델·Apple Intelligence 예열을 이번에는 건너뛰었습니다. 다음 실행은 평소대로 시작합니다. · Started in safe mode: the previous launch did not finish starting, so brain activity, the voice model and the Apple Intelligence warm-up wait this time. The next launch starts normally.")
+        }
         if !StartupGuard.disabled.isEmpty {
             let off: String = StartupGuard.disabled.sorted().joined(separator: ", ")
             lines.append("안전하게 시작하려고 끈 기능: \(off) — 입력 점검 화면(대화창 아래 상태 줄)에서 다시 켤 수 있습니다 · Switched off to start safely: \(off) — switch it back on in the input check (the status line under the chat).")
@@ -1738,7 +1741,9 @@ final class JarvisController {
     }
 
     func saveBrain() {
-        try? brain.save(to: JarvisPaths.brain)
+        // When the saved brain was not loaded this time (its start-up step was switched off),
+        // never overwrite it with this fresh one: the learned brain stays on disk.
+        if !StartupGuard.isDisabled("brain memory") { try? brain.save(to: JarvisPaths.brain) }
         if let data = try? JSONEncoder().encode(timeEstimator), let s = String(data: data, encoding: .utf8) {
             records.setSetting("timeEstimator", s)
         }
