@@ -84,5 +84,18 @@ extension HostState {
             }
             return WorkflowInfo(workflow: w, nextPendingIndex: w.nextPendingIndex, isFinished: w.isFinished, progress: w.progress)
         }
+        rpc.on("workflow.new", .pure) { (p: WorkflowNewParams) -> WorkflowInfo in
+            let w = Workflow(title: p.title, originalRequest: p.originalRequest, language: p.language,
+                             steps: p.steps.map { WorkflowStep(title: $0.title, command: $0.command) })
+            return WorkflowInfo(workflow: w, nextPendingIndex: w.nextPendingIndex, isFinished: w.isFinished, progress: w.progress)
+        }
+    }
+
+    struct WorkflowNewParams: Codable {
+        struct Step: Codable { var title: String; var command: Command? }
+        var title: String
+        var originalRequest: String
+        var language: DetectedLanguage
+        var steps: [Step]
     }
 }

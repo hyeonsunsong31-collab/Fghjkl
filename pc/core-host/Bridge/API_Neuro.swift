@@ -50,7 +50,8 @@ struct BrainDecisionDTO: Codable {
     var arousal: ArousalState
     var budget: ComputeBudget
     var novelty: Float
-    var activeNeurons: [UInt64]
+    /// Neuron ids as decimal strings (JavaScript numbers are exact only up to 2^53).
+    var activeNeurons: [U64]
 }
 
 struct BrainOutcomeDTO: Codable {
@@ -70,6 +71,8 @@ struct ViolationDTO: Codable {
     var text: String?
     var characters: Int?
     var limit: Int?
+    /// Fixed locally by `repair` (address, markdown, length); the rest needs a regeneration.
+    var repairableLocally: Bool?
 
     init(_ v: ControlViolation) {
         switch v {
@@ -81,6 +84,7 @@ struct ViolationDTO: Codable {
         case .tooLong(let c, let l): kind = "tooLong"; characters = c; limit = l
         case .markdownInSpeech: kind = "markdownInSpeech"
         }
+        repairableLocally = v.isRepairableLocally
     }
 
     var core: ControlViolation? {
@@ -183,7 +187,9 @@ final class LatticeLoop: @unchecked Sendable {
 extension HostState {
     struct BrainCreateParams: Codable { var seed: U64?; var directory: String? }
     struct BrainCreateResult: Codable { var h: String; var loaded: Bool; var error: String? }
-    struct BrainProcessParams: Codable { var h: String; var input: BrainInputDTO }
+    /// `stimulate` (default true): inject the decision's active neurons into the lattice, as the
+    /// orchestrator does right after every decision.
+    struct BrainProcessParams: Codable { var h: String; var input: BrainInputDTO; var stimulate: Bool? }
     struct BrainFeedbackParams: Codable { var h: String; var outcome: BrainOutcomeDTO }
     struct RewardResult: Codable { var reward: Float }
     struct SpeechRateParams: Codable { var h: String; var faster: Bool }
@@ -208,7 +214,7 @@ extension HostState {
     struct QuestionParams: Codable { var text: String; var language: DetectedLanguage }
     struct BudgetParams: Codable { var body: BodyState }
     struct LatticeModeParams: Codable { var h: String; var mode: LatticeLoop.Mode }
-    struct StimulateParams: Codable { var h: String; var ids: [UInt64] }
+    struct StimulateParams: Codable { var h: String; var ids: [U64] }
     struct CensusItem: Codable { var region: String; var neurons: U64 }
 
     struct VerifyParams: Codable {
@@ -259,6 +265,7 @@ extension HostState {
             if let v = i.deepThinkRequested { input.deepThinkRequested = v }
             if let v = i.tokenBudget { input.tokenBudget = v }
             let d = b.process(input)
+            if p.stimulate ?? true { slot.lattice.inject(d.activeNeurons) }
             var probs: [String: Float] = [:]
             for (k, v) in d.actionProbabilities { probs[k.rawValue] = v }
             var intents: [String: Float] = [:]
@@ -270,7 +277,7 @@ extension HostState {
                                     salience: $0.channel.salience, recency: $0.channel.recency, pinned: $0.channel.pinned, gate: $0.gate)
                 },
                 intentScores: intents, topIntent: d.topIntent, cerebellar: d.cerebellar, salience: d.salience,
-                urgency: d.urgency, arousal: d.arousal, budget: d.budget, novelty: d.novelty, activeNeurons: d.activeNeurons)
+                urgency: d.urgency, arousal: d.arousal, budget: d.budget, novelty: d.novelty, activeNeurons: d.activeNeurons.map(U64.init))
         }
         rpc.on("brain.feedback") { [unowned self] (p: BrainFeedbackParams) -> RewardResult in
             let b = try self.get(p.h, BrainSlot.self).brain
@@ -319,7 +326,7 @@ extension HostState {
             try self.get(p.h, BrainSlot.self).lattice.set(p.mode); return Empty()
         }
         rpc.on("lattice.stimulate") { [unowned self] (p: StimulateParams) -> Empty in
-            try self.get(p.h, BrainSlot.self).lattice.inject(p.ids); return Empty()
+            try self.get(p.h, BrainSlot.self).lattice.inject(p.ids.map(\.value)); return Empty()
         }
         rpc.on("lattice.census", .pure) { (_: Empty) -> [CensusItem] in
             Lattice3D.census().map { CensusItem(region: String(describing: $0.key), neurons: U64($0.value)) }.sorted { $0.region < $1.region }

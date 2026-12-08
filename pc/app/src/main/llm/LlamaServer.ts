@@ -1,0 +1,247 @@
+// Runs llama.cpp's llama-server (the local replacement for Apple Intelligence and the on-device
+// Qwen runtime) and talks to its OpenAI-compatible API with streaming.
+import { spawn, type ChildProcess } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { Log } from '../support/log';
+import { freePort } from '../support/net';
+
+export interface LlamaConfig {
+  binary: string;
+  model: string;
+  mmproj?: string;
+  /** Keep the vision projector on the CPU (saves VRAM; pictures take a little longer). */
+  mmprojOnCpu?: boolean;
+  contextSize: number;
+  /** Layers on the GPU (99 = all); with `fit` the server decides what fits. */
+  gpuLayers: number;
+  fit?: boolean;
+  fitMarginMiB?: number;
+  flashAttention: boolean;
+  kvQuant?: 'f16' | 'q8_0' | 'q4_0';
+  threads?: number;
+  parallel?: number;
+  extraArgs?: string[];
+  label: string;
+}
+
+export interface Timings { promptPerSecond: number; predictedPerSecond: number; promptN: number; predictedN: number }
+
+export class LlamaServerError extends Error {
+  constructor(message: string, readonly status?: number, readonly body?: string) { super(message); }
+  get contextOverflow(): boolean {
+    return /context|exceed|too long|n_ctx/i.test(this.body ?? this.message) && (this.status === 400 || this.status === 500);
+  }
+}
+
+const capabilityCache = new Map<string, Set<string>>();
+
+/** One llama-server process. Emits 'status' (text) whenever its state changes. */
+export class LlamaServer extends EventEmitter {
+  private proc?: ChildProcess;
+  private port = 0;
+  private config?: LlamaConfig;
+  private stopping = false;
+  private crashes: number[] = [];
+  private startPromise?: Promise<void>;
+  status = 'stopped';
+  ready = false;
+  /** Measured generation speed (exponential average over requests), tokens per second. */
+  tokensPerSecond = 0;
+  promptTokensPerSecond = 0;
+  logTail = '';
+
+  get baseURL(): string { return `http://127.0.0.1:${this.port}`; }
+  get currentConfig(): LlamaConfig | undefined { return this.config; }
+
+  private setStatus(s: string) { this.status = s; this.emit('status', s); }
+
+  /** Flags this llama-server build understands (from --help), so one manifest fits several builds. */
+  static async capabilities(binary: string): Promise<Set<string>> {
+    const cached = capabilityCache.get(binary);
+    if (cached) return cached;
+    const flags = new Set<string>();
+    await new Promise<void>((resolve) => {
+      let out = '';
+      const p = spawn(binary, ['--help'], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      p.stdout?.on('data', (d) => { out += d; });
+      p.stderr?.on('data', (d) => { out += d; });
+      const t = setTimeout(() => { p.kill(); resolve(); }, 15_000);
+      p.on('exit', () => { clearTimeout(t); resolve(); });
+      p.on('error', () => { clearTimeout(t); resolve(); });
+      p.on('close', () => { for (const m of out.matchAll(/(?:^|[\s,])(--[a-z0-9][a-z0-9-]*)/g)) flags.add(m[1]); });
+    });
+    capabilityCache.set(binary, flags);
+    return flags;
+  }
+
+  static args(c: LlamaConfig, port: number, caps: Set<string>): string[] {
+    const has = (f: string) => caps.size === 0 || caps.has(f);
+    const a = ['-m', c.model, '--host', '127.0.0.1', '--port', String(port), '-c', String(c.contextSize), '--jinja',
+      '-ngl', String(c.gpuLayers), '--parallel', String(c.parallel ?? 1)];
+    if (has('--no-webui')) a.push('--no-webui');
+    if (c.flashAttention) a.push(...(has('--flash-attn') ? ['--flash-attn', 'on'] : ['-fa']));
+    if (c.kvQuant && c.kvQuant !== 'f16') a.push('-ctk', c.kvQuant, '-ctv', c.kvQuant);
+    if (c.mmproj) { a.push('--mmproj', c.mmproj); if (c.mmprojOnCpu && has('--no-mmproj-offload')) a.push('--no-mmproj-offload'); }
+    if (c.threads) a.push('-t', String(c.threads));
+    if (c.fit && caps.has('--fit')) {
+      a.push('--fit', 'on');
+      if (caps.has('--fit-target')) a.push('--fit-target', String(c.fitMarginMiB ?? 768));
+    }
+    if (has('--reasoning-format')) a.push('--reasoning-format', 'deepseek');
+    if (c.extraArgs) a.push(...c.extraArgs);
+    return a;
+  }
+
+  start(config: LlamaConfig, timeoutMs = 240_000): Promise<void> {
+    this.config = config;
+    this.stopping = false;
+    this.startPromise = this.launch(timeoutMs);
+    return this.startPromise;
+  }
+
+  private async launch(timeoutMs: number): Promise<void> {
+    const c = this.config!;
+    this.port = await freePort();
+    this.ready = false;
+    this.setStatus(`loading ${c.label}`);
+    const caps = await LlamaServer.capabilities(c.binary);
+    const args = LlamaServer.args(c, this.port, caps);
+    Log.llm.info(`llama-server ${args.map((x) => (x.includes(' ') ? `"${x}"` : x)).join(' ')}`);
+    const proc = spawn(c.binary, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    this.proc = proc;
+    const onOutput = (d: Buffer) => { this.logTail = (this.logTail + d.toString('utf8')).slice(-12_000); };
+    proc.stdout?.on('data', onOutput);
+    proc.stderr?.on('data', onOutput);
+    const exited = new Promise<number | null>((resolve) => proc.on('exit', (code) => resolve(code)));
+    proc.on('exit', (code, signal) => {
+      if (this.proc !== proc) return;
+      this.proc = undefined;
+      this.ready = false;
+      if (this.stopping) { this.setStatus('stopped'); return; }
+      Log.llm.error(`llama-server exited (${code ?? signal}); last output:\n${this.logTail.slice(-2000)}`);
+      this.setStatus('crashed');
+      const now = Date.now();
+      this.crashes = this.crashes.filter((t) => now - t < 300_000);
+      this.crashes.push(now);
+      if (this.crashes.length <= 3) setTimeout(() => { if (!this.stopping && this.config) void this.start(this.config).catch(() => {}); }, 2000);
+    });
+    proc.on('error', (e) => Log.llm.error(`llama-server failed to start: ${e.message}`));
+
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (!this.proc || this.proc !== proc) {
+        const code = await Promise.race([exited, new Promise<null>((r) => setTimeout(() => r(null), 50))]);
+        throw new LlamaServerError(`llama-server stopped while loading (exit ${code}): ${this.logTail.slice(-600)}`);
+      }
+      try {
+        const r = await fetch(`${this.baseURL}/health`, { signal: AbortSignal.timeout(2000) });
+        if (r.ok) {
+          this.ready = true;
+          this.setStatus(`ready ${c.label}`);
+          Log.llm.info(`llama-server ready (${c.label}) on port ${this.port}`);
+          return;
+        }
+      } catch { /* not listening yet */ }
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    proc.kill();
+    throw new LlamaServerError(`llama-server did not become ready in ${Math.round(timeoutMs / 1000)} s`);
+  }
+
+  async whenReady(): Promise<boolean> {
+    if (this.ready) return true;
+    try { await this.startPromise; } catch { return false; }
+    return this.ready;
+  }
+
+  async stop(): Promise<void> {
+    this.stopping = true;
+    const proc = this.proc;
+    if (!proc) return;
+    await new Promise<void>((resolve) => {
+      const t = setTimeout(() => { proc.kill('SIGKILL'); resolve(); }, 4000);
+      proc.once('exit', () => { clearTimeout(t); resolve(); });
+      proc.kill();
+    });
+  }
+
+  private noteTimings(t: any) {
+    if (!t) return;
+    const pps = Number(t.predicted_per_second), prompt = Number(t.prompt_per_second);
+    if (Number.isFinite(pps) && pps > 0 && Number(t.predicted_n) >= 8) this.tokensPerSecond = this.tokensPerSecond ? this.tokensPerSecond * 0.7 + pps * 0.3 : pps;
+    if (Number.isFinite(prompt) && prompt > 0 && Number(t.prompt_n) >= 32) this.promptTokensPerSecond = this.promptTokensPerSecond ? this.promptTokensPerSecond * 0.7 + prompt * 0.3 : prompt;
+  }
+
+  /**
+   * Seconds a generation of `tokens` may take: the original deadline, or longer when this PC
+   * generates more slowly than that allows (measured speed × 1.3 margin).
+   */
+  deadline(baseSeconds: number, tokens: number, promptTokens = 1500): number {
+    const tps = this.tokensPerSecond || 0;
+    const pps = this.promptTokensPerSecond || 0;
+    if (!tps) return Math.max(baseSeconds, 90); // first request on this PC: no measurement yet
+    const needed = (tokens / tps + (pps ? promptTokens / pps : 2)) * 1.3 + 3;
+    return Math.max(baseSeconds, needed);
+  }
+
+  /** Streams a chat completion; yields every SSE chunk (OpenAI shape). */
+  async *chatStream(body: Record<string, unknown>, signal?: AbortSignal): AsyncGenerator<any> {
+    if (!(await this.whenReady())) throw new LlamaServerError(`language model is not running (${this.status})`);
+    const response = await fetch(`${this.baseURL}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...body, stream: true, timings_per_token: false }),
+      signal,
+    });
+    if (!response.ok || !response.body) {
+      const text = await response.text().catch(() => '');
+      throw new LlamaServerError(`llama-server ${response.status}: ${text.slice(0, 300)}`, response.status, text);
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let nl: number;
+        while ((nl = buffer.indexOf('\n')) >= 0) {
+          const line = buffer.slice(0, nl).trim();
+          buffer = buffer.slice(nl + 1);
+          if (!line.startsWith('data:')) continue;
+          const data = line.slice(5).trim();
+          if (data === '[DONE]') return;
+          let chunk: any;
+          try { chunk = JSON.parse(data); } catch { continue; }
+          if (chunk.error) throw new LlamaServerError(String(chunk.error.message ?? chunk.error), chunk.error.code, JSON.stringify(chunk.error));
+          if (chunk.timings) this.noteTimings(chunk.timings);
+          yield chunk;
+        }
+      }
+    } finally {
+      try { await reader.cancel(); } catch { /* already closed */ }
+    }
+  }
+
+  /** A complete (non-streamed) chat completion: the message content and the timings. */
+  async chat(body: Record<string, unknown>, signal?: AbortSignal): Promise<{ content: string; reasoning: string }> {
+    let content = '';
+    let reasoning = '';
+    for await (const chunk of this.chatStream(body, signal)) {
+      const d = chunk.choices?.[0]?.delta;
+      if (d?.content) content += d.content;
+      if (d?.reasoning_content) reasoning += d.reasoning_content;
+    }
+    return { content, reasoning };
+  }
+
+  /** Token count of a text with the loaded model's tokenizer. */
+  async countTokens(text: string): Promise<number> {
+    try {
+      const r = await fetch(`${this.baseURL}/tokenize`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: text }) });
+      const j: any = await r.json();
+      return Array.isArray(j.tokens) ? j.tokens.length : Math.ceil(text.length / 3);
+    } catch { return Math.ceil(text.length / 3); }
+  }
+}

@@ -47,6 +47,7 @@ extension HostState {
     struct ProfileCreateParams: Codable { var state: VoiceProfile? }
     struct ProfileAddParams: Codable { var h: String; var features: VoiceFeatures }
     struct ProfileInfo: Codable { var profile: VoiceProfile; var isReady: Bool }
+    struct TwoVoicesParams: Codable { var h: String; var a: VoiceFeatures; var b: VoiceFeatures }
 
     func registerAudio() {
         rpc.on("vad.create") { [unowned self] (p: VADCreateParams) -> Handle in
@@ -97,6 +98,9 @@ extension HostState {
         }
         rpc.on("voiceProfile.similarity") { [unowned self] (p: ProfileAddParams) in
             OptionalDouble(value: try self.box(p.h, VoiceProfile.self).value.similarity(p.features))
+        }
+        rpc.on("voiceProfile.differentSpeakers") { [unowned self] (p: TwoVoicesParams) in
+            BoolResult(value: try self.box(p.h, VoiceProfile.self).value.differentSpeakers(p.a, p.b))
         }
         rpc.on("voiceProfile.state") { [unowned self] (p: FreeParams) -> ProfileInfo in
             let v = try self.box(p.h, VoiceProfile.self).value

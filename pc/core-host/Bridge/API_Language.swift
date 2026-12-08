@@ -169,6 +169,7 @@ extension HostState {
         }
         rpc.on("gate.bargeIn", .pure) { (p: GateBargeInParams) in BoolResult(value: VoiceGate.bargeIn(partial: p.partial, context: p.context.core)) }
         rpc.on("gate.isStopCommand", .pure) { (p: TextParams) in BoolResult(value: VoiceGate.isStopCommand(p.text)) }
+        rpc.on("gate.containsBargeInWord", .pure) { (p: TextParams) in BoolResult(value: VoiceGate.containsBargeInWord(p.text)) }
         rpc.on("gate.addressed", .pure) { (p: TextParams) in BoolResult(value: VoiceGate.addressed(p.text)) }
         rpc.on("gate.echoSimilarity", .pure) { (p: EchoSimilarityParams) in DoubleResult(value: VoiceGate.echoSimilarity(p.heard, spoken: p.spoken)) }
 

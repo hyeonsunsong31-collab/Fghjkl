@@ -1,0 +1,154 @@
+// Types shared by the main process and the renderers. They mirror the original Swift types
+// (Core's Codable shapes travel through kyora-core unchanged).
+
+export type DetectedLanguage = 'ko' | 'en';
+export type LanguageMode = 'auto' | 'korean' | 'english';
+export type InputModality = 'voice' | 'text' | 'button' | 'shortcut' | 'system';
+export type AssistantPhase = 'asleep' | 'listening' | 'thinking' | 'speaking';
+export type Panel = 'history' | 'brain' | 'settings' | 'browser' | 'help' | 'onboarding' | 'studio' | 'video';
+
+export type ExplanationKind = 'error' | 'answer' | 'process' | 'timeEstimate';
+export interface Explanation { kind: ExplanationKind; text: string }
+export interface SuggestedOption { id: string; label: string; utterance: string }
+export interface Recommendation { id: string; text: string; utterance?: string | null }
+
+export interface AgentTurnResult {
+  reply: string;
+  language: DetectedLanguage;
+  explanations: Explanation[];
+  options: SuggestedOption[];
+  recommendations: Recommendation[];
+  estimatedSeconds?: number | null;
+  artifactPaths: string[];
+  success: boolean;
+}
+
+export type CommandIntent =
+  | 'wake' | 'sleep' | 'stopSpeaking' | 'muteMic' | 'unmuteMic' | 'muteVoice' | 'unmuteVoice'
+  | 'help' | 'showHistory' | 'showBrain' | 'openSettings' | 'resumeTask' | 'cancelTask'
+  | 'deepThinkOn' | 'deepThinkOff' | 'setVoice' | 'speakFaster' | 'speakSlower' | 'setLanguage' | 'selfCheck'
+  | 'open3D' | 'close3D' | 'handTrackingOn' | 'handTrackingOff'
+  | 'createObject' | 'generateModel' | 'refineModel' | 'setRenderStyle' | 'cloneObject' | 'deleteObject' | 'selectObject'
+  | 'moveObject' | 'scaleObject' | 'rotateObject' | 'colorObject'
+  | 'undo' | 'redo' | 'exportModel' | 'saveWallpaper' | 'clearScene' | 'resetCamera'
+  | 'playMusic' | 'pauseMusic' | 'resumeMusic' | 'stopMusic' | 'nextTrack'
+  | 'openBrowser' | 'webSearch' | 'openURL'
+  | 'openApp' | 'flashlightOn' | 'flashlightOff' | 'setBrightness' | 'setVolume'
+  | 'batteryStatus' | 'timeQuery' | 'dateQuery' | 'setTimer' | 'setAlarm'
+  | 'runShortcut' | 'systemSetting' | 'call' | 'message'
+  | 'openStudio' | 'buildProgram'
+  | 'makeVideo' | 'refineVideo' | 'openVideoStudio'
+  | 'cameraOn' | 'cameraOff' | 'switchCamera' | 'describeScene' | 'screenShareOn' | 'screenShareOff';
+
+export interface Command {
+  intent: CommandIntent;
+  parameters: Record<string, string>;
+  confidence: number;
+  text: string;
+}
+
+export interface GrammarResult { commands: Command[]; language: DetectedLanguage; confidence: number }
+
+export type StepStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped';
+export type WorkflowStatus = 'planned' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted';
+
+/** Dates are Swift's default Codable encoding: seconds since 2001-01-01 (kept opaque here). */
+export interface WorkflowStep {
+  id: string;
+  title: string;
+  command?: Command | null;
+  instruction?: string | null;
+  status: StepStatus;
+  resultSummary?: string | null;
+  error?: string | null;
+  startedAt?: number | null;
+  finishedAt?: number | null;
+}
+
+export interface Workflow {
+  id: string;
+  title: string;
+  originalRequest: string;
+  language: DetectedLanguage;
+  createdAt: number;
+  steps: WorkflowStep[];
+  status: WorkflowStatus;
+  estimatedSeconds?: number | null;
+}
+
+export interface ChatLink { url: string; title: string }
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant' | 'system';
+  text: string;
+  language: DetectedLanguage;
+  timestamp: number;
+  isStreaming: boolean;
+  link?: ChatLink;
+  attachmentNames: string[];
+  /** Restored from an earlier session (shown dimmed above the new conversation). */
+  restored?: boolean;
+}
+
+export type VoiceState =
+  | { kind: 'off' } | { kind: 'starting' } | { kind: 'listening' } | { kind: 'denied' }
+  | { kind: 'failed'; message: string } | { kind: 'unavailable'; message: string };
+
+export interface IgnoredSpeech { text: string; reason: string }
+
+export type AddresseeMode = 'smart' | 'nameOnly' | 'everything';
+
+export interface AttachmentChip {
+  id: string;
+  name: string;
+  size: number;
+  category: string;
+  state: 'reading' | 'ready' | 'failed';
+  note?: string;
+}
+
+/** Everything the HUD shows: the observable state of the original JarvisController. */
+export interface ControllerState {
+  phase: AssistantPhase;
+  micMuted: boolean;
+  voiceMuted: boolean;
+  handTrackingEnabled: boolean;
+  spaceOpen: boolean;
+  activePanel: Panel | null;
+  messages: ChatMessage[];
+  partialTranscript: string;
+  inputLevel: number;
+  lastTurn: AgentTurnResult | null;
+  currentWorkflow: Workflow | null;
+  deepThinkEnabled: boolean;
+  deepThinkAvailable: boolean;
+  languageMode: LanguageMode;
+  currentLanguage: DetectedLanguage;
+  pendingConfirmation: Command | null;
+  statusNote: string;
+  kokoroStatus: string;
+  kokoroProgress: number | null;
+  interruptedWorkflow: Workflow | null;
+  englishVoice: string;
+  busy: boolean;
+  typing: boolean;
+  composing: boolean;
+  voiceState: VoiceState;
+  lastHeard: string;
+  voiceNote: string;
+  pushToTalkActive: boolean;
+  recentlyIgnored: IgnoredSpeech | null;
+  addresseeMode: AddresseeMode;
+  attentionEnabled: boolean;
+  showInputCheck: boolean;
+  attachments: AttachmentChip[];
+  hudPaused: boolean;
+  speaking: boolean;
+  /** Language model status for the settings panel and the status line. */
+  llmStatus: string;
+  /** Wallpaper attachment mode (desktop, fallback window…). */
+  desktopMode: string;
+}
+
+export const BUILD = '2026.12.06-b';
