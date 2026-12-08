@@ -23,6 +23,7 @@ using System.Globalization;
 using System.IO;
 using System.Management;
 using System.Runtime.InteropServices;
+using System.Security;
 using System.Speech.AudioFormat;
 using System.Speech.Synthesis;
 using System.Text;
@@ -199,7 +200,7 @@ namespace Kyora
                 case "speech.voices":
                     return Obj("voices", Speech.Voices());
                 case "speech.synthesize":
-                    return Speech.Synthesize(Json.Str(p, "text", ""), Json.Str(p, "voice", ""), Json.Int(p, "rate", 0), Json.Int(p, "sampleRate", 24000));
+                    return Speech.Synthesize(Json.Str(p, "text", ""), Json.Str(p, "voice", ""), Json.Int(p, "rate", 0), Json.Double(p, "pitch", 1.0), Json.Int(p, "sampleRate", 24000));
                 default:
                     throw new HelperException("unknown method " + method);
             }
@@ -476,7 +477,7 @@ namespace Kyora
                 "progman", progman.ToInt64().ToString(CultureInfo.InvariantCulture),
                 "iconsHost", Native.ClassOf(host),
                 "innerWorkerW", progman != IntPtr.Zero && Native.FindWindowEx(progman, IntPtr.Zero, "WorkerW", null) != IntPtr.Zero,
-                "build", Environment.OSVersion.Version.ToString());
+                "build", Native.WindowsVersion());
         }
     }
 
@@ -863,8 +864,10 @@ namespace Kyora
             return list;
         }
 
-        /// <summary>Text to 16-bit mono PCM (base64), for Kyora's voice effects and the HUD's player.</summary>
-        public static Dictionary<string, object> Synthesize(string text, string voice, int rate, int sampleRate)
+        /// <summary>Text to 16-bit mono PCM (base64), for Kyora's voice effects and the HUD's player.
+        /// rate: SAPI steps (-10..10, each about 11.6% faster); pitch: a multiplier, spoken through SSML
+        /// prosody in the chosen voice's own language (plain text if the voice will not take it).</summary>
+        public static Dictionary<string, object> Synthesize(string text, string voice, int rate, double pitch, int sampleRate)
         {
             if (string.IsNullOrEmpty(text)) return Host.Obj("sampleRate", sampleRate, "pcm16", "");
             if (sampleRate != 8000 && sampleRate != 11025 && sampleRate != 16000 && sampleRate != 22050 && sampleRate != 24000 && sampleRate != 44100 && sampleRate != 48000)
@@ -879,9 +882,20 @@ namespace Kyora
                 }
                 synth.Rate = Math.Max(-10, Math.Min(10, rate));
                 synth.SetOutputToAudioStream(pcm, new SpeechAudioFormatInfo(sampleRate, AudioBitsPerSample.Sixteen, AudioChannel.Mono));
-                synth.Speak(text);
+                bool pitched = false;
+                int percent = (int)Math.Round((pitch - 1.0) * 100.0);
+                if (percent != 0 && synth.Voice != null && synth.Voice.Culture != null)
+                {
+                    string ssml = "<speak version=\"1.0\" xmlns=\"http://www.w3.org/2001/10/synthesis\" xml:lang=\"" + synth.Voice.Culture.Name + "\">"
+                        + "<prosody pitch=\"" + (percent > 0 ? "+" : "") + percent.ToString(CultureInfo.InvariantCulture) + "%\">"
+                        + SecurityElement.Escape(text) + "</prosody></speak>";
+                    try { synth.SpeakSsml(ssml); pitched = true; }
+                    catch (Exception) { pcm.SetLength(0); }
+                }
+                if (!pitched) synth.Speak(text);
                 synth.SetOutputToNull();
-                return Host.Obj("sampleRate", sampleRate, "pcm16", Convert.ToBase64String(pcm.ToArray()), "voice", synth.Voice == null ? "" : synth.Voice.Name);
+                return Host.Obj("sampleRate", sampleRate, "pcm16", Convert.ToBase64String(pcm.ToArray()),
+                    "voice", synth.Voice == null ? "" : synth.Voice.Name, "pitched", pitched);
             }
         }
     }
@@ -972,6 +986,26 @@ namespace Kyora
 
     static class Native
     {
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct OSVERSIONINFOEX
+        {
+            public int dwOSVersionInfoSize, dwMajorVersion, dwMinorVersion, dwBuildNumber, dwPlatformId;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string szCSDVersion;
+            public ushort wServicePackMajor, wServicePackMinor, wSuiteMask;
+            public byte wProductType, wReserved;
+        }
+        [DllImport("ntdll.dll")] static extern int RtlGetVersion(ref OSVERSIONINFOEX info);
+
+        /// <summary>The real Windows version (Environment.OSVersion says 6.2.9200 to programs without a manifest).
+        /// 26100 and up is 24H2, where the desktop's layers changed.</summary>
+        public static string WindowsVersion()
+        {
+            OSVERSIONINFOEX v = new OSVERSIONINFOEX();
+            v.dwOSVersionInfoSize = Marshal.SizeOf(typeof(OSVERSIONINFOEX));
+            if (RtlGetVersion(ref v) != 0) return Environment.OSVersion.Version.ToString();
+            return v.dwMajorVersion + "." + v.dwMinorVersion + "." + v.dwBuildNumber;
+        }
+
         public const uint WS_POPUP = 0x80000000, WS_CHILD = 0x40000000, WS_VISIBLE = 0x10000000, WS_CAPTION = 0x00C00000,
             WS_THICKFRAME = 0x00040000, WS_SYSMENU = 0x00080000, WS_MAXIMIZEBOX = 0x00010000, WS_MINIMIZEBOX = 0x00020000;
         public const int WS_EX_TOOLWINDOW = 0x00000080;

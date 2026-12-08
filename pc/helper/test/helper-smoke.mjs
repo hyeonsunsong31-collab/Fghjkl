@@ -45,13 +45,37 @@ for (const method of [...must, ...may]) {
   console.log(`${method}: ${text.length > 400 ? text.slice(0, 400) + '…' : text}`);
   if (r.error && must.includes(method)) failed++;
 }
-// Windows' own voice, if any is installed: a short sentence to PCM.
+// Windows' own voices, if any is installed: a sentence to PCM, then the same sentence 15% lower (the
+// pitch Kyora asks for), with the voice's median pitch measured by autocorrelation.
+function pcm(r) { const b = Buffer.from(r.result?.pcm16 ?? '', 'base64'); return new Int16Array(b.buffer, b.byteOffset, b.length >> 1); }
+function medianPitch(samples, rate) {
+  const frame = Math.round(rate * 0.04), found = [];
+  for (let start = 0; start + frame * 2 < samples.length; start += frame) {
+    let energy = 0;
+    for (let i = 0; i < frame; i++) energy += samples[start + i] ** 2;
+    if (Math.sqrt(energy / frame) < 800) continue;   // silence between words
+    let best = 0, bestLag = 0;
+    for (let lag = Math.round(rate / 400); lag <= Math.round(rate / 70); lag++) {
+      let c = 0, a = 0, b = 0;
+      for (let i = 0; i < frame; i++) { const x = samples[start + i], y = samples[start + i + lag]; c += x * y; a += x * x; b += y * y; }
+      const r = c / Math.sqrt(a * b || 1);
+      if (r > best) { best = r; bestLag = lag; }
+    }
+    if (best > 0.6) found.push(rate / bestLag);
+  }
+  found.sort((x, y) => x - y);
+  return found.length ? found[found.length >> 1] : 0;
+}
 const voices = (await call('speech.voices')).result?.voices ?? [];
-if (voices.length) {
-  const r = await call('speech.synthesize', { text: 'Kyora at your service.', sampleRate: 24000 }, 30000);
-  const bytes = r.result?.pcm16 ? Buffer.from(r.result.pcm16, 'base64').length : 0;
-  console.log(`speech.synthesize: ${r.error ? 'ERROR ' + r.error : `${bytes} bytes of 16-bit PCM at ${r.result.sampleRate} Hz (${r.result.voice})`}`);
-  if (r.error || bytes < 4800) failed++;
+for (const v of voices.slice(0, 4)) {
+  const plain = await call('speech.synthesize', { text: 'Kyora at your service. Every system is ready.', voice: v.name, sampleRate: 24000 }, 30000);
+  const lower = await call('speech.synthesize', { text: 'Kyora at your service. Every system is ready.', voice: v.name, sampleRate: 24000, pitch: 0.85, rate: -1 }, 30000);
+  if (plain.error || lower.error) { console.log(`speech.synthesize (${v.name}): ERROR ${plain.error ?? lower.error}`); failed++; continue; }
+  const a = pcm(plain), b = pcm(lower);
+  const fa = medianPitch(a, 24000), fb = medianPitch(b, 24000);
+  console.log(`speech.synthesize (${v.name}, ${v.culture}, ${v.gender}): ${a.length * 2} bytes; pitch ${fa.toFixed(0)} Hz → ${fb.toFixed(0)} Hz at 0.85 (SSML ${lower.result.pitched ? 'taken' : 'refused'}); rate -1 ${(b.length / a.length).toFixed(2)}× as long`);
+  if (a.length < 4800 || b.length < 4800) failed++;
+  if (!lower.result.pitched || !(fb < fa * 0.95)) console.log(`::warning::${v.name} did not lower its pitch`);
 }
 const unknown = await call('no.such.method');
 if (!unknown.error) { console.log('unknown method did not fail'); failed++; }

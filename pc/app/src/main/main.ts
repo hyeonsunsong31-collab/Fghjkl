@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { KyoraCore } from './core/KyoraCore';
 import { CoreAPI } from './core/CoreAPI';
-import { coreExe, JarvisPaths, newInboxFolder } from './paths';
+import { coreExe, JarvisPaths, modelsDir, newInboxFolder } from './paths';
 import { IPC, ACTIONS, type ActionName, type CoreInfo } from '../shared/ipc';
 import type { DetectedLanguage } from '../shared/types';
 import { RecordKeeper } from './memory/RecordKeeper';
@@ -18,6 +18,9 @@ import { LocalLLMEngine } from './llm/LocalLLMEngine';
 import { DeepThinkEngine } from './llm/DeepThinkEngine';
 import { FallbackEngine } from './llm/FallbackEngine';
 import { SpeechOutputService } from './voice/SpeechOutputService';
+import { KokoroEngine } from './voice/KokoroEngine';
+import { SystemVoice } from './voice/SystemVoice';
+import { Defaults } from './support/Defaults';
 import { SpeechInputService } from './voice/SpeechInputService';
 import { AddresseeService } from './voice/AddresseeService';
 import { RendererAudioBridge } from './audio/RendererAudio';
@@ -115,7 +118,16 @@ async function start() {
 
   // Voice ---------------------------------------------------------------------------------------------------
   const audio = new RendererAudioBridge();
-  const speech = new SpeechOutputService({ texture: (samples, rate) => api.voiceTexture(samples, rate) }, audio.speaker);
+  // English: Kokoro (models\Kokoro, on the CPU unless the setting asks for the GPU); Korean and the
+  // fallback: Windows' own voices through the desktop helper.
+  const kokoro = new KokoroEngine(api, path.join(modelsDir, 'Kokoro'), {
+    provider: () => (Defaults.string('KyoraKokoroDevice') === 'gpu' ? 'dml' : 'cpu'),
+  });
+  const speech = new SpeechOutputService({
+    kokoro,
+    system: new SystemVoice(),
+    texture: (samples, rate) => api.voiceTexture(samples, rate),
+  }, audio.speaker);
   const preferred: DetectedLanguage = app.getPreferredSystemLanguages().some((l) => l.toLowerCase().startsWith('ko'))
     && !app.getPreferredSystemLanguages()[0]?.toLowerCase().startsWith('en') ? 'ko' : 'en';
   const speechInput = new SpeechInputService({ core: api, whisper: runtime.whisper, microphone: audio.microphone, preferredLanguage: preferred });
@@ -140,6 +152,7 @@ async function start() {
   });
   const c = controller;
   c.runtime = runtime;
+  c.speechEngines = { kokoro };
   vision.korean = () => c.currentLanguage === 'ko';
   runtime.llama.on('status', (s: string) => { c.llmStatus = s; c.touch('deepThinkAvailable'); });
   core.on('lattice.tick', (tick: unknown) => broadcast(IPC.latticeTick, tick));

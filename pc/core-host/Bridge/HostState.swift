@@ -73,4 +73,7 @@ final class HostState: @unchecked Sendable {
 
     // MARK: Lattice (set up by registerNeuro)
     var lattice: LatticeLoop?
+
+    /// Why a phonemizer has no neural G2P (by handle), for kokoro.info. State queue only.
+    var kokoroG2PErrors: [String: String] = [:]
 }

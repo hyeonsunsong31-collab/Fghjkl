@@ -186,7 +186,9 @@ jobs:
           $env:KYORA_DATA = Join-Path $env:RUNNER_TEMP 'kyora-desktop'
           $env:KYORA_CHECK_SHOT = Join-Path $env:RUNNER_TEMP 'desktop-check.png'
           Get-Process explorer -ErrorAction SilentlyContinue | Format-Table Id, SessionId, StartTime -AutoSize | Out-String | Write-Host
-          $electron = (Resolve-Path node_modules\electron\dist\electron.exe).Path
+          # Electron fetches its binary on first use: once to download, once for the path alone.
+          node -e "require('electron')" | Out-Host
+          $electron = (node -p "require('electron')").Trim()
           $out = Join-Path $env:RUNNER_TEMP 'desktop-check-out.txt'
           $err = Join-Path $env:RUNNER_TEMP 'desktop-check-err.txt'
           $p = Start-Process -FilePath $electron -ArgumentList 'out', '--desktop-check' -RedirectStandardOutput $out -RedirectStandardError $err -PassThru

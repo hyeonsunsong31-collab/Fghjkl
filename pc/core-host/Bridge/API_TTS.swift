@@ -9,7 +9,13 @@ extension HostState {
         /// Kokoro vocab as {"vocab": {char: id}} (a config.json or vocab_index.json path).
         var vocabPath: String?
         var vocab: [String: Int]?
+        /// The neural G2P fallback for words the dictionaries miss (the iPad's NeuralG2P):
+        /// PeterReid/graphemes_to_phonemes_en_us `model.safetensors` and its `g2p_vocab.json`.
+        var g2pModelPath: String?
+        var g2pVocabPath: String?
     }
+    struct KokoroInfo: Codable { var lexiconEntries: Int; var vocab: Int; var neuralG2P: Bool; var g2pError: String? }
+    struct G2PParams: Codable { var h: String; var word: String }
     struct PhonemizeParams: Codable { var h: String; var text: String }
     struct TokensParams: Codable { var h: String; var phonemes: String }
     struct IntsResult: Codable { var value: [Int] }
@@ -31,7 +37,29 @@ extension HostState {
             }
             for (k, v) in p.vocab ?? [:] where k.count == 1 { vocab[k.first!] = v }
             guard !vocab.isEmpty else { throw RPCError.invalid("kokoro vocab is empty") }
-            return self.store("kokoro", KokoroPhonemizer(lexicon: lexicon, vocab: vocab))
+            let phonemizer = KokoroPhonemizer(lexicon: lexicon, vocab: vocab)
+            var g2pError: String?
+            if let model = p.g2pModelPath, let g2pVocab = p.g2pVocabPath {
+                // Without it the phonemizer still works (rule-based letter-to-sound), as on an iPad
+                // whose G2P models failed to load.
+                do {
+                    let g2p = try NeuralG2P(model: URL(fileURLWithPath: model), vocab: URL(fileURLWithPath: g2pVocab))
+                    phonemizer.neuralFallback = { word in g2p.convert(word) }
+                } catch {
+                    g2pError = "\(error)"
+                }
+            }
+            let handle = self.store("kokoro", phonemizer)
+            self.kokoroG2PErrors[handle.h] = g2pError
+            return handle
+        }
+        rpc.on("kokoro.info") { [unowned self] (p: Handle) -> KokoroInfo in
+            let k = try self.get(p.h, KokoroPhonemizer.self)
+            return KokoroInfo(lexiconEntries: k.lexicon.count, vocab: k.vocab.count, neuralG2P: k.neuralFallback != nil, g2pError: self.kokoroG2PErrors[p.h] ?? nil)
+        }
+        /// The neural G2P alone (US phonemes, before the GB conversion), for tests and diagnostics.
+        rpc.on("kokoro.g2p") { [unowned self] (p: G2PParams) in
+            OptionalStringResult(value: try self.get(p.h, KokoroPhonemizer.self).neuralFallback?(p.word))
         }
         rpc.on("kokoro.phonemize") { [unowned self] (p: PhonemizeParams) in
             StringResult(value: try self.get(p.h, KokoroPhonemizer.self).phonemize(p.text))
