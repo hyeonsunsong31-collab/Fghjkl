@@ -85,7 +85,9 @@ extension JarvisController {
     private func ask(_ text: String) async -> String {
         let before = messages.count
         submit(text, modality: .text)
-        for _ in 0..<150 {
+        // Up to 90 s: reading a screen on the CI simulator's virtual GPU took 13 s in one run
+        // and 42 s in another.
+        for _ in 0..<450 {
             try? await Task.sleep(nanoseconds: 200_000_000)
             let replies = messages.dropFirst(before).filter { $0.role == .assistant && !$0.isStreaming && !$0.text.isEmpty }
             if let last = replies.last, !busy { return last.text }
