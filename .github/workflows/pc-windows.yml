@@ -186,6 +186,41 @@ jobs:
           $env:KYORA_DATA = Join-Path $env:RUNNER_TEMP 'kyora-desktop'
           $env:KYORA_CHECK_SHOT = Join-Path $env:RUNNER_TEMP 'desktop-check.png'
           Get-Process explorer -ErrorAction SilentlyContinue | Format-Table Id, SessionId, StartTime -AutoSize | Out-String | Write-Host
+          # The runner's own console window sits over the middle of the screen: show the bare desktop,
+          # as after signing in (the shell's "minimise all", then any window it left).
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Runtime.InteropServices;
+          using System.Text;
+          public static class KyoraWindows {
+            public delegate bool EnumProc(IntPtr h, IntPtr l);
+            [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+            [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+            [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h, int cmd);
+            [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+            [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+            public static string MinimizeAll() {
+              StringBuilder done = new StringBuilder();
+              EnumWindows(delegate(IntPtr h, IntPtr l) {
+                if (!IsWindowVisible(h) || IsIconic(h) || GetWindow(h, 4) != IntPtr.Zero) return true;
+                if ((GetWindowLong(h, -16) & 0x00020000) == 0) return true;
+                StringBuilder c = new StringBuilder(256);
+                GetClassName(h, c, 256);
+                string cls = c.ToString();
+                if (cls == "Shell_TrayWnd" || cls == "Progman" || cls == "WorkerW") return true;
+                if (ShowWindowAsync(h, 6)) done.Append(cls).Append(' ');
+                return true;
+              }, IntPtr.Zero);
+              return done.ToString();
+            }
+          }
+          '@
+          try { (New-Object -ComObject Shell.Application).MinimizeAll() } catch { Write-Host "Shell MinimizeAll: $_" }
+          Start-Sleep -Seconds 2
+          Write-Host "Minimised: $([KyoraWindows]::MinimizeAll())"
+          Start-Sleep -Seconds 1
           # Electron fetches its binary on first use: once to download, once for the path alone.
           node -e "require('electron')" | Out-Host
           $electron = (node -p "require('electron')").Trim()
@@ -224,6 +259,7 @@ jobs:
           Write-Host '--- log (last lines) ---'
           Get-Content $err -Tail 80 | Write-Host
           if ($text -notmatch '"desktop":"wallpaper"') { throw 'The HUD did not attach behind the desktop icons' }
+          if ($text -notmatch '"verified":true,"clicked"') { throw 'The HUD attached, but a look at the screen did not find it there' }
           if ($text -notmatch '"clicked":true') { Write-Host '::warning::A click on the bare desktop did not reach the core' }
       - uses: actions/upload-artifact@v4
         if: always()

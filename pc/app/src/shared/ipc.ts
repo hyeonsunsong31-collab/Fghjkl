@@ -51,6 +51,8 @@ export interface HudLayout { insets: { top: number; right: number; bottom: numbe
 
 /** Where the HUD's text field is (window coordinates, CSS pixels) and what it holds. */
 export interface InputRequest { x: number; y: number; width: number; height: number; draft: string }
+/** The screen check's squares: where (fractions of the HUD) and how big (CSS pixels). */
+export interface ProbeState { on: boolean; spots?: { x: number; y: number }[]; size?: number }
 
 export type OverlayEvent = { kind: 'change'; text: string } | { kind: 'send'; text: string } | { kind: 'close'; text: string };
 
@@ -108,7 +110,7 @@ export interface KyoraBridge {
   reportInputRect(rect: Omit<InputRequest, 'draft'>): void;
   onOverlayState(listener: (state: { open: boolean; draft: string }) => void): () => void;
   /** The screen-check marker (shown for a moment while Kyora attaches to the desktop). */
-  onProbe(listener: (state: { on: boolean }) => void): () => void;
+  onProbe(listener: (state: ProbeState) => void): () => void;
   overlay: {
     onOpen(listener: (state: { draft: string; korean: boolean }) => void): () => void;
     send(event: OverlayEvent): void;

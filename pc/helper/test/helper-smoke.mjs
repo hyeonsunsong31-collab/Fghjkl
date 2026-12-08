@@ -45,6 +45,13 @@ for (const method of [...must, ...may]) {
   console.log(`${method}: ${text.length > 400 ? text.slice(0, 400) + '…' : text}`);
   if (r.error && must.includes(method)) failed++;
 }
+// Which points show the desktop: one answer per point, true or false (a window may cover any of them).
+{
+  const r = await call('desktop.visibleAt', { hwnd: '0', points: [{ x: 10, y: 10 }, { x: 500, y: 300 }, { x: -5000, y: -5000 }] });
+  console.log(`desktop.visibleAt: ${r.error ? `ERROR ${r.error}` : JSON.stringify(r.result)}`);
+  const v = r.result?.visible;
+  if (r.error || !Array.isArray(v) || v.length !== 3 || v.some((b) => typeof b !== 'boolean') || v[2] !== false) failed++;
+}
 // Windows' own voices, if any is installed: a sentence to PCM, then the same sentence 15% lower (the
 // pitch Kyora asks for), with the voice's median pitch measured by autocorrelation.
 function pcm(r) { const b = Buffer.from(r.result?.pcm16 ?? '', 'base64'); return new Int16Array(b.buffer, b.byteOffset, b.length >> 1); }

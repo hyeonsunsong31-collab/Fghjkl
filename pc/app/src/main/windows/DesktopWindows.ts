@@ -15,9 +15,13 @@ import { Log } from '../support/log';
 import { CrashLog } from '../support/CrashLog';
 import { StallSampler } from '../support/StallSampler';
 import { kyoraIcon } from './icon';
-import { markerPixels } from './screenCheck';
+import { markerHits, markersSeen, PROBE_SIZE, PROBE_SPOTS } from './screenCheck';
 
 export type DesktopMode = 'starting' | 'wallpaper' | 'bottom' | 'window' | 'focus';
+
+/** What a look at the screen showed: the HUD, not the HUD, or nothing to go by (other windows cover
+ *  the whole desktop, or no capture). */
+type ScreenLook = 'seen' | 'hidden' | 'unknown';
 
 /** The HUD was designed for a 1032 pt tall screen (a 1080p screen above the taskbar). */
 const DESIGN_HEIGHT = 1032;
@@ -41,6 +45,8 @@ export class DesktopWindows {
   /** A new HUD window replaced one that was destroyed (Explorer restarted while Kyora sat in it). */
   onRecreated?: (win: BrowserWindow) => void;
   private recreations: number[] = [];
+  /** A look at the screen has shown the HUD in the desktop (not only an attach that reported success). */
+  verified = false;
 
   constructor(private readonly c: JarvisController, private readonly options: { smoke: boolean; windowed: boolean; preload: string; page: string }) {
     this.windowed = options.windowed || process.platform !== 'win32' || !DesktopHelper.available;
@@ -174,12 +180,18 @@ export class DesktopWindows {
   ];
   /** The variant that worked last time (tried first on re-attaching). */
   private goodVariant: number | null = null;
+  /** The variant in use when it could not be checked yet (other windows covered the desktop). */
+  private unverifiedVariant: number | null = null;
+  private verifyTimer?: NodeJS.Timeout;
 
-  private async attach() {
+  /** Sit in the desktop, behind the icons; `skip`: variants already found not to show. */
+  private async attach(skip: number[] = []) {
+    clearTimeout(this.verifyTimer);
+    this.unverifiedVariant = null;
     const hwnd = this.hwnd(this.hud);
-    const order = DesktopWindows.VARIANTS.map((_, i) => i);
+    const order = DesktopWindows.VARIANTS.map((_, i) => i).filter((i) => !skip.includes(i));
     if (this.goodVariant !== null) order.sort((a, b) => (a === this.goodVariant ? -1 : b === this.goodVariant ? 1 : 0));
-    let why = '';
+    let why = skip.length ? 'not visible' : '';
     for (const i of order) {
       const variant = DesktopWindows.VARIANTS[i];
       try {
@@ -187,12 +199,19 @@ export class DesktopWindows {
         if (r.mode !== 'workerw' && r.mode !== 'progman') { why = r.detail ?? 'no desktop window'; break; }
         // The window now lives inside the desktop: size it to the screen in the parent's pixels.
         await DesktopHelper.call('desktop.fit', { hwnd }, 4000).catch(() => undefined);
-        const seen = await this.hudOnScreen();
-        if (seen) {
+        const look = await this.hudOnScreen();
+        // Nothing to go by: a way that showed before in this run is trusted; a new one is kept and
+        // looked at again once part of the desktop shows.
+        if (look === 'seen' || (look === 'unknown' && this.goodVariant === i)) {
           this.goodVariant = i;
-          this.setMode('wallpaper');
-          Log.app.info(`Desktop: attached behind the icons (${r.mode}${r.detail ? `, ${r.detail}` : ''})`);
-          this.hud.webContents.send(IPC.layout, this.layout());
+          this.verified = true;
+          this.attached(r, '');
+          return;
+        }
+        if (look === 'unknown') {
+          this.unverifiedVariant = i;
+          this.attached(r, '; not checked yet: other windows cover the desktop');
+          this.verifyLater(i, skip);
           return;
         }
         why = `attached (${r.detail ?? r.mode}) but not visible`;
@@ -215,26 +234,101 @@ export class DesktopWindows {
   }
   private bottomWatch = false;
 
-  /** A look at the screen: the HUD shows a magenta marker in the middle for a moment, and a screen
-   *  capture must find it (a black or hidden window shows none). Without a capture (it can fail on
-   *  some systems) the HUD is taken as visible. */
-  private async hudOnScreen(): Promise<boolean> {
+  private attached(r: { mode: string; detail?: string }, note: string) {
+    this.setMode('wallpaper');
+    Log.app.info(`Desktop: attached behind the icons (${r.mode}${r.detail ? `, ${r.detail}` : ''})${note}`);
+    this.hud.webContents.send(IPC.layout, this.layout());
+  }
+
+  /** A way of attaching that could not be checked: look again every half minute (for an hour at most)
+   *  until part of the desktop shows; if the HUD is not there after all, try the other ways. */
+  private verifyLater(variant: number, skip: number[]) {
+    let tries = 0;
+    const look = async () => {
+      if (this.mode !== 'wallpaper' || this.unverifiedVariant !== variant || this.hud.isDestroyed()) return;
+      const seen = await this.hudOnScreen();
+      if (this.mode !== 'wallpaper' || this.unverifiedVariant !== variant) return;
+      if (seen === 'seen') {
+        this.goodVariant = variant;
+        this.unverifiedVariant = null;
+        this.verified = true;
+        Log.app.info('Desktop: the HUD shows in the desktop (checked once the desktop could be seen)');
+      } else if (seen === 'hidden') {
+        Log.app.warn('Desktop: the HUD does not show in the desktop after all; trying the other ways');
+        await DesktopHelper.call('desktop.detach', { hwnd: this.hwnd(this.hud) }, 4000).catch(() => undefined);
+        await this.attach([...skip, variant]);
+      } else if (++tries < 120) {
+        this.verifyTimer = setTimeout(() => void look(), 30_000);
+      }
+    };
+    this.verifyTimer = setTimeout(() => void look(), 30_000);
+  }
+
+  /** Look again now (the desktop check of CI: its windows were just minimised). */
+  async checkAgain(): Promise<ScreenLook> {
+    if (this.mode !== 'wallpaper') return 'hidden';
+    const look = await this.hudOnScreen();
+    if (look === 'seen') {
+      if (this.unverifiedVariant !== null) this.goodVariant = this.unverifiedVariant;
+      this.unverifiedVariant = null;
+      this.verified = true;
+    }
+    return look;
+  }
+
+  /** A look at the screen: where no other window covers the desktop, the HUD shows magenta squares for
+   *  a moment, and a capture of the screen must find them there (a black or hidden window shows none).
+   *  A capture just before they appear is the baseline. */
+  private async hudOnScreen(): Promise<ScreenLook> {
     const wc = this.hud.webContents;
-    wc.send(IPC.probe, { on: true });
+    const display = this.display;
+    // The screen in physical pixels (the HUD fills it), and each spot on it.
+    const phys = process.platform === 'win32'
+      ? screen.dipToScreenRect(null, display.bounds)
+      : { x: display.bounds.x, y: display.bounds.y, width: Math.round(display.bounds.width * display.scaleFactor), height: Math.round(display.bounds.height * display.scaleFactor) };
+    const points = PROBE_SPOTS.map((s) => ({ x: Math.round(phys.x + s.x * phys.width), y: Math.round(phys.y + s.y * phys.height) }));
+    let open: boolean[];
     try {
-      await new Promise((r) => setTimeout(r, 900));
-      const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 960, height: 540 } });
-      const primary = sources.find((s) => s.display_id === String(this.display.id)) ?? sources[0];
-      if (!primary || primary.thumbnail.isEmpty()) return true;
-      const { width, height } = primary.thumbnail.getSize();
-      const found = markerPixels(primary.thumbnail.toBitmap(), width, height);
-      Log.app.info(`Desktop: screen check found ${found} marker pixels`);
-      return found >= 200;
+      const r = await DesktopHelper.call<{ visible: boolean[] }>('desktop.visibleAt', { hwnd: this.hwnd(this.hud), points }, 4000);
+      open = PROBE_SPOTS.map((_, i) => r.visible?.[i] === true);
+    } catch (e: any) {
+      Log.app.warn(`Desktop: could not ask which parts of the desktop show (${e?.message ?? e}); looking everywhere`);
+      open = PROBE_SPOTS.map(() => true);
+    }
+    const spots = PROBE_SPOTS.filter((_, i) => open[i]);
+    if (!spots.length) {
+      Log.app.info('Desktop: other windows cover the whole desktop; the screen check has to wait');
+      return 'unknown';
+    }
+    const capture = async () => {
+      const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1280, height: 1280 } });
+      const source = sources.find((s) => s.display_id === String(display.id)) ?? sources[0];
+      if (!source || source.thumbnail.isEmpty()) return null;
+      const { width, height } = source.thumbnail.getSize();
+      return { bitmap: source.thumbnail.toBitmap(), width, height };
+    };
+    let shown = false;
+    try {
+      const before = await capture();
+      if (!before) { Log.app.warn('Desktop: no screen capture for the check'); return 'unknown'; }
+      const scale = before.width / phys.width;
+      const at = spots.map((s) => ({ x: s.x * before.width, y: s.y * before.height }));
+      const half = (PROBE_SIZE / 2) * this.zoom * display.scaleFactor * scale;
+      wc.send(IPC.probe, { on: true, spots, size: PROBE_SIZE });
+      shown = true;
+      await new Promise((r) => setTimeout(r, 700));
+      const after = await capture();
+      if (!after || after.width !== before.width || after.height !== before.height) { Log.app.warn('Desktop: the second screen capture failed'); return 'unknown'; }
+      const hitsBefore = markerHits(before.bitmap, before.width, before.height, at, half);
+      const hitsAfter = markerHits(after.bitmap, after.width, after.height, at, half);
+      const seen = markersSeen(hitsBefore, hitsAfter, half);
+      Log.app.info(`Desktop: screen check — ${seen.filter(Boolean).length} of ${spots.length} uncovered spots show the HUD (magenta ${hitsAfter.join('/')}, before ${hitsBefore.join('/')}, ${spots.length} of ${PROBE_SPOTS.length} spots uncovered)`);
+      return seen.some(Boolean) ? 'seen' : 'hidden';
     } catch (e: any) {
       Log.app.warn(`Desktop: no screen capture for the check (${e?.message ?? e})`);
-      return true;
+      return 'unknown';
     } finally {
-      if (!wc.isDestroyed()) wc.send(IPC.probe, { on: false });
+      if (shown && !wc.isDestroyed()) wc.send(IPC.probe, { on: false });
     }
   }
 

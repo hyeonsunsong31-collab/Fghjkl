@@ -362,6 +362,13 @@ async function runDesktopCheck(c: JarvisController, desk: DesktopWindows) {
   const tapped = c.coreTapped.bind(c);
   c.coreTapped = () => { clicked = true; tapped(); };
   await sleep(3000);
+  // CI minimised its windows before starting Kyora; if something still covered the desktop while
+  // attaching, look again now.
+  for (let tries = 0; desk.mode === 'wallpaper' && !desk.verified && tries < 3; tries++) {
+    const look = await desk.checkAgain();
+    Log.app.info(`Desktop check: looked again (${look})`);
+    if (look !== 'seen') await sleep(2000);
+  }
   const info = await DesktopHelper.call('desktop.info', {}, 5000).catch((e: any) => ({ error: e?.message ?? String(e) }));
   let shot = '';
   try {
@@ -384,11 +391,14 @@ async function runDesktopCheck(c: JarvisController, desk: DesktopWindows) {
     const dip = { x: Math.round(b.x + rect.x * z), y: Math.round(b.y + rect.y * z) };
     clickAt = process.platform === 'win32' ? screen.dipToScreenPoint(dip) : dip;
   }
-  console.log(JSON.stringify({ desktopReady: true, desktop: desk.mode, clickAt, info, shot }));
+  console.log(JSON.stringify({ desktopReady: true, desktop: desk.mode, verified: desk.verified, clickAt, info, shot }));
   for (let waited = 0; waited < 40 && !clicked; waited++) await sleep(500);
   StartupGuard.endedCleanly();
-  console.log(JSON.stringify({ desktop: desk.mode, clicked }));
-  app.exit(desk.mode === 'wallpaper' ? 0 : 5);
+  console.log(JSON.stringify({ desktop: desk.mode, verified: desk.verified, clicked }));
+  // Leaving on purpose: closing the HUD now is not Explorer taking it away.
+  desk.quitting = true;
+  await flushLogs().catch(() => undefined);
+  app.exit(desk.mode === 'wallpaper' && desk.verified ? 0 : 5);
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {

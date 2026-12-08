@@ -3,7 +3,7 @@
 // mini player and the presence tile at the bottom right; side panels on the left; the emergency
 // wake button above it all. Laid out in the screen's work area (the taskbar never covers it).
 import { useEffect, useState, type ReactNode } from 'react';
-import type { HudLayout } from '../../shared/ipc';
+import type { HudLayout, ProbeState } from '../../shared/ipc';
 import { act, useKyora, useKyoraShallow } from '../store';
 import { HexBackdrop, LiveArcCore, LiveWaveform, PresenceTile, Scanlines } from './Animated';
 import { ChatHologram } from './ChatHologram';
@@ -75,11 +75,24 @@ function ComingPanel({ panel }: { panel: string }) {
 }
 
 /** The screen-check marker: a magenta square in the middle while Kyora checks it is on the desktop. */
+/** The screen check's magenta squares, shown for a moment while Kyora sits down in the desktop (only
+ *  where no other window covers it; a capture of the screen must find them). */
 function ProbeMarker() {
-  const [on, setOn] = useState(false);
-  useEffect(() => window.kyora.onProbe((p) => setOn(p.on)), []);
-  if (!on) return null;
-  return <div style={{ position: 'fixed', left: '50%', top: '50%', width: 120, height: 120, marginLeft: -60, marginTop: -60, background: '#ff00ff', zIndex: 10000, pointerEvents: 'none' }} />;
+  const [probe, setProbe] = useState<ProbeState>({ on: false });
+  useEffect(() => window.kyora.onProbe(setProbe), []);
+  if (!probe.on) return null;
+  const size = probe.size ?? 96;
+  const spots = probe.spots ?? [{ x: 0.5, y: 0.5 }];
+  return (
+    <>
+      {spots.map((s, i) => (
+        <div key={i} style={{
+          position: 'fixed', left: `${s.x * 100}%`, top: `${s.y * 100}%`, width: size, height: size, marginLeft: -size / 2, marginTop: -size / 2,
+          background: '#ff00ff', zIndex: 10000, pointerEvents: 'none',
+        }} />
+      ))}
+    </>
+  );
 }
 
 export function RootView() {

@@ -166,6 +166,8 @@ namespace Kyora
                     return Obj("ok", true);
                 case "desktop.info":
                     return desktop.Info();
+                case "desktop.visibleAt":
+                    return desktop.VisibleAt(Json.Handle(p, "hwnd"), Json.Points(p, "points"));
                 case "window.bottom":
                     desktop.KeepAtBottom(Json.Handle(p, "hwnd"));
                     return Obj("ok", true);
@@ -466,6 +468,27 @@ namespace Kyora
             if (!Native.IsWindow(parent)) { Forget(); return "the desktop window is gone"; }
             if (Native.GetParent(attached) != parent) { Forget(); return "the HUD left the desktop"; }
             return null;
+        }
+
+        /// <summary>For each point (screen pixels): does the desktop, or the HUD itself, show there, rather
+        /// than another app's window, the taskbar or a menu? Only there can a look at the screen tell
+        /// whether the HUD is really drawn.</summary>
+        public Dictionary<string, object> VisibleAt(IntPtr hud, List<Native.POINT> points)
+        {
+            List<object> visible = new List<object>();
+            foreach (Native.POINT pt in points)
+            {
+                IntPtr w = Native.WindowFromPoint(pt);
+                bool seen = false;
+                if (w != IntPtr.Zero)
+                {
+                    IntPtr root = Native.GetAncestor(w, Native.GA_ROOT);
+                    string cls = Native.ClassOf(root);
+                    seen = root == hud || cls == "Progman" || cls == "WorkerW";
+                }
+                visible.Add(seen);
+            }
+            return Host.Obj("visible", visible);
         }
 
         public Dictionary<string, object> Info()
@@ -934,6 +957,26 @@ namespace Kyora
             object v;
             if (!p.TryGetValue(key, out v) || v == null) return fallback;
             try { return Convert.ToDouble(v, CultureInfo.InvariantCulture); } catch (Exception) { return fallback; }
+        }
+
+        /// <summary>A list of {"x": .., "y": ..} points (screen pixels).</summary>
+        public static List<Native.POINT> Points(Dictionary<string, object> p, string key)
+        {
+            List<Native.POINT> points = new List<Native.POINT>();
+            object v;
+            if (!p.TryGetValue(key, out v) || v == null || v is string) return points;
+            IEnumerable list = v as IEnumerable;
+            if (list == null) return points;
+            foreach (object item in list)
+            {
+                Dictionary<string, object> d = item as Dictionary<string, object>;
+                if (d == null) continue;
+                Native.POINT pt;
+                pt.X = Int(d, "x", 0);
+                pt.Y = Int(d, "y", 0);
+                points.Add(pt);
+            }
+            return points;
         }
 
         public static bool Bool(Dictionary<string, object> p, string key, bool fallback)
