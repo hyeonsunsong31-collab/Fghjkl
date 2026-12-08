@@ -147,7 +147,20 @@ struct WindowReader: UIViewRepresentable {
 }
 
 /// Kyora's own start screen: drawn on the first frame, while the controller is being built.
+/// It names the build (so it is clear which version is running) and, when the previous launch
+/// did not finish, how it ended.
 struct LaunchView: View {
+    private var previousLaunch: String? {
+        if let report = CrashLog.previousReport {
+            let first: String = report.split(separator: "\n").prefix(2).joined(separator: " · ")
+            return "지난 실행이 비정상 종료됨 · Previous session crashed:\n" + first
+        }
+        if let step = StartupGuard.previousFailure, step != "launch", step != "running" {
+            return "지난 실행이 '\(step)' 단계에서 끝남 · Previous launch ended in '\(step)'"
+        }
+        return nil
+    }
+
     var body: some View {
         ZStack {
             Color(red: 0.02, green: 0.05, blue: 0.10).ignoresSafeArea()
@@ -160,6 +173,16 @@ struct LaunchView: View {
                     .foregroundStyle(Color.white.opacity(0.7))
                 ProgressView()
                     .tint(Color(red: 0.0, green: 0.9, blue: 1.0))
+                Text(BuildInfo.label)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(Color.white.opacity(0.45))
+                if let note = previousLaunch {
+                    Text(note)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(Color(red: 1.0, green: 0.75, blue: 0.3))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
+                }
             }
         }
     }

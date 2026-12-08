@@ -95,7 +95,7 @@ struct SettingsPanel: View {
     }
 
     private var deepThinkBinding: Binding<Bool> {
-        Binding(get: { jarvis.deepThinkEnabled }, set: { jarvis.deepThinkEnabled = $0 && jarvis.deepThink.isAvailable })
+        Binding(get: { jarvis.deepThinkEnabled }, set: { jarvis.setDeepThink($0) })
     }
 
     private var modelSection: some View {

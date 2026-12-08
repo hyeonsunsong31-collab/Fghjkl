@@ -97,14 +97,14 @@ final class FastCommandExecutor {
             c.pendingConfirmation = nil
             return CommandOutcome(success: true)
         case .deepThinkOn:
-            guard c.deepThink.isAvailable else {
+            guard c.deepThink.isAvailable || c.deepThink.isInstalled else {
                 c.showPanel(.settings)
                 return CommandOutcome(success: false, detail: ko ? "심층 사고 모델이 아직 설치되지 않았습니다. 설정에서 내려받아 주십시오." : "The Deep-Think model isn't installed yet; you can download it in Settings.")
             }
-            c.deepThinkEnabled = true
+            c.setDeepThink(true)
             return CommandOutcome(success: true)
         case .deepThinkOff:
-            c.deepThinkEnabled = false
+            c.setDeepThink(false)
             return CommandOutcome(success: true)
         case .setVoice:
             if let v = p["voice"] { c.setEnglishVoice("bf_" + v) }

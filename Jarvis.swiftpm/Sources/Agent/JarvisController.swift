@@ -229,11 +229,17 @@ final class JarvisController {
                 self.appleFM.prewarm()
                 try? await Task.sleep(nanoseconds: 600_000_000)
             }
-            if StartupGuard.run("voice model") { await self.loadKokoroIfInstalled() }
-            if StartupGuard.run("deep think") { await self.deepThink.loadIfInstalled() }
+            // The large models no longer load during start-up (they made it slow and could get
+            // the app ended for memory): the voice model loads once Kyora is up and idle, after a
+            // memory check; Deep-Think loads only when it is switched on.
             StartupGuard.step("running")
             try? await Task.sleep(nanoseconds: 8_000_000_000)
             StartupGuard.finished()
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if KokoroEngine.isInstalled && StartupGuard.run("voice model") {
+                await self.loadKokoroIfInstalled()
+                StartupGuard.finished()
+            }
         }
         // Automated tests of the real input paths: typing into the actual text field, and speech
         // results fed through the same gate as the microphone's.
@@ -299,7 +305,7 @@ final class JarvisController {
         case "brain activity": startLatticeLoop()
         case "apple intelligence": appleFM.prewarm()
         case "voice model": Task { await loadKokoroIfInstalled() }
-        case "deep think": Task { await deepThink.loadIfInstalled() }
+        case "deep think": if deepThinkEnabled { setDeepThink(true) }
         case "picture in picture": PresenceManager.shared.configurePiP()
         default: break
         }
@@ -1141,6 +1147,38 @@ final class JarvisController {
         englishVoice = voice
         speech.englishVoice = voice
         records.setSetting("voice", voice)
+        // Installs from before the voice change lack some of the women's voices: fetch the small
+        // files when one is chosen (the model is not loaded again).
+        if KokoroEngine.isInstalled && KokoroEngine.missingVoices.contains(voice) {
+            Task.detached(priority: .utility) { try? await KokoroEngine.shared.fetchMissingVoices() }
+        }
+    }
+
+    /// Deep-Think on or off. Its model (gigabytes) is loaded only now, when it is switched on,
+    /// and only when there is memory for it; until it is ready, Apple Intelligence answers.
+    func setDeepThink(_ on: Bool) {
+        guard on else {
+            deepThinkEnabled = false
+            return
+        }
+        if deepThink.isAvailable {
+            deepThinkEnabled = true
+            return
+        }
+        guard deepThink.isInstalled else { return }
+        let ko: Bool = currentLanguage == .korean
+        let needed: Int = ModelMemory.folderMB(JarvisPaths.models.appendingPathComponent("DeepThink", isDirectory: true)) * 5 / 4 + 400
+        if let note = ModelMemory.shortfall(neededMB: needed, korean: ko) {
+            deepThink.statusText = note
+            appendMessage(.assistant, ko ? "심층 사고 모델을 켜지 못했습니다: " + note : "Deep-Think could not be switched on, sir. " + note,
+                          language: currentLanguage)
+            return
+        }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.deepThink.loadIfInstalled()
+            self.deepThinkEnabled = self.deepThink.isAvailable
+        }
     }
 
     func adjustSpeechRate(faster: Bool) {
@@ -1636,14 +1674,20 @@ final class JarvisController {
             kokoroStatus = "Not installed (system voice in use)"
             return
         }
+        if await KokoroEngine.shared.isReady {
+            speech.setKokoroReady(true)
+            return
+        }
+        // The model, its pronunciation dictionaries and the G2P models need room to load.
+        if let note = ModelMemory.shortfall(neededMB: 700, korean: currentLanguage == .korean) {
+            kokoroStatus = note + " — system voice in use"
+            Log.voice.error("Kokoro not loaded: \(note, privacy: .public)")
+            return
+        }
         do {
-            if await !KokoroEngine.shared.isReady { try await KokoroEngine.shared.load() }
+            try await KokoroEngine.shared.load()
             speech.setKokoroReady(true)
             kokoroStatus = "Ready — \(englishVoice)"
-            // Installs from before the voice change lack some of the women's voices.
-            if !KokoroEngine.missingVoices.isEmpty {
-                Task.detached(priority: .utility) { try? await KokoroEngine.shared.fetchMissingVoices() }
-            }
         } catch {
             speech.setKokoroReady(false)
             kokoroStatus = "Load failed: \(error.localizedDescription)"

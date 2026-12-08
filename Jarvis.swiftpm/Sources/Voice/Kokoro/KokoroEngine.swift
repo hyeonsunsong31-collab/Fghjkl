@@ -104,7 +104,8 @@ actor KokoroEngine {
         return britishVoices.filter { !FileManager.default.fileExists(atPath: dir.appendingPathComponent("\($0).json").path) }
     }
 
-    /// Fetch the missing voice files (a few hundred KB each), then reload the voices.
+    /// Fetch the missing voice files (a few KB each) and add them to the loaded voices. Only the
+    /// small voice files are read again: the model itself is never loaded a second time.
     func fetchMissingVoices() async throws {
         let missing: [String] = Self.missingVoices
         guard !missing.isEmpty else { return }
@@ -113,7 +114,19 @@ actor KokoroEngine {
         }
         guard !items.isEmpty else { return }
         try await ModelDownloader().download(items, to: Self.directory) { _ in }
-        if model != nil { try load() }
+        reloadVoices()
+    }
+
+    /// Read the voice files again (cheap: 256 numbers each).
+    func reloadVoices() {
+        let voiceDir: URL = Self.directory.appendingPathComponent("voices")
+        for file in (try? FileManager.default.contentsOfDirectory(atPath: voiceDir.path)) ?? [] where file.hasSuffix(".json") {
+            if let data = try? Data(contentsOf: voiceDir.appendingPathComponent(file)),
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let emb = obj["embedding"] as? [NSNumber], emb.count == 256 {
+                voices[String(file.dropLast(5))] = emb.map { $0.floatValue }
+            }
+        }
     }
     var isReady: Bool { status == .ready }
 
