@@ -84,6 +84,9 @@ const SETTINGS_PAGES: Record<string, string> = {
 class ShortcutsBridgeImpl {
   readonly bridgeName = 'Kyora Bridge';
 
+  /** Windows Settings has a page for this setting (opened when the change itself fails). */
+  hasSettingsPage(setting: string): boolean { return setting in SETTINGS_PAGES; }
+
   /** The script for a named shortcut in Documents › Kyora › Bridge, if there is one. */
   scriptFor(name: string): string | null {
     const dir = JarvisPaths.bridge;

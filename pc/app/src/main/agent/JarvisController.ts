@@ -501,11 +501,10 @@ export class JarvisController extends EventEmitter {
 
   attachmentDefaultRequest(korean: boolean, count: number) { return attachmentDefaultRequest(this.core, korean, count); }
   async attachmentRoute(text: string, kinds: string[]): Promise<'studio' | 'conversation'> {
-    return this.core.call<{ value: string }>('attach.route', { text, kinds }).then((r) => (r.value === 'studio' ? 'studio' : 'conversation')).catch(() => 'conversation');
+    return this.core.attachRoute(text, kinds).catch(() => 'conversation' as const);
   }
   async attachmentDescribe(files: ChatAttachment[], question: string, korean: boolean): Promise<string> {
-    return this.core.call<{ value: string }>('attach.describe', { files: files.map((f) => f.dto()), question, korean })
-      .then((r) => r.value)
+    return this.core.attachDescribe(files.map((f) => f.dto()), question, korean)
       .catch(() => files.map((f) => f.contextText(600)).join('\n\n'));
   }
 

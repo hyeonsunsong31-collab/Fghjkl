@@ -42,6 +42,7 @@ final class HostState: @unchecked Sendable {
         registerAgent()
         registerAudio()
         registerTTS()
+        registerAttach()
     }
 
     func shutdown() {

@@ -10,16 +10,16 @@
 // Windows voices for iOS voices; battery saver for Low Power Mode. Order, levels, wording of the
 // report and the spoken summary are the original's.
 import fs from 'node:fs';
-import * as electron from 'electron';
 import type { JarvisController } from '../agent/JarvisController';
 import { BUILD } from '../../shared/types';
 import { JarvisPaths } from '../paths';
-import { runPowerShell, isWindows } from '../platform/PowerShell';
+import { privacyAccess as privacy } from '../platform/Privacy';
 import { InputDiagnostics } from './InputDiagnostics';
 import { CrashLog } from './CrashLog';
 import { StallSampler } from './StallSampler';
 import { DeviceState } from './DeviceState';
 import { Log } from './log';
+import { byteCount } from './format';
 
 export type Level = 'ok' | 'fixed' | 'warning' | 'problem';
 const RANK: Record<Level, number> = { ok: 0, fixed: 1, warning: 2, problem: 3 };
@@ -36,45 +36,6 @@ export interface Report {
 
 const item = (level: Level, text: string): Item => ({ level, text });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-/** ByteCountFormatter (.file, adaptive): decimal units, 0 decimals up to KB, 1 for MB, 2 from GB. */
-export function byteCount(bytes: number, ko: boolean): string {
-  const units = ['bytes', 'KB', 'MB', 'GB', 'TB'];
-  let value = bytes;
-  let u = 0;
-  while (value >= 1000 && u < units.length - 1) { value /= 1000; u++; }
-  const digits = u <= 1 ? 0 : u === 2 ? 1 : 2;
-  let text = value.toFixed(digits);
-  if (text.includes('.')) text = text.replace(/0+$/, '').replace(/\.$/, '');
-  if (u === 0) return ko ? `${text}바이트` : `${text} ${bytes === 1 ? 'byte' : 'bytes'}`;
-  return ko ? `${text}${units[u]}` : `${text} ${units[u]}`;
-}
-
-type Privacy = 'granted' | 'denied' | 'unknown';
-
-/** Windows' privacy switch for the microphone or the camera, as it applies to a desktop app:
- *  Electron's reading, and the consent store itself (device-wide, per user, desktop apps). */
-async function privacy(kind: 'microphone' | 'camera'): Promise<Privacy> {
-  let status: string = 'unknown';
-  try { status = (electron as any).systemPreferences?.getMediaAccessStatus?.(kind) ?? 'unknown'; } catch { /* not supported here */ }
-  if (status === 'denied' || status === 'restricted') return 'denied';
-  if (!isWindows) return status === 'granted' ? 'granted' : 'unknown';
-  const key = kind === 'camera' ? 'webcam' : 'microphone';
-  try {
-    const out = await runPowerShell(`
-$base = 'Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\${key}'
-$values = @()
-foreach ($p in @("HKLM:\\$base", "HKCU:\\$base", "HKCU:\\$base\\NonPackaged")) {
-  $v = (Get-ItemProperty -Path $p -Name Value -ErrorAction SilentlyContinue).Value
-  if ($v) { $values += $v }
-}
-$values -join ','`, 8000);
-    if (/deny/i.test(out)) return 'denied';
-    return 'granted';
-  } catch {
-    return status === 'granted' ? 'granted' : 'unknown';
-  }
-}
 
 /** Free bytes on the volume holding `dir` (-1 when it cannot be read). */
 function freeBytes(dir: string): number {

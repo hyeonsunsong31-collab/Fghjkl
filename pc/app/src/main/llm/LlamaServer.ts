@@ -52,6 +52,8 @@ export class LlamaServer extends EventEmitter {
 
   get baseURL(): string { return `http://127.0.0.1:${this.port}`; }
   get currentConfig(): LlamaConfig | undefined { return this.config; }
+  /** The loaded model reads pictures (a vision projector is loaded with it). */
+  get canSee(): boolean { return !!this.config?.mmproj; }
 
   private setStatus(s: string) { this.status = s; this.emit('status', s); }
 

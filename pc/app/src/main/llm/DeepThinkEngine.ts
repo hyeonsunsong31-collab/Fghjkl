@@ -22,6 +22,8 @@ export class DeepThinkEngine implements LanguageEngine {
   readonly name = 'Deep Think (local Qwen3.5, thinking)';
   constructor(private readonly deps: DeepThinkDeps) {}
 
+  /** A language model is installed (Deep Think is the same model, thinking). */
+  get installed(): boolean { return this.deps.server.currentConfig !== undefined; }
   get isAvailable(): boolean { return this.deps.server.ready && this.deps.enabled(); }
   get unavailableReason(): string | null { return this.isAvailable ? null : this.statusText; }
   get statusText(): string {

@@ -8,6 +8,7 @@ import { AppCatalog } from '../tools/AppCatalog';
 import { ShortcutsBridge } from '../tools/ShortcutsBridge';
 import { URLOpener } from '../tools/URLOpener';
 import { SelfCheck } from '../support/SelfCheck';
+import { Features } from '../support/Features';
 import { Log } from '../support/log';
 
 /** Result of executing one built-in command. */
@@ -56,6 +57,9 @@ export class FastCommandExecutor {
     const c = this.c;
     const p = command.parameters;
     const ko = language === 'ko';
+    // A feature this PC build does not have yet says so (support/Features.ts).
+    const missing = Features.missing(c, command.intent, ko);
+    if (missing) return fail(missing);
     switch (command.intent) {
       // Assistant ---------------------------------------------------------------------------------
       case 'wake': c.wake('text', false); return ok();
@@ -271,7 +275,11 @@ export class FastCommandExecutor {
       }
       case 'systemSetting': {
         const set = await ShortcutsBridge.setSystemSetting(p.setting ?? '', p.value ?? 'toggle');
-        return { success: set, detail: set ? '' : (ko ? "'Kyora Bridge' 단축어가 필요합니다. 설정의 안내를 참고해 주십시오." : "This needs the 'Kyora Bridge' shortcut; see the guide in Settings.") };
+        if (set) return ok();
+        // Windows Settings opened on the right page; otherwise a bridge script can add the setting.
+        return fail(ShortcutsBridge.hasSettingsPage(p.setting ?? '')
+          ? (ko ? '이 설정은 바로 바꾸지 못해 Windows 설정을 열었습니다.' : "I couldn't change that setting directly, so I've opened Windows Settings, sir.")
+          : (ko ? "이 설정은 바꿀 수 없습니다. 문서 › Kyora › Bridge의 'Kyora Bridge' 스크립트로 추가할 수 있습니다." : "I can't change that setting, sir. A 'Kyora Bridge' script in Documents › Kyora › Bridge can add it."));
       }
       case 'call': {
         const [called, detail] = await c.personal.call(p.contact ?? '');

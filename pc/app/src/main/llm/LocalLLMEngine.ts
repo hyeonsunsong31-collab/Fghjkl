@@ -66,8 +66,11 @@ export class LocalLLMEngine implements LanguageEngine {
   private async run(request: LLMRequest, onText: (delta: string) => void, signal?: AbortSignal): Promise<LLMResult> {
     const tools = toolsFor(request.withTools);
     const persona = await this.deps.instructions(request.language);
-    const userContent: any = request.images?.length
-      ? [{ type: 'text', text: buildPrompt(request) }, ...request.images.map((url) => ({ type: 'image_url', image_url: { url } }))]
+    // Pictures go to the model only when it can read them (a model without its vision projector
+    // would refuse the whole request).
+    const images = this.deps.server.canSee ? request.images ?? [] : [];
+    const userContent: any = images.length
+      ? [{ type: 'text', text: buildPrompt(request) }, ...images.map((url) => ({ type: 'image_url', image_url: { url } }))]
       : buildPrompt(request);
     const messages: any[] = [{ role: 'user', content: userContent }];
     let lastFields: Record<string, unknown> = {};

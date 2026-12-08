@@ -128,6 +128,44 @@ export interface AddresseeContext {
 
 export interface Verdict { directed: boolean; probability: number; cues: string[] }
 
+/** One thing recognised in a picture, with its confidence 0…1 (SceneLabel). */
+export interface SceneLabel { name: string; confidence: number }
+
+/** What Kyora sees in one camera frame, shared screen or picture (Core/Vision/SceneSummary.swift). */
+export interface SceneSummary {
+  source: 'camera' | 'screen' | 'image';
+  labels: SceneLabel[];
+  textLines: string[];
+  barcodes: string[];
+  faces: number;
+  people: number;
+  animals: string[];
+  hands: number;
+  fingers?: number | null;
+  colors: string[];
+  brightness: number;
+  /** Seconds since 2001-01-01 (Foundation's reference date); informational only. */
+  date: number;
+}
+
+export function emptyScene(source: SceneSummary['source']): SceneSummary {
+  return { source, labels: [], textLines: [], barcodes: [], faces: 0, people: 0, animals: [], hands: 0, fingers: null, colors: [], brightness: 0.5, date: Date.now() / 1000 - 978_307_200 };
+}
+
+/** Hand landmarks in normalised image coordinates (FingerCounter.Hand). */
+export interface Point2 { x: number; y: number }
+export interface HandLandmarks {
+  wrist: Point2;
+  thumb: { tip: Point2; ip: Point2; mp: Point2 };
+  fingers: { tip: Point2; pip: Point2; mcp: Point2 }[];
+}
+
+/** What Kyora understood from one attached file (AttachmentContent). */
+export interface AttachmentContent { kindName: string; category: string; summary: string; text: string; scene?: SceneSummary | null }
+export interface FileKindInfo { id: string; name: string; category: string; ext: string; isText: boolean }
+/** attach.read: `needs` names what the app reads itself (pictures, PDFs, recordings, videos). */
+export interface AttachReadResult { kind: FileKindInfo; size: number; content: AttachmentContent | null; needs: 'image' | 'pdf' | 'audio' | 'video' | null }
+
 export class CoreAPI {
   constructor(readonly core: KyoraCore) {}
 
@@ -199,6 +237,28 @@ export class CoreAPI {
   workflowApply(workflow: Workflow, op: 'start' | 'succeed' | 'fail' | 'cancel' | 'interrupt' | 'info', step?: number, extra: { summary?: string | null; error?: string } = {}) {
     return this.call<WorkflowInfo>('workflow.apply', { workflow, op, step, ...extra });
   }
+
+  // Attachments ----------------------------------------------------------------------------------------
+  attachRead(path: string, name?: string) { return this.call<AttachReadResult>('attach.read', { path, name }); }
+  async attachRoute(text: string, kinds: string[]): Promise<'studio' | 'conversation'> {
+    return (await this.call<{ value: string }>('attach.route', { text, kinds })).value === 'studio' ? 'studio' : 'conversation';
+  }
+  async attachDefaultRequest(korean: boolean, count: number) { return (await this.call<{ value: string }>('attach.defaultRequest', { korean, count })).value; }
+  async attachTargetFormat(text: string) { return (await this.call<{ value: string | null }>('attach.targetFormat', { text })).value; }
+  async attachDescribe(files: { name: string; content: AttachmentContent | null }[], question: string, korean: boolean) {
+    return (await this.call<{ value: string }>('attach.describe', { files, question, korean })).value;
+  }
+  attachSniff(bytes: Uint8Array, filename?: string) { return this.call<FileKindInfo>('attach.sniff', { bytes, filename }); }
+  async attachInspect(bytes: Uint8Array, filename: string) { return (await this.call<{ value: string }>('attach.inspect', { bytes, filename })).value; }
+
+  // Scenes (camera, shared screen, pictures) -------------------------------------------------------------
+  async sceneSentence(scene: SceneSummary, korean: boolean) { return (await this.call<{ value: string }>('vision.sentence', { scene, korean })).value; }
+  async sceneReadOut(scene: SceneSummary, korean: boolean) { return (await this.call<{ value: string }>('vision.readOut', { scene, korean })).value; }
+  async sceneFingerAnswer(scene: SceneSummary, korean: boolean) { return (await this.call<{ value: string }>('vision.fingerAnswer', { scene, korean })).value; }
+  async sceneColorAnswer(scene: SceneSummary, korean: boolean) { return (await this.call<{ value: string }>('vision.colorAnswer', { scene, korean })).value; }
+  async sceneContextText(scene: SceneSummary) { return (await this.call<{ value: string }>('vision.contextText', { scene })).value; }
+  async colorName(r: number, g: number, b: number) { return (await this.call<{ value: string }>('vision.colorName', { r, g, b })).value; }
+  fingers(hands: HandLandmarks[]) { return this.call<{ total: number; perHand: number[] }>('vision.fingers', { hands }); }
 }
 
 export interface WorkflowInfo { workflow: Workflow; nextPendingIndex: number | null; isFinished: boolean; progress: number }
