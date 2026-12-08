@@ -21,6 +21,9 @@ export class RendererAudioBridge {
   private nextID = 1;
   private pending = new Map<number, { resolve: (r: MicResult) => void; timer: NodeJS.Timeout }>();
   private lastGeneration = 0;
+  private readyCount = 0;
+  /** The audio engine came up in a HUD (`first` false: a new HUD replaced one that went away). */
+  onReady?: (first: boolean) => void;
 
   readonly microphone: BridgeMicrophone = (() => {
     const bridge = this;
@@ -62,6 +65,8 @@ export class RendererAudioBridge {
       this.engineReady = true;
       e.sender.once('destroyed', () => { if (this.target === e.sender) { this.target = null; this.engineReady = false; this.microphone.isCapturing = false; } });
       Log.voice.info('Audio engine: ready in the HUD');
+      this.readyCount++;
+      this.onReady?.(this.readyCount === 1);
     });
     ipcMain.on(IPC.audioMicResult, (_e, r: MicResult) => {
       const p = this.pending.get(r.id);

@@ -74,6 +74,14 @@ function ComingPanel({ panel }: { panel: string }) {
   );
 }
 
+/** The screen-check marker: a magenta square in the middle while Kyora checks it is on the desktop. */
+function ProbeMarker() {
+  const [on, setOn] = useState(false);
+  useEffect(() => window.kyora.onProbe((p) => setOn(p.on)), []);
+  if (!on) return null;
+  return <div style={{ position: 'fixed', left: '50%', top: '50%', width: 120, height: 120, marginLeft: -60, marginTop: -60, background: '#ff00ff', zIndex: 10000, pointerEvents: 'none' }} />;
+}
+
 export function RootView() {
   const { insets } = useHudLayout();
   const win = useWindowSize();
@@ -134,6 +142,7 @@ export function RootView() {
           </div>
         </div>
         <EmergencyWakeLayer bottom={wide ? 116 : 160} />
+        <ProbeMarker />
         {s.panel && (
           <div style={{
             position: 'absolute', inset: 0, padding: wide ? 24 : 10, display: 'flex', zIndex: 5, pointerEvents: 'none',

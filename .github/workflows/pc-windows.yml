@@ -145,3 +145,91 @@ jobs:
           $out = node $electron out --smoke 2>&1 | Out-String
           Write-Host $out
           if ($out -notmatch '"smoke":"ok"') { throw 'Kyora did not report a successful start' }
+
+  desktop:
+    name: Desktop helper + wallpaper HUD (${{ matrix.os }})
+    needs: core
+    strategy:
+      fail-fast: false
+      matrix:
+        # windows-2022: the classic desktop (WorkerW); windows-2025: the 24H2 desktop (Progman children).
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Keep line endings exact
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kyora-core-windows-x64
+          path: core
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build the desktop helper with Windows' own C# compiler (as the installer does)
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File pc/setup/build-helper.ps1 -Source pc/helper/KyoraDesktop.cs -Output helper/KyoraDesktop.exe
+      - name: Helper protocol test
+        run: node pc/helper/test/helper-smoke.mjs helper/KyoraDesktop.exe
+      - name: Install and build the app
+        working-directory: pc/app
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Desktop check (attach behind the icons, then a real click on the core)
+        shell: pwsh
+        working-directory: pc/app
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:KYORA_CORE = (Resolve-Path ..\..\core\kyora-core.exe).Path
+          $env:KYORA_HELPER = (Resolve-Path ..\..\helper\KyoraDesktop.exe).Path
+          $env:KYORA_DATA = Join-Path $env:RUNNER_TEMP 'kyora-desktop'
+          $env:KYORA_CHECK_SHOT = Join-Path $env:RUNNER_TEMP 'desktop-check.png'
+          Get-Process explorer -ErrorAction SilentlyContinue | Format-Table Id, SessionId, StartTime -AutoSize | Out-String | Write-Host
+          $electron = (Resolve-Path node_modules\electron\dist\electron.exe).Path
+          $out = Join-Path $env:RUNNER_TEMP 'desktop-check-out.txt'
+          $err = Join-Path $env:RUNNER_TEMP 'desktop-check-err.txt'
+          $p = Start-Process -FilePath $electron -ArgumentList 'out', '--desktop-check' -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+          $target = $null
+          for ($i = 0; $i -lt 150 -and -not $target; $i++) {
+            Start-Sleep -Seconds 1
+            if ($p.HasExited) { break }
+            $text = if (Test-Path $out) { Get-Content $out -Raw } else { '' }
+            if ($text -match '"clickAt":\{"x":(-?\d+),"y":(-?\d+)\}') { $target = @([int]$Matches[1], [int]$Matches[2]) }
+            elseif ($text -match '"desktopReady":true') { break }
+          }
+          if ($target) {
+            Add-Type -TypeDefinition @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class KyoraMouse {
+            [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+          }
+          '@
+            [KyoraMouse]::SetProcessDPIAware() | Out-Null
+            [KyoraMouse]::SetCursorPos($target[0], $target[1]) | Out-Null
+            Start-Sleep -Milliseconds 400
+            [KyoraMouse]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+            Start-Sleep -Milliseconds 80
+            [KyoraMouse]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+            Write-Host "Clicked the bare desktop at $($target[0]), $($target[1])"
+          }
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); throw 'Kyora did not finish the desktop check' }
+          $text = Get-Content $out -Raw
+          Write-Host $text
+          Write-Host '--- log (last lines) ---'
+          Get-Content $err -Tail 80 | Write-Host
+          if ($text -notmatch '"desktop":"wallpaper"') { throw 'The HUD did not attach behind the desktop icons' }
+          if ($text -notmatch '"clicked":true') { Write-Host '::warning::A click on the bare desktop did not reach the core' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-check-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/desktop-check.png
+            ${{ runner.temp }}/desktop-check-out.txt
+            ${{ runner.temp }}/desktop-check-err.txt
+            ${{ runner.temp }}/kyora-desktop/Logs/
+          if-no-files-found: warn

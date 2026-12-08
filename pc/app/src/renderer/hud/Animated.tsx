@@ -26,7 +26,7 @@ export function LiveArcCore({ size, onTap, onLongPress }: { size: number; onTap?
   }, []);
   const press = useLongPress(onTap, onLongPress, 800);
   return (
-    <div aria-label={`Kyora core, ${phase}`} {...press} style={{ width: size, height: size, cursor: 'pointer', flex: 'none' }}>
+    <div data-kyora-core aria-label={`Kyora core, ${phase}`} {...press} style={{ width: size, height: size, cursor: 'pointer', flex: 'none' }}>
       <HoloCanvas draw={draw} fps={30} paused={paused} width={size} height={size} style={{ filter: glowFilter(phaseColor(phase), 14) }} />
     </div>
   );

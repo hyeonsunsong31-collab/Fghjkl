@@ -7,7 +7,7 @@
 //    If attaching fails it stays a bottom-most window; `--windowed` (and Linux) run it as a window.
 //  • Focus mode (Ctrl+Alt+Space, the tray): the HUD comes forward as a normal window until Esc.
 //  • The input overlay: transparent, always on top, exactly over the HUD's field.
-import { BrowserWindow, globalShortcut, ipcMain, screen, type Display, type Rectangle } from 'electron';
+import { BrowserWindow, desktopCapturer, globalShortcut, ipcMain, screen, type Display, type Rectangle } from 'electron';
 import { IPC, type HudLayout, type InputRequest, type OverlayEvent } from '../../shared/ipc';
 import type { JarvisController } from '../agent/JarvisController';
 import { DesktopHelper } from '../platform/DesktopHelper';
@@ -15,6 +15,7 @@ import { Log } from '../support/log';
 import { CrashLog } from '../support/CrashLog';
 import { StallSampler } from '../support/StallSampler';
 import { kyoraIcon } from './icon';
+import { markerPixels } from './screenCheck';
 
 export type DesktopMode = 'starting' | 'wallpaper' | 'bottom' | 'window' | 'focus';
 
@@ -33,9 +34,24 @@ export class DesktopWindows {
   private overlayOpen = false;
   private overlayDraft = '';
   private readonly windowed: boolean;
+  /** Kyora is quitting: a closed HUD is not made again. */
+  quitting = false;
+  /** Windows is ending the session (shut down, restart, sign out). */
+  onSessionEnd?: () => void;
+  /** A new HUD window replaced one that was destroyed (Explorer restarted while Kyora sat in it). */
+  onRecreated?: (win: BrowserWindow) => void;
+  private recreations: number[] = [];
 
   constructor(private readonly c: JarvisController, private readonly options: { smoke: boolean; windowed: boolean; preload: string; page: string }) {
     this.windowed = options.windowed || process.platform !== 'win32' || !DesktopHelper.available;
+    // Once for the process (the HUD window itself can be made again).
+    ipcMain.handle(IPC.layout, () => this.layout());
+    ipcMain.on(IPC.requestInput, (_e, r: InputRequest) => this.openOverlay(r));
+    ipcMain.on(IPC.inputRect, (_e, r: Rectangle) => { this.inputRect = r; if (this.overlayOpen) this.placeOverlay(); });
+    ipcMain.on(IPC.overlayInput, (_e, ev: OverlayEvent) => this.overlayEvent(ev));
+    screen.on('display-metrics-changed', () => this.refit());
+    screen.on('display-added', () => this.refit());
+    screen.on('display-removed', () => this.refit());
   }
 
   /** All windows that receive the controller's state. */
@@ -103,19 +119,30 @@ export class DesktopWindows {
     // The page asks before it may use the microphone or the camera; only Kyora's own pages load here.
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', (e) => e.preventDefault());
-
-    ipcMain.handle(IPC.layout, () => this.layout());
-    ipcMain.on(IPC.requestInput, (_e, r: InputRequest) => this.openOverlay(r));
-    ipcMain.on(IPC.inputRect, (_e, r: Rectangle) => { this.inputRect = r; if (this.overlayOpen) this.placeOverlay(); });
-    ipcMain.on(IPC.overlayInput, (_e, ev: OverlayEvent) => this.overlayEvent(ev));
-
-    screen.on('display-metrics-changed', () => this.refit());
-    screen.on('display-added', () => this.refit());
-    screen.on('display-removed', () => this.refit());
+    // In a window (development, --windowed) closing it keeps Kyora in the tray.
+    win.on('close', (e) => { if (!this.quitting && this.mode === 'window' && !this.options.smoke) { e.preventDefault(); win.hide(); } });
+    // Windows: shutting down, restarting or signing out ends the session; Kyora saves everything first.
+    win.on('session-end', () => this.onSessionEnd?.());
+    win.on('closed', () => { if (this.hud === win) this.hudClosed(); });
 
     await win.loadFile(this.options.page, { query: { view: 'hud' } });
     win.webContents.setZoomFactor(this.zoom);
     return win;
+  }
+
+  /** The HUD window was destroyed without Kyora quitting. A window inside the desktop goes with it when
+   *  Explorer restarts or crashes: make it again (a few times a minute at most). */
+  private hudClosed() {
+    if (this.quitting || this.options.smoke) return;
+    const now = Date.now();
+    this.recreations = this.recreations.filter((t) => now - t < 60_000);
+    if (this.recreations.length >= 3) { Log.app.error('Desktop: the HUD keeps being destroyed; not making it again for now'); return; }
+    this.recreations.push(now);
+    Log.app.error('Desktop: the HUD window was destroyed (Explorer restarted?); making it again');
+    this.mode = 'starting';
+    setTimeout(() => {
+      void this.createHud().then((win) => this.onRecreated?.(win)).catch((e) => Log.app.error(`Desktop: could not make the HUD again: ${e?.message ?? e}`));
+    }, 1500);
   }
 
   /** Show the HUD: as the wallpaper when possible. */
@@ -137,24 +164,78 @@ export class DesktopWindows {
     return (handle.length >= 8 ? handle.readBigUInt64LE(0) : BigInt(handle.readUInt32LE(0))).toString();
   }
 
+  /** The ways of sitting in the desktop, tried in order until the HUD is really seen on the screen
+   *  (Windows builds differ, and a window inside the desktop can stay black on some). */
+  private static readonly VARIANTS: { child: boolean; layered: 'auto' | 'true' | 'false' }[] = [
+    { child: true, layered: 'auto' },
+    { child: false, layered: 'auto' },
+    { child: true, layered: 'false' },
+    { child: true, layered: 'true' },
+  ];
+  /** The variant that worked last time (tried first on re-attaching). */
+  private goodVariant: number | null = null;
+
   private async attach() {
-    try {
-      const r = await DesktopHelper.call<{ mode: string; detail?: string }>('desktop.attach', { hwnd: this.hwnd(this.hud) }, 8000);
-      if (r.mode === 'workerw' || r.mode === 'progman') {
+    const hwnd = this.hwnd(this.hud);
+    const order = DesktopWindows.VARIANTS.map((_, i) => i);
+    if (this.goodVariant !== null) order.sort((a, b) => (a === this.goodVariant ? -1 : b === this.goodVariant ? 1 : 0));
+    let why = '';
+    for (const i of order) {
+      const variant = DesktopWindows.VARIANTS[i];
+      try {
+        const r = await DesktopHelper.call<{ mode: string; detail?: string }>('desktop.attach', { hwnd, ...variant }, 8000);
+        if (r.mode !== 'workerw' && r.mode !== 'progman') { why = r.detail ?? 'no desktop window'; break; }
         // The window now lives inside the desktop: size it to the screen in the parent's pixels.
-        await DesktopHelper.call('desktop.fit', { hwnd: this.hwnd(this.hud) }, 4000).catch(() => undefined);
-        this.setMode('wallpaper');
-        Log.app.info(`Desktop: attached behind the icons (${r.mode}${r.detail ? `, ${r.detail}` : ''})`);
-      } else {
-        throw new Error(r.detail ?? 'no desktop window');
+        await DesktopHelper.call('desktop.fit', { hwnd }, 4000).catch(() => undefined);
+        const seen = await this.hudOnScreen();
+        if (seen) {
+          this.goodVariant = i;
+          this.setMode('wallpaper');
+          Log.app.info(`Desktop: attached behind the icons (${r.mode}${r.detail ? `, ${r.detail}` : ''})`);
+          this.hud.webContents.send(IPC.layout, this.layout());
+          return;
+        }
+        why = `attached (${r.detail ?? r.mode}) but not visible`;
+        Log.app.warn(`Desktop: ${why}; trying the next way`);
+        await DesktopHelper.call('desktop.detach', { hwnd }, 4000).catch(() => undefined);
+      } catch (e: any) {
+        why = e?.message ?? String(e);
+        break;
       }
-    } catch (e: any) {
-      Log.app.error(`Desktop: could not attach to the wallpaper (${e?.message ?? e}); staying bottom-most`);
-      this.setMode('bottom');
-      await DesktopHelper.call('window.bottom', { hwnd: this.hwnd(this.hud) }).catch(() => undefined);
+    }
+    Log.app.error(`Desktop: could not attach to the wallpaper (${why}); staying just above the desktop`);
+    this.setMode('bottom');
+    this.hud.setBounds(this.display.bounds);
+    await DesktopHelper.call('window.bottom', { hwnd }).catch(() => undefined);
+    if (!this.bottomWatch) {
+      this.bottomWatch = true;
       this.hud.on('focus', () => { if (this.mode === 'bottom') void DesktopHelper.call('window.bottom', { hwnd: this.hwnd(this.hud) }).catch(() => undefined); });
     }
     this.hud.webContents.send(IPC.layout, this.layout());
+  }
+  private bottomWatch = false;
+
+  /** A look at the screen: the HUD shows a magenta marker in the middle for a moment, and a screen
+   *  capture must find it (a black or hidden window shows none). Without a capture (it can fail on
+   *  some systems) the HUD is taken as visible. */
+  private async hudOnScreen(): Promise<boolean> {
+    const wc = this.hud.webContents;
+    wc.send(IPC.probe, { on: true });
+    try {
+      await new Promise((r) => setTimeout(r, 900));
+      const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 960, height: 540 } });
+      const primary = sources.find((s) => s.display_id === String(this.display.id)) ?? sources[0];
+      if (!primary || primary.thumbnail.isEmpty()) return true;
+      const { width, height } = primary.thumbnail.getSize();
+      const found = markerPixels(primary.thumbnail.toBitmap(), width, height);
+      Log.app.info(`Desktop: screen check found ${found} marker pixels`);
+      return found >= 200;
+    } catch (e: any) {
+      Log.app.warn(`Desktop: no screen capture for the check (${e?.message ?? e})`);
+      return true;
+    } finally {
+      if (!wc.isDestroyed()) wc.send(IPC.probe, { on: false });
+    }
   }
 
   private helperWatching = false;
@@ -171,7 +252,7 @@ export class DesktopWindows {
     DesktopHelper.on('fullscreen', (f: { active: boolean }) => this.c.setFullscreenApp(!!f.active));
     DesktopHelper.on('restarted', () => { if (this.mode === 'wallpaper' || this.mode === 'bottom') void this.attach().then(() => this.startMouse()); });
     void this.startMouse();
-    void DesktopHelper.call('fullscreen.watch', {}).catch(() => undefined);
+    void DesktopHelper.call('fullscreen.watch', { pid: process.pid }).catch(() => undefined);
   }
 
   private async startMouse() {
@@ -305,4 +386,3 @@ export class DesktopWindows {
     this.c.setTyping(false);
   }
 }
-

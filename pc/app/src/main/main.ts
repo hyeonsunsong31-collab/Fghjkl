@@ -3,7 +3,7 @@
 //
 //   electron out             normal start
 //   electron out --smoke     start everything, run one command end to end, print a JSON line, exit
-import { app, clipboard, ipcMain, nativeImage, powerMonitor, session, shell, type BrowserWindow } from 'electron';
+import { app, clipboard, desktopCapturer, ipcMain, nativeImage, powerMonitor, screen, session, shell, type BrowserWindow } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { KyoraCore } from './core/KyoraCore';
@@ -46,6 +46,8 @@ import { DesktopWindows } from './windows/DesktopWindows';
 import { installShell } from './windows/Shell';
 
 const smoke = process.argv.includes('--smoke');
+/** CI on Windows: attach to the real desktop, check a click on the bare desktop reaches the core, exit. */
+const desktopCheck = process.argv.includes('--desktop-check');
 const windowed = process.argv.includes('--windowed') || process.env.KYORA_WINDOWED === '1';
 const version = process.env.KYORA_VERSION ?? '0';
 
@@ -56,7 +58,7 @@ app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('force_high_performance_gpu');
 
-if (smoke) {
+if (smoke || desktopCheck) {
   // The smoke test types its command: no microphone, no onboarding, awake from the start.
   process.env.KYORA_NO_MIC = '1';
   process.env.KYORA_SKIP_ONBOARDING = '1';
@@ -117,6 +119,8 @@ async function start() {
   const preferred: DetectedLanguage = app.getPreferredSystemLanguages().some((l) => l.toLowerCase().startsWith('ko'))
     && !app.getPreferredSystemLanguages()[0]?.toLowerCase().startsWith('en') ? 'ko' : 'en';
   const speechInput = new SpeechInputService({ core: api, whisper: runtime.whisper, microphone: audio.microphone, preferredLanguage: preferred });
+  // A new HUD (Explorer restarted, the renderer was reloaded): the microphone starts again in it.
+  audio.onReady = (first) => { if (!first && speechInput.isRunning) speechInput.ensureListening(true); };
   speechInput.onRecogniserTrouble = (problem) => {
     Log.voice.error(`Recogniser trouble: ${problem} — continuing on the CPU`);
     void runtime.useRecogniserOn('cpu');
@@ -183,20 +187,21 @@ async function start() {
   desktop = desk;
   // Automated UI tests (scripts/capture.mjs) drive the controller from the main process.
   if (process.env.KYORA_TEST_HOOKS === '1') (globalThis as any).__kyora = { c, desk, records };
-  const win = await desk.createHud();
+  await desk.createHud();
   if (!smoke) installShell(c, desk);
-  // In a window (development, --windowed) closing it keeps Kyora in the tray.
-  let quitting = false;
-  app.on('before-quit', () => { quitting = true; });
-  win.on('close', (e) => { if (!quitting && desk.mode === 'window' && !smoke) { e.preventDefault(); win.hide(); } });
+  app.on('before-quit', () => { desk.quitting = true; });
   app.on('window-all-closed', () => { /* Kyora lives in the tray */ });
 
+  // The HUD's first frame is ready: show it (as the wallpaper) and start Kyora. A HUD made again
+  // later (Explorer restarted) is only shown.
   ipcMain.on(IPC.rendererReady, async (e, r: { view: string }) => {
-    if (r.view !== 'hud' || e.sender !== win.webContents || hudReady) return;
-    hudReady = true;
+    if (r.view !== 'hud' || e.sender !== desk.hud.webContents) return;
     await desk.show();
+    if (hudReady) return;
+    hudReady = true;
     c.start();
     if (smoke) await runSmoke(c, api, ready, r.view);
+    if (desktopCheck) await runDesktopCheck(c, desk);
   });
   if (smoke) setTimeout(() => { console.error('smoke: renderer never reported ready'); app.exit(2); }, 60_000);
 
@@ -222,7 +227,7 @@ async function start() {
   });
   powerMonitor.on('shutdown', () => { void shutdown(); });
   // Windows: shutting down, restarting or signing out ends the session; save everything first.
-  win.on('session-end', () => { void shutdown(); });
+  desk.onSessionEnd = () => { void shutdown(); };
 }
 
 let hudReady = false;
@@ -334,6 +339,43 @@ async function runSmoke(c: JarvisController, api: CoreAPI, ready: { build: strin
     console.error('smoke failed:', e?.stack ?? e);
     app.exit(4);
   }
+}
+
+/** --desktop-check: report how the HUD sits in the desktop, save a screenshot, print where the core is
+ *  on the screen (the CI clicks there) and whether the click reached it, then exit. */
+async function runDesktopCheck(c: JarvisController, desk: DesktopWindows) {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  let clicked = false;
+  const tapped = c.coreTapped.bind(c);
+  c.coreTapped = () => { clicked = true; tapped(); };
+  await sleep(3000);
+  const info = await DesktopHelper.call('desktop.info', {}, 5000).catch((e: any) => ({ error: e?.message ?? String(e) }));
+  let shot = '';
+  try {
+    const display = screen.getPrimaryDisplay();
+    const size = { width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) };
+    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size });
+    if (sources[0]) {
+      shot = process.env.KYORA_CHECK_SHOT ?? path.join(JarvisPaths.logs, 'desktop-check.png');
+      fs.writeFileSync(shot, sources[0].thumbnail.toPNG());
+    }
+  } catch (e: any) { Log.app.warn(`Desktop check: no screenshot (${e?.message ?? e})`); }
+  // Where the core is, in physical screen pixels.
+  const rect = await desk.hud.webContents.executeJavaScript(
+    "(() => { const r = document.querySelector('[data-kyora-core]')?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; })()",
+  ).catch(() => null) as { x: number; y: number } | null;
+  let clickAt: { x: number; y: number } | null = null;
+  if (rect) {
+    const b = desk.hud.getContentBounds();
+    const z = desk.hud.webContents.getZoomFactor();
+    const dip = { x: Math.round(b.x + rect.x * z), y: Math.round(b.y + rect.y * z) };
+    clickAt = process.platform === 'win32' ? screen.dipToScreenPoint(dip) : dip;
+  }
+  console.log(JSON.stringify({ desktopReady: true, desktop: desk.mode, clickAt, info, shot }));
+  for (let waited = 0; waited < 40 && !clicked; waited++) await sleep(500);
+  StartupGuard.endedCleanly();
+  console.log(JSON.stringify({ desktop: desk.mode, clicked }));
+  app.exit(desk.mode === 'wallpaper' ? 0 : 5);
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {

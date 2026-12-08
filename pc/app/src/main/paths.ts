@@ -44,6 +44,7 @@ export function coreExe(): string {
 }
 
 export function helperExe(): string {
+  if (process.env.KYORA_HELPER) return process.env.KYORA_HELPER;
   return path.join(programRoot, 'helper', 'KyoraDesktop.exe');
 }
 
