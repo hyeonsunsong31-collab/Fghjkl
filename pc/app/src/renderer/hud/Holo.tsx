@@ -1,7 +1,7 @@
 // HoloTheme's view pieces: the hologram panel (material, panel fill, tint gradient, 1 px border and
 // the outer corner brackets), the HUD label, and the icon toggle.
 import type { CSSProperties, ReactNode } from 'react';
-import { Holo, css, glowFilter, mono, opacity, type RGBA } from './holo';
+import { Holo, css, glowFilter, mono, opacity, type RGBA } from './holoTheme';
 import { Icon } from './icons';
 
 /** Four corner brackets drawn 3 pt outside the panel (`CornerBrackets(length:)`.padding(-3)). */

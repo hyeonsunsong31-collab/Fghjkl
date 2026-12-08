@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { DetectedLanguage, Explanation, Workflow } from '../../shared/types';
 import { act, useKyora } from '../store';
 import { HoloPanel, HUDLabel } from './Holo';
-import { Holo, css, mono, rounded, type RGBA } from './holo';
+import { Holo, css, mono, rounded, type RGBA } from './holoTheme';
 import { Icon } from './icons';
 
 function progress(w: Workflow): number {

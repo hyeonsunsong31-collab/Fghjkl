@@ -3,7 +3,7 @@
 // the placeholder; the HUD under it draws the field. Return sends (and stays open for the next
 // message, as the iPad's keyboard did); Esc or clicking elsewhere closes it.
 import { useEffect, useRef, useState } from 'react';
-import { Holo, css, rounded } from '../hud/holo';
+import { Holo, css, rounded } from '../hud/holoTheme';
 
 export function InputOverlay() {
   const [draft, setDraft] = useState('');

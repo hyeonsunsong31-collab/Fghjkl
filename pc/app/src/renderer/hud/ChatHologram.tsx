@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import type { AttachmentChip, ChatMessage } from '../../shared/types';
 import { act, useKyora, useKyoraShallow } from '../store';
 import { HoloIconToggle, HoloPanel, HUDLabel } from './Holo';
-import { Holo, css, glowFilter, mono, opacity, rounded, type RGBA } from './holo';
+import { Holo, css, glowFilter, mono, opacity, rounded, type RGBA } from './holoTheme';
 import { Icon } from './icons';
 
 // MARK: Messages

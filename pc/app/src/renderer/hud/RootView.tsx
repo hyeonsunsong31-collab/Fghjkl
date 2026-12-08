@@ -9,7 +9,7 @@ import { HexBackdrop, LiveArcCore, LiveWaveform, PresenceTile, Scanlines } from 
 import { ChatHologram } from './ChatHologram';
 import { EmergencyWakeLayer } from './EmergencyWake';
 import { HoloPanel, HUDLabel } from './Holo';
-import { Holo, css, mono, rounded } from './holo';
+import { Holo, css, mono, rounded } from './holoTheme';
 import { Icon } from './icons';
 import { OnboardingPanel } from './Onboarding';
 import { StatusBar } from './StatusBar';

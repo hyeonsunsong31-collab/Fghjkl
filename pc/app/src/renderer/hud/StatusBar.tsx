@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { BUILD } from '../../shared/types';
 import { useKyora } from '../store';
 import { HoloPanel, HUDLabel } from './Holo';
-import { Holo, css, glowFilter, mono, opacity, phaseColor } from './holo';
+import { Holo, css, glowFilter, mono, opacity, phaseColor } from './holoTheme';
 import { Icon } from './icons';
 
 export const BUILD_LABEL = 'BUILD ' + BUILD;

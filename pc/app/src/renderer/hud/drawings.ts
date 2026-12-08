@@ -3,7 +3,7 @@
 // (Hologram/HoloTheme.swift), and the presence hologram frame (Presence/PresenceManager.swift).
 // Sizes are in points (CSS pixels); the canvases scale the context for the screen's pixel density.
 import type { AssistantPhase } from '../../shared/types';
-import { Holo, css, opacity, phaseColor, type RGBA } from './holo';
+import { Holo, css, opacity, phaseColor, type RGBA } from './holoTheme';
 
 type Ctx = CanvasRenderingContext2D;
 const TAU = 2 * Math.PI;

@@ -5,7 +5,7 @@ import type { DownloadItem } from '../../shared/types';
 import { act, useKyora } from '../store';
 import { ArcCore } from './Animated';
 import { HoloPanel } from './Holo';
-import { Holo, css, glowText, mono, rounded } from './holo';
+import { Holo, css, glowText, mono, rounded } from './holoTheme';
 
 function bytes(n: number, ko: boolean): string {
   if (n >= 1e9) return `${(n / 1e9).toFixed(2)}${ko ? 'GB' : ' GB'}`;

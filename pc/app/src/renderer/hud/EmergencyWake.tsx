@@ -1,7 +1,7 @@
 // The emergency wake button (Hologram/EmergencyWakeOverlay.swift): an amber-to-red disc with a white
 // rim and a ring that pulses outwards every 1.6 s. Asleep it shows "power", awake the waveform.
 import { act, useKyora } from '../store';
-import { Holo, css, glowFilter } from './holo';
+import { Holo, css, glowFilter } from './holoTheme';
 import { Icon } from './icons';
 
 export function EmergencyWakeButton() {

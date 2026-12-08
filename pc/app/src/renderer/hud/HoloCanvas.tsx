@@ -2,7 +2,7 @@
 // at most `fps` frames a second, nothing while paused (the last frame stays), sharp at any pixel
 // density. Without a fixed size it fills its parent.
 import { useEffect, useRef, type CSSProperties } from 'react';
-import { referenceTime } from './holo';
+import { referenceTime } from './holoTheme';
 
 export type DrawFn = (ctx: CanvasRenderingContext2D, width: number, height: number, time: number) => void;
 

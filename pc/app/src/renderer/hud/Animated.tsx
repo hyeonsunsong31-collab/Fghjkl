@@ -5,7 +5,7 @@ import type { AssistantPhase } from '../../shared/types';
 import { live, useKyora } from '../store';
 import { HoloCanvas } from './HoloCanvas';
 import { drawArcCore, drawHexBackdrop, drawPresence, drawScanlines, drawWaveform } from './drawings';
-import { Holo, css, glowFilter, phaseColor } from './holo';
+import { Holo, css, glowFilter, phaseColor } from './holoTheme';
 
 /** The core at a fixed phase and level (onboarding). 30 fps. */
 export function ArcCore({ phase, level, size, paused = false }: { phase: AssistantPhase; level: number; size: number; paused?: boolean }) {
