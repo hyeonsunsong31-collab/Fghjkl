@@ -1,23 +1,35 @@
+// Renderer entry. One page, several windows: `?view=hud` (the desktop HUD, which also runs the audio
+// engine) and `?view=overlay` (the input overlay over the HUD's text field).
+import '@fontsource/jetbrains-mono/400.css';
+import '@fontsource/jetbrains-mono/500.css';
+import '@fontsource/jetbrains-mono/600.css';
+import '@fontsource/jetbrains-mono/700.css';
+import '@fontsource/nunito/400.css';
+import '@fontsource/nunito/600.css';
+import '@fontsource/nunito/700.css';
+import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
+import './theme.css';
 import { createRoot } from 'react-dom/client';
-import { useEffect, useState } from 'react';
-import type { CoreInfo } from '../shared/ipc';
+import { connect } from './store';
+import { RootView } from './hud/RootView';
+import { InputOverlay } from './overlay/InputOverlay';
+import { startAudioEngine } from './audio/engine';
 
-function App() {
-  const [info, setInfo] = useState<CoreInfo | null>(null);
-  useEffect(() => {
-    window.kyora.coreInfo().then((i) => {
-      setInfo(i);
-      requestAnimationFrame(() => window.kyora.rendererReady({ view: 'hud' }));
-    });
-  }, []);
-  return (
-    <div style={{ position: 'fixed', inset: 0, background: '#020611', color: '#B3F2FF', fontFamily: 'monospace', display: 'grid', placeItems: 'center' }}>
-      <div style={{ textAlign: 'center', letterSpacing: '1.2px' }}>
-        <div style={{ fontSize: 28, color: '#00E6FF' }}>K.Y.O.R.A</div>
-        <div style={{ opacity: 0.7, marginTop: 12 }}>{info ? `CORE ${info.build} · PROTOCOL ${info.protocolVersion} · ${info.totalNeurons} NEURONS` : 'BOOTING…'}</div>
-      </div>
-    </div>
-  );
+const view = new URLSearchParams(location.search).get('view') ?? 'hud';
+const root = createRoot(document.getElementById('root')!);
+
+async function boot() {
+  if (view === 'overlay') {
+    root.render(<InputOverlay />);
+    window.kyora.rendererReady({ view });
+    return;
+  }
+  await connect();
+  root.render(<RootView />);
+  // Fonts first, so the first frame already has the HUD's type.
+  await document.fonts.ready.catch(() => undefined);
+  requestAnimationFrame(() => requestAnimationFrame(() => window.kyora.rendererReady({ view })));
+  startAudioEngine();
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+void boot();

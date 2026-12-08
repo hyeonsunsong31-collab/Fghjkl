@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import type {
   AddresseeMode, AgentTurnResult, AssistantPhase, ChatMessage, Command, ControllerState, DetectedLanguage, IgnoredSpeech,
-  InputModality, LanguageMode, Panel, SuggestedOption, VoiceState, Workflow,
+  InputModality, LanguageMode, Panel, SetupState, SuggestedOption, VoiceState, Workflow,
 } from '../../shared/types';
 import { BUILD } from '../../shared/types';
 import type { MessageOp } from '../../shared/ipc';
@@ -79,6 +79,8 @@ interface Observed {
   showInputCheck: boolean;
   llmStatus: string;
   desktopMode: string;
+  controlScore: number;
+  setup: SetupState | null;
 }
 
 const OBSERVED_DEFAULTS: Observed = {
@@ -87,7 +89,7 @@ const OBSERVED_DEFAULTS: Observed = {
   currentLanguage: 'en', pendingConfirmation: null, statusNote: '', kokoroStatus: '—', kokoroProgress: null,
   interruptedWorkflow: null, englishVoice: 'bf_emma', busy: false, typing: false, composing: false, voiceState: { kind: 'off' },
   lastHeard: '', voiceNote: '', pushToTalkActive: false, recentlyIgnored: null, addresseeMode: 'smart', attentionEnabled: false,
-  showInputCheck: false, llmStatus: 'stopped', desktopMode: 'starting',
+  showInputCheck: false, llmStatus: 'stopped', desktopMode: 'starting', controlScore: 0.5, setup: null,
 };
 
 export type { MessageOp };
@@ -237,8 +239,29 @@ export class JarvisController extends EventEmitter {
   }
 
   get isAwake() { return this.phase !== 'asleep'; }
-  /** The HUD's animations rest while typing and while a video is made (the GPU is busy). */
-  get hudPaused() { return this.typing || this.video.isWorking; }
+  /** A full-screen app (a game, a video) covers the desktop. */
+  fullscreenApp = false;
+  /** The HUD's animations rest while typing, while a video is made (the GPU is busy) and while a
+   *  full-screen app covers the desktop. */
+  get hudPaused() { return this.typing || this.video.isWorking || this.fullscreenApp; }
+
+  /** Runs the first-boot download (set by the setup service). */
+  setupRunner?: () => Promise<boolean>;
+
+  /** The onboarding card's "Download": the AI engines and models. */
+  async startSetup(): Promise<boolean> {
+    if (!this.setupRunner) return false;
+    return this.setupRunner();
+  }
+
+  /** The desktop helper saw a full-screen app come or go. */
+  setFullscreenApp(active: boolean) {
+    if (this.fullscreenApp === active) return;
+    this.fullscreenApp = active;
+    this.performance.fullscreenApp = active;
+    Log.app.info(`Full-screen app ${active ? 'in front: the HUD rests' : 'gone: the HUD animates again'}`);
+    this.touch('hudPaused');
+  }
 
   snapshot(): ControllerState {
     return {
@@ -248,7 +271,20 @@ export class JarvisController extends EventEmitter {
       attachments: this.attachments.map((a) => a.chip()),
       hudPaused: this.hudPaused,
       speaking: this.speech.isSpeaking,
+      nowPlaying: this.music.nowPlaying,
+      musicPlaying: this.music.isPlaying,
+      visionOn: this.vision.isOn,
+      screenSharing: this.screenShare.isSharing,
+      visionCaption: this.vision.caption,
+      visionStatus: this.vision.status,
+      screenStatus: this.screenShare.status,
     };
+  }
+
+  /** The brain's control score changes with each outcome (the status bar shows it). */
+  async refreshBrainStats() {
+    const stats = await this.core.brainStats(this.brain).catch(() => null);
+    if (stats && typeof stats.controlScore === 'number') this.controlScore = stats.controlScore;
   }
 
   // Startup ------------------------------------------------------------------------------------------
@@ -281,6 +317,7 @@ export class JarvisController extends EventEmitter {
       this.interruptedWorkflow = info.workflow;
     }
     step('checkpoint');
+    await this.refreshBrainStats();
     this.restoreConversation();
   }
 
@@ -516,6 +553,9 @@ export class JarvisController extends EventEmitter {
 
   /** New screenshots shared during the conversation are described as they arrive. */
   private wireVision() {
+    this.vision.onChange = () => this.touch('visionOn', 'visionCaption', 'visionStatus');
+    this.screenShare.onChange = () => this.touch('screenSharing', 'screenStatus');
+    this.music.on('changed', () => this.touch('nowPlaying', 'musicPlaying'));
     this.screenShare.onScreenshot = (sentence) => {
       const ko = this.currentLanguage === 'ko';
       const text = (ko ? '화면을 봤습니다. ' : 'I can see your screen, sir. ') + sentence(ko);
@@ -575,7 +615,7 @@ export class JarvisController extends EventEmitter {
     };
     this.speechInput.onState = (state) => {
       this.voiceState = state;
-      const name = state.kind + ('message' in state ? `(${state.message})` : '');
+      const name = state.kind + ('message' in state ? `(${state.message})` : 'en' in state ? `(${state.en})` : '');
       Log.voice.info(`Voice state: ${name}`);
       InputDiagnostics.note('Voice: ' + name);
     };

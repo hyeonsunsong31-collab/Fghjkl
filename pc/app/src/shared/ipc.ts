@@ -29,7 +29,28 @@ export const IPC = {
   audioPlayback: 'audio:playback',
   /** renderer → main: the renderer's audio engine is running (it accepts audio commands). */
   audioReady: 'audio:ready',
+
+  /** renderer → main (invoke) and main → renderer: where the HUD lays itself out (HudLayout). */
+  layout: 'hud:layout',
+  /** HUD → main: open the input overlay over the chat's text field ({ x, y, width, height, draft }). */
+  requestInput: 'hud:request-input',
+  /** input overlay → main: the overlay's text changed / was sent / was closed. */
+  overlayInput: 'overlay:input',
+  /** main → input overlay: the draft and theme to show when it opens. */
+  overlayOpen: 'overlay:open',
+  /** main → HUD: the input overlay opened or closed ({ open, draft }). */
+  overlayState: 'hud:overlay-state',
+  /** HUD → main: where the text field is now (the overlay follows it). */
+  inputRect: 'hud:input-rect',
 } as const;
+
+/** The HUD's layout: the work area inside the window (the taskbar's side is inset). */
+export interface HudLayout { insets: { top: number; right: number; bottom: number; left: number } }
+
+/** Where the HUD's text field is (window coordinates, CSS pixels) and what it holds. */
+export interface InputRequest { x: number; y: number; width: number; height: number; draft: string }
+
+export type OverlayEvent = { kind: 'change'; text: string } | { kind: 'send'; text: string } | { kind: 'close'; text: string };
 
 export interface CoreInfo {
   build: string;
@@ -52,7 +73,8 @@ export const ACTIONS = [
   'setMicMuted', 'setVoiceMuted', 'showPanel', 'setSpaceOpen', 'setHandTracking', 'setLanguageMode', 'setEnglishVoice',
   'choose', 'answerConfirmation', 'cancelCurrentTurn', 'attach', 'removeAttachment', 'claimIgnoredSpeech',
   'setAddresseeMode', 'setAttention', 'resetAddresseeLearning', 'completeOnboarding', 'resumeInterruptedWorkflow',
-  'enableStartupStep', 'closeInputCheck',
+  'enableStartupStep', 'closeInputCheck', 'openInputCheck', 'openLink', 'openPrivacySettings', 'pasteClipboard',
+  'attachCameraPhoto', 'musicPlayPause', 'musicNext', 'checkPermissions', 'startSetup',
 ] as const;
 export type ActionName = typeof ACTIONS[number];
 
@@ -77,6 +99,16 @@ export interface KyoraBridge {
   act(name: ActionName, ...args: unknown[]): Promise<unknown>;
   /** The file system path of a dropped or pasted file (for attachments). */
   pathForFile(file: File): string;
+  layout(): Promise<HudLayout>;
+  onLayout(listener: (layout: HudLayout) => void): () => void;
+  /** Open the input overlay over the HUD's text field (the HUD on the desktop cannot take keys). */
+  requestInput(request: InputRequest): void;
+  reportInputRect(rect: Omit<InputRequest, 'draft'>): void;
+  onOverlayState(listener: (state: { open: boolean; draft: string }) => void): () => void;
+  overlay: {
+    onOpen(listener: (state: { draft: string; korean: boolean }) => void): () => void;
+    send(event: OverlayEvent): void;
+  };
   audio: {
     ready(): void;
     onCommand(listener: (command: AudioCommand) => void): () => void;

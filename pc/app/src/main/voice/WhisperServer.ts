@@ -133,6 +133,8 @@ export class WhisperServer extends EventEmitter {
   get currentConfig(): WhisperConfig | undefined { return this.config; }
 
   private setStatus(s: string) { this.status = s; this.emit('status', s); }
+  /** No speech model on disk yet (before the first-boot download): the HUD says so instead of "loading". */
+  noteNotInstalled() { if (!this.proc) this.setStatus('not installed'); }
 
   static capabilities(binary: string): Promise<Set<string>> {
     return helpFlags(binary, (b) => new Promise<string>((resolve) => {

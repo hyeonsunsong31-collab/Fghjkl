@@ -460,6 +460,7 @@ export class Orchestrator {
     else if (['thank', 'great', 'perfect', 'excellent', 'good job', '고마', '감사', '좋아', '완벽', '잘했'].some((w) => lower.includes(w))) kind = 'positive';
     await this.c.core.feedback(this.c.brain, { success: p.success, actualSeconds: p.seconds, feedback: kind,
       controlViolations: p.violations, resolvedIntent: p.intent, outputCharacters: p.characters }).catch(() => 0);
+    await this.c.refreshBrainStats();
   }
 
   private async claimsAction(reply: string): Promise<boolean> {

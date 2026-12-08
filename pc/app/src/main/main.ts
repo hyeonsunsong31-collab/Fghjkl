@@ -3,11 +3,12 @@
 //
 //   electron out             normal start
 //   electron out --smoke     start everything, run one command end to end, print a JSON line, exit
-import { app, BrowserWindow, ipcMain, nativeImage, powerMonitor } from 'electron';
+import { app, clipboard, ipcMain, nativeImage, powerMonitor, session, shell, type BrowserWindow } from 'electron';
+import fs from 'node:fs';
 import path from 'node:path';
 import { KyoraCore } from './core/KyoraCore';
 import { CoreAPI } from './core/CoreAPI';
-import { coreExe, JarvisPaths } from './paths';
+import { coreExe, JarvisPaths, newInboxFolder } from './paths';
 import { IPC, ACTIONS, type ActionName, type CoreInfo } from '../shared/ipc';
 import type { DetectedLanguage } from '../shared/types';
 import { RecordKeeper } from './memory/RecordKeeper';
@@ -40,9 +41,20 @@ import { StallSampler } from './support/StallSampler';
 import { CrashLog } from './support/CrashLog';
 import { StartupGuard } from './support/StartupGuard';
 import { Log, flushLogs, setLogDirectory } from './support/log';
+import { privacyAccess } from './platform/Privacy';
+import { DesktopWindows } from './windows/DesktopWindows';
+import { installShell } from './windows/Shell';
 
 const smoke = process.argv.includes('--smoke');
+const windowed = process.argv.includes('--windowed') || process.env.KYORA_WINDOWED === '1';
 const version = process.env.KYORA_VERSION ?? '0';
+
+// The wallpaper window sits behind other windows by design: Chromium must not treat it as hidden
+// (no throttling, no paused animation frames). Kyora's voice plays without a click first, and the
+// HUD renders on the fast GPU of a laptop with two (NVIDIA Optimus).
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+app.commandLine.appendSwitch('force_high_performance_gpu');
 
 if (smoke) {
   // The smoke test types its command: no microphone, no onboarding, awake from the start.
@@ -161,26 +173,28 @@ async function start() {
   StartupGuard.step('runtime');
   void runtime.start();
 
-  const win = new BrowserWindow({
-    width: 1280,
-    height: 800,
-    show: !smoke,
-    backgroundColor: '#020611',
-    title: 'Kyora',
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
-      contextIsolation: true,
-      sandbox: true,
-      nodeIntegration: false,
-      backgroundThrottling: false,
-    },
-  });
-  windows.add(win);
-  win.on('closed', () => windows.delete(win));
-  win.webContents.on('render-process-gone', (_e, d) => CrashLog.noteProcessCrash('HUD renderer', d.reason));
-  win.on('unresponsive', () => StallSampler.noteRendererHang('HUD', null));
+  // Microphone and camera for Kyora's own pages (nothing else ever loads in its windows).
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === 'media' || permission === 'clipboard-read'));
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'media' || permission === 'clipboard-read');
 
-  ipcMain.once(IPC.rendererReady, async (_e, r: { view: string }) => {
+  const desk = new DesktopWindows(c, {
+    smoke, windowed, preload: path.join(__dirname, 'preload.cjs'), page: path.join(__dirname, 'renderer', 'index.html'),
+  });
+  desktop = desk;
+  // Automated UI tests (scripts/capture.mjs) drive the controller from the main process.
+  if (process.env.KYORA_TEST_HOOKS === '1') (globalThis as any).__kyora = { c, desk, records };
+  const win = await desk.createHud();
+  if (!smoke) installShell(c, desk);
+  // In a window (development, --windowed) closing it keeps Kyora in the tray.
+  let quitting = false;
+  app.on('before-quit', () => { quitting = true; });
+  win.on('close', (e) => { if (!quitting && desk.mode === 'window' && !smoke) { e.preventDefault(); win.hide(); } });
+  app.on('window-all-closed', () => { /* Kyora lives in the tray */ });
+
+  ipcMain.on(IPC.rendererReady, async (e, r: { view: string }) => {
+    if (r.view !== 'hud' || e.sender !== win.webContents || hudReady) return;
+    hudReady = true;
+    await desk.show();
     c.start();
     if (smoke) await runSmoke(c, api, ready, r.view);
   });
@@ -198,6 +212,7 @@ async function start() {
     StallSampler.stop();
     await core.stop().catch(() => {});
     CrashLog.clear();
+    StartupGuard.endedCleanly();
     await flushLogs();
   };
   app.on('before-quit', (e) => {
@@ -206,17 +221,18 @@ async function start() {
     void shutdown().finally(() => app.exit(0));
   });
   powerMonitor.on('shutdown', () => { void shutdown(); });
-  app.on('second-instance', () => { if (!win.isDestroyed()) { win.show(); win.focus(); } });
-
-  await win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  // Windows: shutting down, restarting or signing out ends the session; save everything first.
+  win.on('session-end', () => { void shutdown(); });
 }
+
+let hudReady = false;
+let desktop: DesktopWindows | undefined;
 
 // IPC to every window -----------------------------------------------------------------------------------
 
-const windows = new Set<BrowserWindow>();
-
 function broadcast(channel: string, value: unknown) {
-  for (const w of windows) if (!w.isDestroyed()) w.webContents.send(channel, value);
+  const all: BrowserWindow[] = desktop?.all ?? [];
+  for (const w of all) if (!w.isDestroyed() && !w.webContents.isLoading()) w.webContents.send(channel, value);
 }
 
 /** A user action from the HUD (only the listed ones; arguments as the controller takes them). */
@@ -224,15 +240,74 @@ async function act(c: JarvisController, name: ActionName, args: unknown[]): Prom
   if (!ACTIONS.includes(name)) throw new Error(`unknown action ${name}`);
   const a = args as any[];
   switch (name) {
-    case 'submit': c.submit(String(a[0] ?? ''), 'text'); return true;
+    case 'submit': c.submit(String(a[0] ?? ''), a[1] === 'button' ? 'button' : 'text'); return true;
     case 'closeInputCheck': c.showInputCheck = false; return true;
+    case 'openInputCheck': c.showInputCheck = true; return true;
     case 'wake': c.wake('button'); return true;
+    case 'openLink': {
+      const url = String(a[0] ?? '');
+      if (/^https?:\/\//i.test(url) || /^file:\/\//i.test(url)) await shell.openExternal(url);
+      return true;
+    }
+    case 'openPrivacySettings':
+      await shell.openExternal(a[0] === 'camera' ? 'ms-settings:privacy-webcam' : 'ms-settings:privacy-microphone');
+      return true;
+    case 'checkPermissions': {
+      const [microphone, camera] = await Promise.all([privacyAccess('microphone'), privacyAccess('camera')]);
+      if (microphone === 'denied') await shell.openExternal('ms-settings:privacy-microphone');
+      else if (camera === 'denied') await shell.openExternal('ms-settings:privacy-webcam');
+      return { microphone, camera };
+    }
+    case 'pasteClipboard': return pasteClipboard(c);
+    case 'attachCameraPhoto': {
+      const file = await c.vision.capturePhoto();
+      if (file) c.attach([file]);
+      else {
+        const ko = c.currentLanguage === 'ko';
+        const text = c.vision.whyNotOn(ko);
+        c.appendMessage('assistant', text, c.currentLanguage);
+        c.speech.speak(text, c.currentLanguage);
+      }
+      return !!file;
+    }
+    case 'musicPlayPause': return c.music.isPlaying ? c.music.pause() : c.music.resume();
+    case 'musicNext': return c.music.next();
+    case 'startSetup': return c.startSetup();
     default: {
       const method = (c as any)[name];
       if (typeof method !== 'function') throw new Error(`action ${name} is not available`);
       return await method.apply(c, a);
     }
   }
+}
+
+/** "Paste": a picture or copied files are attached; text goes back to the text field. Copied files come
+ *  from the helper (Explorer's file list); pictures and text from Electron's (async) clipboard. */
+async function pasteClipboard(c: JarvisController): Promise<{ text: string } | { attached: number }> {
+  const files: string[] = [];
+  if (DesktopHelper.available) {
+    try {
+      const r = await DesktopHelper.call<{ files?: string[] }>('clipboard.files', {}, 5000);
+      for (const f of r.files ?? []) if (f && fs.existsSync(f)) files.push(f);
+    } catch (e: any) { Log.app.warn(`Clipboard files: ${e?.message ?? e}`); }
+  }
+  if (!files.length) {
+    try {
+      for (const item of await clipboard.read()) {
+        const type = item.types.find((t) => /^image\/(png|jpeg|gif|webp|bmp)$/.test(t));
+        if (!type) continue;
+        const blob = await item.getType(type);
+        if (!(blob instanceof Blob)) continue;
+        const ext = type === 'image/jpeg' ? 'jpg' : type.slice('image/'.length);
+        const file = path.join(newInboxFolder(), `pasted-${Math.floor(Date.now() / 1000)}.${ext}`);
+        fs.writeFileSync(file, Buffer.from(await blob.arrayBuffer()));
+        files.push(file);
+        break;
+      }
+    } catch (e: any) { Log.app.warn(`Clipboard picture: ${e?.message ?? e}`); }
+  }
+  if (files.length) { c.attach(files); return { attached: files.length }; }
+  return { text: await clipboard.readText().catch(() => '') };
 }
 
 // Smoke test --------------------------------------------------------------------------------------------
@@ -249,6 +324,7 @@ async function runSmoke(c: JarvisController, api: CoreAPI, ready: { build: strin
       const answer = c.messages.slice(before).find((m) => m.role === 'assistant' && !m.isStreaming);
       if (answer) reply = answer.text;
     }
+    StartupGuard.endedCleanly();
     console.log(JSON.stringify({
       smoke: reply ? 'ok' : 'no-reply', core: ready.build, protocol: ready.protocolVersion, view, pong: pong.pong,
       electron: process.versions.electron, reply, llm: c.llmStatus, records: JarvisPaths.database,

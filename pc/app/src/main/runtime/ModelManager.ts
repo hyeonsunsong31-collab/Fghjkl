@@ -121,6 +121,7 @@ export class ModelManager implements LocalRuntime {
     Log.llm.info(`Local runtime: language model ${this.llmModel ?? 'not installed'}, recogniser ${this.recogniserModel ?? 'not installed'}, backend ${this.backend}`);
     // The recogniser first: listening is what the user notices first.
     if (this.whisperConfig) void this.whisper.start(this.whisperConfig).catch((e) => Log.voice.error(`whisper-server: ${e?.message ?? e}`));
+    else this.whisper.noteNotInstalled();
     if (this.llamaConfig) void this.llama.start(this.llamaConfig).catch((e) => Log.llm.error(`llama-server: ${e?.message ?? e}`));
   }
 

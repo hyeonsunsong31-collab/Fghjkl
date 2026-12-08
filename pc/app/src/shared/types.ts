@@ -93,7 +93,9 @@ export interface ChatMessage {
 
 export type VoiceState =
   | { kind: 'off' } | { kind: 'starting' } | { kind: 'listening' } | { kind: 'denied' }
-  | { kind: 'failed'; message: string } | { kind: 'unavailable'; message: string };
+  | { kind: 'failed'; message: string }
+  /** PC: the recogniser (whisper) is not installed, loading or restarting; it says so in both languages. */
+  | { kind: 'unavailable'; ko: string; en: string };
 
 export interface IgnoredSpeech { text: string; reason: string }
 
@@ -106,6 +108,26 @@ export interface AttachmentChip {
   category: string;
   state: 'reading' | 'ready' | 'failed';
   note?: string;
+}
+
+/** One file of the first-boot download (an engine or a model). */
+export interface DownloadItem {
+  id: string;
+  label: string;
+  received: number;
+  total: number;
+  state: 'waiting' | 'downloading' | 'verifying' | 'done' | 'failed' | 'skipped';
+  error?: string;
+}
+
+/** The first-boot download of the AI engines and models (the onboarding card shows it). */
+export interface SetupState {
+  running: boolean;
+  done: boolean;
+  items: DownloadItem[];
+  bytesPerSecond: number;
+  secondsLeft: number | null;
+  error: string | null;
 }
 
 /** Everything the HUD shows: the observable state of the original JarvisController. */
@@ -149,6 +171,19 @@ export interface ControllerState {
   llmStatus: string;
   /** Wallpaper attachment mode (desktop, fallback window…). */
   desktopMode: string;
+  /** The brain's control score (the status bar's CTRL %). */
+  controlScore: number;
+  /** The song playing on the web player (the mini player and the status bar). */
+  nowPlaying: string | null;
+  musicPlaying: boolean;
+  /** Live camera vision and screen sharing (the vision window). */
+  visionOn: boolean;
+  screenSharing: boolean;
+  visionCaption: string;
+  visionStatus: string;
+  screenStatus: string;
+  /** The first-boot download (null until it is needed). */
+  setup: SetupState | null;
 }
 
 export const BUILD = '2026.12.06-b';

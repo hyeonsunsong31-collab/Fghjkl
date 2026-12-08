@@ -88,6 +88,13 @@ export const StartupGuard = {
   isDisabled(name: string) { ensureBegun(); return disabled.has(name); },
   /** Start-up has run cleanly for a while. */
   finished() { ensureBegun(); current = 'done'; append('done'); Log.app.info('Startup guard: start-up finished'); },
+  /** A deliberate end (quit from the tray, Windows shutting down, the smoke test): the PC can tell
+   *  this apart from a crash (the iPad could not), so it is no strike against the current step. */
+  endedCleanly() {
+    if (!begun || current === 'done') return;
+    current = 'done';
+    append('done');
+  },
   /** The input check's "switch it back on". */
   enable(name: string) {
     disabled.delete(name);

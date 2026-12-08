@@ -1,0 +1,117 @@
+// SF Symbols the HUD uses, drawn with Lucide (outline symbols) and small SVGs for the filled
+// circle symbols (a cut-out glyph in a filled disc, as SF draws them).
+import type { CSSProperties, ReactNode } from 'react';
+import {
+  AudioLines, Box, Camera, ChevronDown, ChevronUp, CircleHelp, ClipboardPaste, Copy, Ear, Eye, EyeOff, FilePlus, Film,
+  Hammer, Hourglass, Images, Keyboard, Lightbulb, ListChecks, MessageSquareText, Mic, MicOff, Monitor, MonitorX, Moon,
+  Music, Paperclip, Pause, Play, Power, SkipForward, SquareArrowOutUpRight, Stethoscope, Timer, TriangleAlert, Volume2,
+  VolumeX, X, type LucideIcon,
+} from 'lucide-react';
+
+type Weight = 'regular' | 'medium' | 'semibold' | 'bold';
+
+const STROKE: Record<Weight, number> = { regular: 1.9, medium: 2.1, semibold: 2.3, bold: 2.6 };
+
+const OUTLINE: Record<string, { icon: LucideIcon; fill?: boolean }> = {
+  'mic': { icon: Mic },
+  'mic.fill': { icon: Mic, fill: true },
+  'mic.slash': { icon: MicOff },
+  'mic.slash.fill': { icon: MicOff, fill: true },
+  'speaker.wave.2.fill': { icon: Volume2, fill: true },
+  'speaker.slash.fill': { icon: VolumeX, fill: true },
+  'keyboard': { icon: Keyboard },
+  'keyboard.fill': { icon: Keyboard, fill: true },
+  'hammer.fill': { icon: Hammer, fill: true },
+  'film': { icon: Film },
+  'cube.transparent': { icon: Box },
+  'stethoscope': { icon: Stethoscope },
+  'hourglass': { icon: Hourglass },
+  'moon.zzz': { icon: Moon },
+  'ear': { icon: Ear },
+  'waveform': { icon: AudioLines },
+  'lightbulb.max.fill': { icon: Lightbulb, fill: true },
+  'text.bubble.fill': { icon: MessageSquareText },
+  'exclamationmark.triangle.fill': { icon: TriangleAlert },
+  'timer': { icon: Timer },
+  'list.bullet.rectangle.portrait.fill': { icon: ListChecks },
+  'chevron.up': { icon: ChevronUp },
+  'chevron.down': { icon: ChevronDown },
+  'paperclip': { icon: Paperclip },
+  'arrow.up.forward.app': { icon: SquareArrowOutUpRight },
+  'music.note': { icon: Music },
+  'pause': { icon: Pause },
+  'pause.fill': { icon: Pause, fill: true },
+  'play.fill': { icon: Play, fill: true },
+  'forward.fill': { icon: SkipForward, fill: true },
+  'xmark': { icon: X },
+  'power': { icon: Power },
+  'eye': { icon: Eye },
+  'eye.slash': { icon: EyeOff },
+  'camera': { icon: Camera },
+  'doc.badge.plus': { icon: FilePlus },
+  'photo.on.rectangle': { icon: Images },
+  'doc.on.clipboard': { icon: ClipboardPaste },
+  'rectangle.on.rectangle': { icon: Copy },
+  'rectangle.slash': { icon: MonitorX },
+  'display': { icon: Monitor },
+};
+
+/** Filled discs with a cut-out glyph (24×24). */
+const DISCS: Record<string, (id: string) => ReactNode> = {
+  'plus.circle.fill': () => <path d="M12 7.5v9M7.5 12h9" />,
+  'arrow.up.circle.fill': () => <path d="M12 17V7.6M7.8 11.4 12 7.2l4.2 4.2" />,
+  'questionmark.circle.fill': () => (
+    <>
+      <path d="M9.3 9.4a2.8 2.8 0 1 1 3.9 2.6c-.8.4-1.2.9-1.2 1.8v.4" />
+      <path d="M12 17.2h.01" />
+    </>
+  ),
+  'mic.circle.fill': () => (
+    <>
+      <rect x="10" y="5.6" width="4" height="7.6" rx="2" fill="#000" />
+      <path d="M8.2 11.4a3.8 3.8 0 0 0 7.6 0M12 15.2v2.6" />
+    </>
+  ),
+  'waveform.circle.fill': () => <path d="M7 10.8v2.4M9.4 9v6M12 7.2v9.6M14.6 9v6M17 10.8v2.4" />,
+};
+
+let discCounter = 0;
+
+export function Icon({ name, size, weight = 'semibold', style }: { name: string; size: number; weight?: Weight; style?: CSSProperties }) {
+  // An SF symbol at font size N is about 1.2 N tall.
+  const box = Math.round(size * 1.2 * 10) / 10;
+  const disc = DISCS[name];
+  if (disc) {
+    const id = `kyora-disc-${++discCounter}`;
+    return (
+      <svg width={box} height={box} viewBox="0 0 24 24" style={{ display: 'block', flex: 'none', ...style }} aria-hidden>
+        <defs>
+          <mask id={id}>
+            <rect width="24" height="24" fill="#fff" />
+            <g stroke="#000" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" fill="none">{disc(id)}</g>
+          </mask>
+        </defs>
+        <circle cx="12" cy="12" r="10.5" fill="currentColor" mask={`url(#${id})`} />
+      </svg>
+    );
+  }
+  if (name === 'mic.circle') {
+    return (
+      <svg width={box} height={box} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={STROKE[weight] * 0.8}
+        strokeLinecap="round" strokeLinejoin="round" style={{ display: 'block', flex: 'none', ...style }} aria-hidden>
+        <circle cx="12" cy="12" r="10" />
+        <rect x="10" y="6" width="4" height="7.4" rx="2" />
+        <path d="M8.2 11.4a3.8 3.8 0 0 0 7.6 0M12 15.2v2.6" />
+      </svg>
+    );
+  }
+  const entry = OUTLINE[name];
+  if (!entry) return <span style={{ width: box, height: box, display: 'inline-block', ...style }} />;
+  const C = entry.icon;
+  return (
+    <C size={box} strokeWidth={STROKE[weight]} fill={entry.fill ? 'currentColor' : 'none'} fillOpacity={entry.fill ? 0.95 : undefined}
+      style={{ display: 'block', flex: 'none', ...style }} aria-hidden />
+  );
+}
+
+export { CircleHelp };

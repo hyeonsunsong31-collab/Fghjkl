@@ -405,9 +405,10 @@ export class SpeechInputService {
     if (!this.isRunning) return;
     const status = this.whisper.status;
     if (this.whisper.ready) this.state = { kind: 'listening' };
-    else if (status.startsWith('loading')) this.state = { kind: 'unavailable', message: '음성 인식 모델을 불러오는 중입니다 · Loading the speech model' };
-    else if (status === 'crashed') this.state = { kind: 'unavailable', message: '음성 인식기를 다시 시작하는 중입니다 · Restarting the speech recogniser' };
-    else this.state = { kind: 'unavailable', message: '음성 인식 모델을 준비하는 중입니다 · Preparing the speech model' };
+    else if (status === 'not installed') this.state = { kind: 'unavailable', ko: '음성 인식 모델이 아직 없습니다 — 첫 부팅 다운로드가 끝나면 바로 듣기 시작합니다', en: "The speech model isn't installed yet — listening starts as soon as the first-boot download finishes" };
+    else if (status.startsWith('loading')) this.state = { kind: 'unavailable', ko: '음성 인식 모델을 불러오는 중입니다…', en: 'Loading the speech model…' };
+    else if (status === 'crashed') this.state = { kind: 'unavailable', ko: '음성 인식기를 다시 시작하는 중입니다…', en: 'Restarting the speech recogniser…' };
+    else this.state = { kind: 'unavailable', ko: '음성 인식기를 준비하는 중입니다…', en: 'Preparing the speech recogniser…' };
   }
 
   /** Make sure Kyora is listening (start it, or with `restart` begin recognition afresh). */

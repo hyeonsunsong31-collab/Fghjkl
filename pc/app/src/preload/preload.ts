@@ -17,6 +17,15 @@ const bridge: KyoraBridge = {
   onLatticeTick: (listener) => subscribe(IPC.latticeTick, listener),
   act: (name, ...args) => ipcRenderer.invoke(IPC.act, { name, args }),
   pathForFile: (file) => webUtils.getPathForFile(file),
+  layout: () => ipcRenderer.invoke(IPC.layout),
+  onLayout: (listener) => subscribe(IPC.layout, listener),
+  requestInput: (request) => ipcRenderer.send(IPC.requestInput, request),
+  reportInputRect: (rect) => ipcRenderer.send(IPC.inputRect, rect),
+  onOverlayState: (listener) => subscribe(IPC.overlayState, listener),
+  overlay: {
+    onOpen: (listener) => subscribe(IPC.overlayOpen, listener),
+    send: (event) => ipcRenderer.send(IPC.overlayInput, event),
+  },
   audio: {
     ready: () => ipcRenderer.send(IPC.audioReady),
     onCommand: (listener) => subscribe(IPC.audioCommand, listener),
