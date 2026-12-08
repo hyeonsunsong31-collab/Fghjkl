@@ -8,6 +8,7 @@ import type {
   InputModality, LanguageMode, Panel, SuggestedOption, VoiceState, Workflow,
 } from '../../shared/types';
 import { BUILD } from '../../shared/types';
+import type { MessageOp } from '../../shared/ipc';
 import type { CoreAPI } from '../core/CoreAPI';
 import type { RecordKeeper } from '../memory/RecordKeeper';
 import type { SpeechOutputService } from '../voice/SpeechOutputService';
@@ -89,11 +90,7 @@ const OBSERVED_DEFAULTS: Observed = {
   showInputCheck: false, llmStatus: 'stopped', desktopMode: 'starting',
 };
 
-export type MessageOp =
-  | { op: 'append'; message: ChatMessage }
-  | { op: 'update'; id: string; text: string; isStreaming: boolean }
-  | { op: 'trim'; count: number }
-  | { op: 'reset'; messages: ChatMessage[] };
+export type { MessageOp };
 
 export interface ControllerServices {
   core: CoreAPI;

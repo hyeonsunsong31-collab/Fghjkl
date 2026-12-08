@@ -1,11 +1,34 @@
 // IPC contract between the main process and the renderers (HUD, overlays, projection).
 // Channel names are shared so both sides stay in step.
+import type { ControllerState, ChatMessage } from './types';
 
 export const IPC = {
   /** renderer → main (invoke): the core host's build and protocol info. */
   coreInfo: 'core:info',
   /** renderer → main (send): the renderer finished its first paint. */
   rendererReady: 'renderer:ready',
+
+  /** renderer → main (invoke): the controller's whole state. */
+  state: 'kyora:state',
+  /** main → renderer: changed fields of the controller's state. */
+  statePatch: 'kyora:state-patch',
+  /** main → renderer: a change to the conversation (MessageOp). */
+  messages: 'kyora:messages',
+  /** renderer → main (invoke): a user action ({ name, args }), see ACTIONS. */
+  act: 'kyora:act',
+  /** main → renderer: lattice statistics and a sample of spikes (the brain panel). */
+  latticeTick: 'kyora:lattice-tick',
+
+  /** main → renderer: microphone and playback commands (AudioCommand). */
+  audioCommand: 'audio:command',
+  /** renderer → main: the answer to a microphone command ({ id, ok, error?, kind? }). */
+  audioMicResult: 'audio:mic-result',
+  /** renderer → main: one block of microphone audio, 16 kHz mono Float32. */
+  audioBlock: 'audio:block',
+  /** renderer → main: playback started or drained ({ playing, generation }). */
+  audioPlayback: 'audio:playback',
+  /** renderer → main: the renderer's audio engine is running (it accepts audio commands). */
+  audioReady: 'audio:ready',
 } as const;
 
 export interface CoreInfo {
@@ -16,8 +39,49 @@ export interface CoreInfo {
   platform: string;
 }
 
+/** A change to the conversation (the controller's MessageOp). */
+export type MessageOp =
+  | { op: 'append'; message: ChatMessage }
+  | { op: 'update'; id: string; text: string; isStreaming: boolean }
+  | { op: 'trim'; count: number }
+  | { op: 'reset'; messages: ChatMessage[] };
+
+/** User actions the HUD may ask for (each maps to one controller method in main). */
+export const ACTIONS = [
+  'submit', 'setTyping', 'noteTyping', 'pushToTalk', 'wake', 'sleep', 'emergencyWake', 'coreTapped', 'listenNow',
+  'setMicMuted', 'setVoiceMuted', 'showPanel', 'setSpaceOpen', 'setHandTracking', 'setLanguageMode', 'setEnglishVoice',
+  'choose', 'answerConfirmation', 'cancelCurrentTurn', 'attach', 'removeAttachment', 'claimIgnoredSpeech',
+  'setAddresseeMode', 'setAttention', 'resetAddresseeLearning', 'completeOnboarding', 'resumeInterruptedWorkflow',
+  'enableStartupStep', 'closeInputCheck',
+] as const;
+export type ActionName = typeof ACTIONS[number];
+
+/** Microphone and playback commands for the renderer's audio engine. */
+export type AudioCommand =
+  | { op: 'micStart' | 'micRestart'; id: number; echoCancellation: boolean }
+  | { op: 'micStop' }
+  | { op: 'play'; samples: Float32Array; sampleRate: number; generation: number }
+  | { op: 'stop' };
+
+export interface MicResult { id: number; ok: boolean; error?: string; kind?: 'denied' | 'noDevice' | 'other'; echoCancellation?: boolean }
+export interface PlaybackState { playing: boolean; generation: number }
+
 /** What the preload exposes as `window.kyora`. */
 export interface KyoraBridge {
   coreInfo(): Promise<CoreInfo>;
   rendererReady(info: { view: string }): void;
+  state(): Promise<ControllerState>;
+  onState(listener: (patch: Partial<ControllerState>) => void): () => void;
+  onMessages(listener: (op: MessageOp) => void): () => void;
+  onLatticeTick(listener: (tick: unknown) => void): () => void;
+  act(name: ActionName, ...args: unknown[]): Promise<unknown>;
+  /** The file system path of a dropped or pasted file (for attachments). */
+  pathForFile(file: File): string;
+  audio: {
+    ready(): void;
+    onCommand(listener: (command: AudioCommand) => void): () => void;
+    micResult(result: MicResult): void;
+    block(samples: Float32Array): void;
+    playback(state: PlaybackState): void;
+  };
 }

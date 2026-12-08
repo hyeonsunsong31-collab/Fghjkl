@@ -1,6 +1,6 @@
 // Typed access to the original Swift Core through kyora-core. Method names match the bridge
 // (pc/core-host/Bridge/API_*.swift); shapes are the Core's Codable JSON.
-import type { KyoraCore } from './KyoraCore';
+import { floats, type KyoraCore } from './KyoraCore';
 import type { Command, CommandIntent, DetectedLanguage, GrammarResult, SuggestedOption, Recommendation, Workflow } from '../../shared/types';
 
 export type IntentClass = 'command3D' | 'systemControl' | 'question' | 'music' | 'web' | 'appLaunch' | 'deviceControl' | 'creative' | 'smallTalk' | 'unknown';
@@ -190,6 +190,11 @@ export class CoreAPI {
   async hangulRatio(text: string) { return (await this.call<{ value: number }>('hangul.ratio', { text })).value; }
   async wakeMatch(text: string) { return (await this.call<{ value: WakeMatch | null }>('wake.match', { text })).value; }
   async matchNamePrefix(text: string) { return (await this.call<{ value: WakeMatch | null }>('wake.matchNamePrefix', { text })).value; }
+  /** Kyora's texture on one spoken sentence (VoiceFX.apply, ".kyora"). */
+  async voiceTexture(samples: Float32Array, sampleRate: number): Promise<Float32Array> {
+    const r = await this.call<{ samples: Uint8Array }>('fx.apply', { samples, sampleRate });
+    return floats(r.samples);
+  }
   async voiceFeatures(samples: Float32Array) { return (await this.call<{ value: VoiceFeatures | null }>('voice.features', { samples })).value; }
   async isStopCommand(text: string) { return (await this.call<{ value: boolean }>('gate.isStopCommand', { text })).value; }
   async confirmClassify(text: string) { return (await this.call<{ value: boolean | null }>('confirm.classify', { text })).value; }

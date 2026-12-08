@@ -1,10 +1,29 @@
 // Sandboxed preload: the only door between the renderers and the main process.
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import { IPC, type KyoraBridge } from '../shared/ipc';
+
+function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
+  const wrapped = (_e: IpcRendererEvent, value: T) => listener(value);
+  ipcRenderer.on(channel, wrapped);
+  return () => { ipcRenderer.removeListener(channel, wrapped); };
+}
 
 const bridge: KyoraBridge = {
   coreInfo: () => ipcRenderer.invoke(IPC.coreInfo),
   rendererReady: (info) => ipcRenderer.send(IPC.rendererReady, info),
+  state: () => ipcRenderer.invoke(IPC.state),
+  onState: (listener) => subscribe(IPC.statePatch, listener),
+  onMessages: (listener) => subscribe(IPC.messages, listener),
+  onLatticeTick: (listener) => subscribe(IPC.latticeTick, listener),
+  act: (name, ...args) => ipcRenderer.invoke(IPC.act, { name, args }),
+  pathForFile: (file) => webUtils.getPathForFile(file),
+  audio: {
+    ready: () => ipcRenderer.send(IPC.audioReady),
+    onCommand: (listener) => subscribe(IPC.audioCommand, listener),
+    micResult: (result) => ipcRenderer.send(IPC.audioMicResult, result),
+    block: (samples) => ipcRenderer.send(IPC.audioBlock, samples),
+    playback: (state) => ipcRenderer.send(IPC.audioPlayback, state),
+  },
 };
 
 contextBridge.exposeInMainWorld('kyora', bridge);
