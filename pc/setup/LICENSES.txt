@@ -1,0 +1,29 @@
+Kyora PC — third-party software and models
+===========================================
+
+Kyora's own code (pc/, the Swift Core) is the user's project. It runs these open components, which
+the installer and the first start download from their publishers (pinned in setup/manifest.json):
+
+Runtime
+  Electron 45 ............................ MIT — https://github.com/electron/electron
+    (includes Chromium, BSD-style, and Node.js, MIT; their notices are in runtime/electron)
+  onnxruntime-node 1.31 .................. MIT — https://github.com/microsoft/onnxruntime
+  Swift runtime libraries (core/*.dll) ... Apache-2.0 with Runtime Library Exception — https://swift.org
+  Microsoft Visual C++ runtime ........... redistributable per Microsoft's license terms
+
+Engines
+  llama.cpp .............................. MIT — https://github.com/ggml-org/llama.cpp
+    (the CUDA build ships NVIDIA's CUDA runtime, under NVIDIA's CUDA EULA redistribution terms)
+  whisper.cpp ............................ MIT — https://github.com/ggml-org/whisper.cpp
+  FFmpeg 9.1 (gyan.dev essentials) ....... GPL-3.0 — https://ffmpeg.org, https://www.gyan.dev/ffmpeg/builds
+
+Models
+  Qwen3.5-9B, Qwen3.5-4B (GGUF by unsloth)  Apache-2.0 — https://huggingface.co/Qwen
+  whisper large-v3-turbo (ggml) .......... MIT — https://github.com/openai/whisper
+  Silero VAD ............................. MIT — https://github.com/snakers4/silero-vad
+  Kokoro-82M (ONNX) and voices ........... Apache-2.0 — https://huggingface.co/hexgrad/Kokoro-82M
+  misaki pronunciation dictionaries ...... Apache-2.0 — https://github.com/hexgrad/misaki
+  graphemes_to_phonemes_en_us ............ https://huggingface.co/PeterReid/graphemes_to_phonemes_en_us
+
+Fonts (bundled in the app)
+  JetBrains Mono, Nunito, M PLUS Rounded 1c, Pretendard, D2Coding — SIL Open Font License 1.1

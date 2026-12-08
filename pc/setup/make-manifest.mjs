@@ -112,10 +112,26 @@ async function hfEntry(repo, rev, file) {
 }
 
 const releases = new Map();
+const auth = () => (process.env.GITHUB_TOKEN ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {});
+
+/** "latest": the newest published release of the repository whose assets match every pattern the
+ *  source asks of it (llama.cpp tags builds before all of their files are uploaded). */
+async function latestComplete(repo) {
+  const patterns = source.items.filter((i) => i.github?.repo === repo && i.github.tag === 'latest').map((i) => new RegExp(i.github.asset));
+  const list = await json(`https://api.github.com/repos/${repo}/releases?per_page=20`, { accept: 'application/vnd.github+json', ...auth() });
+  const release = list.find((r) => !r.draft && !r.prerelease && patterns.every((re) => r.assets.filter((a) => re.test(a.name)).length === 1));
+  if (!release) throw new Error(`${repo}: no recent release has every file (${patterns.join(', ')})`);
+  console.log(`(${repo}: ${release.tag_name})`);
+  return release;
+}
+
 async function githubAsset(repo, tag, pattern) {
   const key = `${repo}@${tag}`;
-  const auth = process.env.GITHUB_TOKEN ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {};
-  if (!releases.has(key)) releases.set(key, await json(`https://api.github.com/repos/${repo}/releases/tags/${tag}`, { accept: 'application/vnd.github+json', ...auth }));
+  if (!releases.has(key)) {
+    releases.set(key, tag === 'latest'
+      ? await latestComplete(repo)
+      : await json(`https://api.github.com/repos/${repo}/releases/tags/${tag}`, { accept: 'application/vnd.github+json', ...auth() }));
+  }
   const release = releases.get(key);
   const re = new RegExp(pattern);
   const assets = release.assets.filter((a) => re.test(a.name));
@@ -138,6 +154,7 @@ async function resolve(item) {
     else { fetched = await download(out.urls[0]); out.sha256 = fetched.sha256; }
   } else if (item.github) {
     const asset = await githubAsset(item.github.repo, item.github.tag, item.github.asset);
+    out.version = releases.get(`${item.github.repo}@${item.github.tag}`).tag_name;
     out.urls = [asset.browser_download_url];
     out.size = asset.size;
     if (asset.digest?.startsWith('sha256:')) out.sha256 = asset.digest.slice(7);
