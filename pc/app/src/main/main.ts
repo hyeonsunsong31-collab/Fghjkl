@@ -49,6 +49,7 @@ import { Log, flushLogs, setLogDirectory } from './support/log';
 import { privacyAccess } from './platform/Privacy';
 import { DesktopWindows } from './windows/DesktopWindows';
 import { installShell } from './windows/Shell';
+import { linkIn, openLink } from './windows/links';
 
 const smoke = process.argv.includes('--smoke');
 /** CI on Windows: attach to the real desktop, check a click on the bare desktop reaches the core, exit. */
@@ -228,6 +229,9 @@ async function start() {
     if (hudReady) return;
     hudReady = true;
     c.start();
+    // Started by a kyora:// link (Kyora was not running): follow it, as the iPad does after its start.
+    const link = smoke || desktopCheck ? undefined : linkIn(process.argv);
+    if (link) openLink(link, c);
     // The AI engines and models download by themselves on the first start (and resume on the next).
     if (firstBoot && !smoke && !desktopCheck && !c.setup?.done && Defaults.get<boolean>('KyoraAutoDownload') !== false) {
       setTimeout(() => { void runFirstBoot(firstBoot); }, 3000);
@@ -320,13 +324,24 @@ async function runSetupCheck() {
   });
   const began = Date.now();
   const ok = await boot.run();
-  // Each program an archive brought starts and answers --help (a missing DLL shows here).
-  const ran: Record<string, { code: number | string | null; usage: boolean }> = {};
+  // Each program an archive brought starts and answers --help (a missing DLL shows here), and offers
+  // the options Kyora starts it with (the ones marked required; the rest it does without).
+  const options: Record<string, { required: string[]; optional: string[] }> = {
+    'llama-server.exe': { required: ['--jinja', '--mmproj'], optional: ['--fit', '--flash-attn', '--reasoning-format', '--no-mmproj-offload', '--no-webui'] },
+    'whisper-server.exe': { required: ['--vad'], optional: ['--flash-attn', '--suppress-nst'] },
+  };
+  const ran: Record<string, { code: number | string | null; usage: boolean; missing: string[]; without: string[] }> = {};
   for (const item of manifest.items.filter((i) => i.archive && i.expect && boot.installed(i))) {
     const exe = path.join(programRoot, item.dest, item.expect!);
     ran[item.id] = await new Promise((resolve) => {
       execFile(exe, ['--help'], { timeout: 30_000, windowsHide: true, maxBuffer: 8 << 20 }, (err, stdout, stderr) => {
-        resolve({ code: err ? ((err as any).code ?? 'error') : 0, usage: /usage|options/i.test(`${stdout}${stderr}`) });
+        const help = `${stdout}${stderr}`;
+        const offers = (flag: string) => new RegExp(`(^|[\\s,])${flag.replace(/-/g, '\\-')}([\\s,=]|$)`, 'm').test(help);
+        const want = options[item.expect!.toLowerCase()] ?? { required: [], optional: [] };
+        resolve({
+          code: err ? ((err as any).code ?? 'error') : 0, usage: /usage|options/i.test(help),
+          missing: want.required.filter((f) => !offers(f)), without: want.optional.filter((f) => !offers(f)),
+        });
       });
     });
   }
@@ -335,7 +350,7 @@ async function runSetupCheck() {
     setup: ok ? 'ok' : 'failed', seconds: Math.round((Date.now() - began) / 1000), root: programRoot,
     rows: boot.state.items.map((i) => ({ id: i.id, state: i.state, total: i.total, error: i.error })), error: boot.state.error, ran, stillNeeded,
   }));
-  app.exit(ok && stillNeeded.length === 0 && Object.values(ran).every((r) => r.usage) ? 0 : 3);
+  app.exit(ok && stillNeeded.length === 0 && Object.values(ran).every((r) => r.usage && r.missing.length === 0) ? 0 : 3);
 }
 
 let firstBootRetries = 0;

@@ -1,0 +1,381 @@
+{
+  "version": 1,
+  "generated": "2026-12-09T02:53:02.623Z",
+  "bootstrap": {
+    "electron": {
+      "version": "45.6.1",
+      "file": "electron-v45.6.1-win32-x64.zip",
+      "size": 158652403,
+      "sha256": "e7677a96d51a3c6f4eb6b3d9fc68600f50720e31b9d9ce2f5afab1bbe091348d",
+      "urls": [
+        "https://github.com/electron/electron/releases/download/v45.6.1/electron-v45.6.1-win32-x64.zip",
+        "https://cdn.npmmirror.com/binaries/electron/45.6.1/electron-v45.6.1-win32-x64.zip"
+      ]
+    },
+    "npm": {
+      "onnxruntime-node": {
+        "version": "1.31.1",
+        "size": 115391311,
+        "sha256": "d7a3de2b1bba92614abc74af909cc0ba4f4dd5347735418794edeb58cfef2d22",
+        "integrity": "sha512-ijnSghbDHVWaQ2nDPmVccPlCHI8kH1Mx1aJ4a/qzRP16bBcVs4E3EqZQKZCkhWnbqN1tuQWxagimFtDpbPYYQw==",
+        "urls": [
+          "https://registry.npmjs.org/onnxruntime-node/-/onnxruntime-node-1.31.1.tgz",
+          "https://registry.npmmirror.com/onnxruntime-node/-/onnxruntime-node-1.31.1.tgz"
+        ]
+      },
+      "onnxruntime-common": {
+        "version": "1.31.1",
+        "size": 72322,
+        "sha256": "967acac0c2a22122461e526aeda07305da7289d94f276920d8a6919483f07bfc",
+        "integrity": "sha512-F+nnYNiQtmNJ95V6R/isBJqiVpdANCrsMEg1OaF+Bkbl3GAtzWLR7Ng17Ld0QtYtYJyotOHPJzOQn1Y6PLZjpg==",
+        "urls": [
+          "https://registry.npmjs.org/onnxruntime-common/-/onnxruntime-common-1.31.1.tgz",
+          "https://registry.npmmirror.com/onnxruntime-common/-/onnxruntime-common-1.31.1.tgz"
+        ]
+      }
+    }
+  },
+  "rows": {
+    "llm-engine": {
+      "label": "llama.cpp (language model engine)",
+      "labelKo": "llama.cpp (언어 모델 엔진)"
+    },
+    "speech-engine": {
+      "label": "whisper.cpp (speech engine)",
+      "labelKo": "whisper.cpp (음성 인식 엔진)"
+    },
+    "speech-model": {
+      "label": "whisper large-v3-turbo · Silero VAD",
+      "labelKo": "whisper large-v3-turbo · Silero VAD"
+    },
+    "kokoro": {
+      "label": "Kokoro-82M voice · 4 British voices",
+      "labelKo": "Kokoro-82M 음성 · 영국 목소리 4종"
+    }
+  },
+  "items": [
+    {
+      "id": "llama-cuda12",
+      "row": "llm-engine",
+      "when": "nvidia",
+      "label": "llama.cpp · CUDA 12",
+      "labelKo": "llama.cpp · CUDA 12",
+      "version": "b13086",
+      "urls": [
+        "https://github.com/ggml-org/llama.cpp/releases/download/b13086/llama-b13086-bin-win-cuda-12.4-x64.zip"
+      ],
+      "size": 376891247,
+      "sha256": "84d5112c1fcd58c044ad56e39b8e22134ed0e5f0df61693d9a996e75b87dc71d",
+      "archive": "zip",
+      "expect": "llama-server.exe",
+      "inside": "",
+      "dest": "bin/llama/cuda12"
+    },
+    {
+      "id": "llama-cudart",
+      "row": "llm-engine",
+      "when": "nvidia",
+      "label": "CUDA 12 runtime",
+      "labelKo": "CUDA 12 런타임",
+      "version": "b13086",
+      "urls": [
+        "https://github.com/ggml-org/llama.cpp/releases/download/b13086/cudart-llama-bin-win-cuda-12.4-x64.zip"
+      ],
+      "size": 391443627,
+      "sha256": "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6",
+      "archive": "zip",
+      "expect": "cudart64_12.dll",
+      "inside": "",
+      "dest": "bin/llama/cuda12"
+    },
+    {
+      "id": "llama-vulkan",
+      "row": "llm-engine",
+      "when": "always",
+      "label": "llama.cpp · Vulkan",
+      "labelKo": "llama.cpp · Vulkan",
+      "version": "b13086",
+      "urls": [
+        "https://github.com/ggml-org/llama.cpp/releases/download/b13086/llama-b13086-bin-win-vulkan-x64.zip"
+      ],
+      "size": 38725409,
+      "sha256": "37ae2aff34a27de00015ff3467685666a5855afb025069c78fb42674cfc1c055",
+      "archive": "zip",
+      "expect": "llama-server.exe",
+      "inside": "",
+      "dest": "bin/llama/vulkan"
+    },
+    {
+      "id": "llama-cpu",
+      "row": "llm-engine",
+      "when": "always",
+      "label": "llama.cpp · CPU",
+      "labelKo": "llama.cpp · CPU",
+      "version": "b13086",
+      "urls": [
+        "https://github.com/ggml-org/llama.cpp/releases/download/b13086/llama-b13086-bin-win-cpu-x64.zip"
+      ],
+      "size": 25644752,
+      "sha256": "14a98d346981efeff100a702ef1177973d941c44cff95b304257bbd9c9853f24",
+      "archive": "zip",
+      "expect": "llama-server.exe",
+      "inside": "",
+      "dest": "bin/llama/cpu"
+    },
+    {
+      "id": "whisper-cuda",
+      "row": "speech-engine",
+      "when": "nvidia",
+      "label": "whisper.cpp · CUDA",
+      "labelKo": "whisper.cpp · CUDA",
+      "version": "b4938",
+      "urls": [
+        "https://github.com/ggml-org/whisper.cpp/releases/download/b4938/whisper-cublas-12.4.0-bin-x64.zip"
+      ],
+      "size": 671045732,
+      "sha256": "c1b17166e1e31a91cc8e9c1f910d3785e3ce757bb2958bf9dce13fdb4880005f",
+      "archive": "zip",
+      "expect": "whisper-server.exe",
+      "inside": "Release",
+      "dest": "bin/whisper/cuda"
+    },
+    {
+      "id": "whisper-cpu",
+      "row": "speech-engine",
+      "when": "always",
+      "label": "whisper.cpp · CPU",
+      "labelKo": "whisper.cpp · CPU",
+      "version": "b4938",
+      "urls": [
+        "https://github.com/ggml-org/whisper.cpp/releases/download/b4938/whisper-bin-x64.zip"
+      ],
+      "size": 8361840,
+      "sha256": "c2a4b60edb11f7e11a9191ffb50929535527d4d91c9903dbe3e554583bbbc63d",
+      "archive": "zip",
+      "expect": "whisper-server.exe",
+      "inside": "Release",
+      "dest": "bin/whisper/cpu"
+    },
+    {
+      "id": "whisper-model",
+      "row": "speech-model",
+      "when": "always",
+      "label": "whisper large-v3-turbo (speech recognition)",
+      "labelKo": "whisper large-v3-turbo (음성 인식)",
+      "urls": [
+        "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin",
+        "https://hf-mirror.com/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin"
+      ],
+      "size": 574041195,
+      "sha256": "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+      "dest": "models/whisper/ggml-large-v3-turbo-q5_0.bin"
+    },
+    {
+      "id": "whisper-vad",
+      "row": "speech-model",
+      "when": "always",
+      "label": "Silero VAD",
+      "labelKo": "Silero VAD",
+      "urls": [
+        "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin",
+        "https://hf-mirror.com/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin"
+      ],
+      "size": 885098,
+      "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987",
+      "dest": "models/whisper/ggml-silero-v6.2.0.bin"
+    },
+    {
+      "id": "kokoro-model",
+      "row": "kokoro",
+      "when": "always",
+      "label": "Kokoro-82M (English voice)",
+      "labelKo": "Kokoro-82M (영어 음성)",
+      "urls": [
+        "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/onnx/model.onnx",
+        "https://hf-mirror.com/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/onnx/model.onnx"
+      ],
+      "size": 325532232,
+      "sha256": "8fbea51ea711f2af382e88c833d9e288c6dc82ce5e98421ea61c058ce21a34cb",
+      "dest": "models/Kokoro/model.onnx"
+    },
+    {
+      "id": "kokoro-vocab",
+      "row": "kokoro",
+      "when": "always",
+      "urls": [
+        "https://huggingface.co/aufklarer/Kokoro-82M-CoreML-INT8/resolve/4ef656f55554ceb242ed11febbdbbffd60dd5938/vocab_index.json",
+        "https://hf-mirror.com/aufklarer/Kokoro-82M-CoreML-INT8/resolve/4ef656f55554ceb242ed11febbdbbffd60dd5938/vocab_index.json"
+      ],
+      "size": 2034,
+      "sha256": "433690ab1da1256639c00179e7961a9e9f50ec91077a9c0877107c14e04fb989",
+      "dest": "models/Kokoro/vocab_index.json"
+    },
+    {
+      "id": "kokoro-g2p-vocab",
+      "row": "kokoro",
+      "when": "always",
+      "urls": [
+        "https://huggingface.co/aufklarer/Kokoro-82M-CoreML-INT8/resolve/4ef656f55554ceb242ed11febbdbbffd60dd5938/g2p_vocab.json",
+        "https://hf-mirror.com/aufklarer/Kokoro-82M-CoreML-INT8/resolve/4ef656f55554ceb242ed11febbdbbffd60dd5938/g2p_vocab.json"
+      ],
+      "size": 1665,
+      "sha256": "295ed64b86c2820cd665b0602ae50c6947c0e82ac643082873e0be87dca282ce",
+      "dest": "models/Kokoro/g2p_vocab.json"
+    },
+    {
+      "id": "kokoro-us-gold",
+      "row": "kokoro",
+      "when": "always",
+      "urls": [
+        "https://huggingface.co/aufklarer/Kokoro-82M-CoreML-INT8/resolve/4ef656f55554ceb242ed11febbdbbffd60dd5938/us_gold.json",
+        "https://hf-mirror.com/aufklarer/Kokoro-82M-CoreML-INT8/resolve/4ef656f55554ceb242ed11febbdbbffd60dd5938/us_gold.json"
+      ],
+      "size": 3001196,
+      "sha256": "8507f89840f0813b10cf584740942f58e9cc9ad3660e24088b442ab0a6b126be",
+      "dest": "models/Kokoro/us_gold.json"
+    },
+    {
+      "id": "kokoro-gb-gold",
+      "row": "kokoro",
+      "when": "always",
+      "urls": [
+        "https://raw.githubusercontent.com/hexgrad/misaki/fba1236595f2d2bf21d414ba6e57d25256afada3/misaki/data/gb_gold.json",
+        "https://cdn.jsdelivr.net/gh/hexgrad/misaki@fba1236595f2d2bf21d414ba6e57d25256afada3/misaki/data/gb_gold.json"
+      ],
+      "sha256": "29e62f4b60261c88f7f3c2c7811ca3825978948090b72d2b27d565b729282f71",
+      "size": 2838552,
+      "dest": "models/Kokoro/gb_gold.json"
+    },
+    {
+      "id": "kokoro-gb-silver",
+      "row": "kokoro",
+      "when": "always",
+      "urls": [
+        "https://raw.githubusercontent.com/hexgrad/misaki/fba1236595f2d2bf21d414ba6e57d25256afada3/misaki/data/gb_silver.json",
+        "https://cdn.jsdelivr.net/gh/hexgrad/misaki@fba1236595f2d2bf21d414ba6e57d25256afada3/misaki/data/gb_silver.json"
+      ],
+      "sha256": "48131e2d92ccc41655f4543e87e0f938e71463eb5a54be7f0693bb712ebb6bce",
+      "size": 3663898,
+      "dest": "models/Kokoro/gb_silver.json"
+    },
+    {
+      "id": "kokoro-g2p",
+      "row": "kokoro",
+      "when": "always",
+      "urls": [
+        "https://huggingface.co/PeterReid/graphemes_to_phonemes_en_us/resolve/a5631b285d18d59483c32c0c3379cb9fac924f4b/model.safetensors",
+        "https://hf-mirror.com/PeterReid/graphemes_to_phonemes_en_us/resolve/a5631b285d18d59483c32c0c3379cb9fac924f4b/model.safetensors"
+      ],
+      "size": 3011692,
+      "sha256": "dc4a02e62d4fcb4bb4097ecf00db89b8e1a12a549a52ab6adfbba220b80a55c5",
+      "dest": "models/Kokoro/g2p/model.safetensors"
+    },
+    {
+      "id": "kokoro-voice-emma",
+      "row": "kokoro",
+      "when": "always",
+      "urls": [
+        "https://huggingface.co/aufklarer/Kokoro-82M-CoreML-INT8/resolve/4ef656f55554ceb242ed11febbdbbffd60dd5938/voices/bf_emma.json",
+        "https://hf-mirror.com/aufklarer/Kokoro-82M-CoreML-INT8/resolve/4ef656f55554ceb242ed11febbdbbffd60dd5938/voices/bf_emma.json"
+      ],
+      "size": 5507,
+      "sha256": "170694d56013cafeea73f547d671152033e5e5e7efef861d6c9be0ea0b5f4549",
+      "dest": "models/Kokoro/voices/bf_emma.json"
+    },
+    {
+      "id": "kokoro-voice-isabella",
+      "row": "kokoro",
+      "when": "always",
+      "urls": [
+        "https://huggingface.co/aufklarer/Kokoro-82M-CoreML-INT8/resolve/4ef656f55554ceb242ed11febbdbbffd60dd5938/voices/bf_isabella.json",
+        "https://hf-mirror.com/aufklarer/Kokoro-82M-CoreML-INT8/resolve/4ef656f55554ceb242ed11febbdbbffd60dd5938/voices/bf_isabella.json"
+      ],
+      "size": 5502,
+      "sha256": "82496256eb3a72b3f0b54d2408f1c85a35bf67a1c2a55c5c26ef1f1a63aed635",
+      "dest": "models/Kokoro/voices/bf_isabella.json"
+    },
+    {
+      "id": "kokoro-voice-alice",
+      "row": "kokoro",
+      "when": "always",
+      "urls": [
+        "https://huggingface.co/aufklarer/Kokoro-82M-CoreML-INT8/resolve/4ef656f55554ceb242ed11febbdbbffd60dd5938/voices/bf_alice.json",
+        "https://hf-mirror.com/aufklarer/Kokoro-82M-CoreML-INT8/resolve/4ef656f55554ceb242ed11febbdbbffd60dd5938/voices/bf_alice.json"
+      ],
+      "size": 5477,
+      "sha256": "a7e17e383f720a0497046121f72b6503630d56a508d2538243463c95a11dd94f",
+      "dest": "models/Kokoro/voices/bf_alice.json"
+    },
+    {
+      "id": "kokoro-voice-lily",
+      "row": "kokoro",
+      "when": "always",
+      "urls": [
+        "https://huggingface.co/aufklarer/Kokoro-82M-CoreML-INT8/resolve/4ef656f55554ceb242ed11febbdbbffd60dd5938/voices/bf_lily.json",
+        "https://hf-mirror.com/aufklarer/Kokoro-82M-CoreML-INT8/resolve/4ef656f55554ceb242ed11febbdbbffd60dd5938/voices/bf_lily.json"
+      ],
+      "size": 5472,
+      "sha256": "0df56d0d8c70a17aab24cf734cbc0132f0b1552d74bf5c708aab3c2dc0938003",
+      "dest": "models/Kokoro/voices/bf_lily.json"
+    },
+    {
+      "id": "llm-eco",
+      "row": "llm-eco",
+      "when": "always",
+      "label": "Qwen3.5-4B (quick start · power saving)",
+      "labelKo": "Qwen3.5-4B (빠른 시작 · 절전용)",
+      "urls": [
+        "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf",
+        "https://hf-mirror.com/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf"
+      ],
+      "size": 2740937888,
+      "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+      "dest": "models/llm-eco/Qwen3.5-4B-Q4_K_M.gguf"
+    },
+    {
+      "id": "llm",
+      "row": "llm",
+      "when": "always",
+      "label": "Qwen3.5-9B (language model)",
+      "labelKo": "Qwen3.5-9B (언어 모델)",
+      "urls": [
+        "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_S.gguf",
+        "https://hf-mirror.com/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_S.gguf"
+      ],
+      "size": 5394097376,
+      "sha256": "023713a5240bf58a84d2890a30deb2e0485abb5b9b9c33ba67596e9248b35f80",
+      "dest": "models/llm/Qwen3.5-9B-Q4_K_S.gguf"
+    },
+    {
+      "id": "llm-vision",
+      "row": "llm-vision",
+      "when": "always",
+      "label": "Qwen3.5-9B vision",
+      "labelKo": "Qwen3.5-9B 비전",
+      "urls": [
+        "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/mmproj-F16.gguf",
+        "https://hf-mirror.com/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/mmproj-F16.gguf"
+      ],
+      "size": 918166080,
+      "sha256": "f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f",
+      "dest": "models/llm/mmproj-F16.gguf"
+    },
+    {
+      "id": "ffmpeg",
+      "row": "ffmpeg",
+      "when": "always",
+      "label": "FFmpeg 9.1 (video · audio)",
+      "labelKo": "FFmpeg 9.1 (영상 · 오디오)",
+      "urls": [
+        "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip",
+        "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip"
+      ],
+      "sha256": "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd",
+      "size": 119467219,
+      "archive": "zip",
+      "expect": "ffmpeg.exe",
+      "inside": "ffmpeg-9.1-essentials_build/bin",
+      "dest": "bin/ffmpeg"
+    }
+  ]
+}

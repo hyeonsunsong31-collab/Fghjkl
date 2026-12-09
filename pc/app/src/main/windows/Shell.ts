@@ -7,6 +7,7 @@ import { isInstalled } from '../paths';
 import { Log } from '../support/log';
 import type { DesktopWindows } from './DesktopWindows';
 import { trayIcon } from './icon';
+import { linkIn, openLink } from './links';
 
 export const SHORTCUTS = { input: 'Control+Alt+K', focus: 'Control+Alt+Space' } as const;
 
@@ -59,9 +60,12 @@ export function installShell(c: JarvisController, desk: DesktopWindows): Tray {
   register(SHORTCUTS.focus, () => { void desk.focusMode(desk.mode !== 'focus'); });
 
   // Starting Kyora again (the desktop shortcut, the Start menu) opens the input on the running one
-  // (the installer's --quit is handled in main).
+  // (the installer's --quit is handled in main; a kyora:// link is followed).
   app.on('second-instance', (_e, argv) => {
     if (argv.includes('--quit') || argv.includes('--autostart')) return;
+    // A kyora:// link (a shortcut, a script, the browser) does what it says.
+    const link = linkIn(argv);
+    if (link && openLink(link, c)) return;
     if (c.phase === 'asleep') c.wake('button', false);
     desk.openOverlay();
   });
