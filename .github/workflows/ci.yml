@@ -117,12 +117,21 @@ jobs:
       matrix:
         # Swift Playground 4.7 (March 2026) bundles an iOS 26 SDK of that era; Xcode 26.0 cannot
         # build here (no matching simulator runtime for actool), so test the 26.2 and 26.4 SDKs.
-        xcode: ["26.2", "26.3", "26.4"]
+        # "newest": the newest Xcode on the runner (an iOS 27-era SDK and compiler, like Swift
+        # Playground on iPadOS 27).
+        xcode: ["26.2", "26.3", "26.4", "newest"]
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode ${{ matrix.xcode }}
         run: |
-          sudo xcode-select -s "/Applications/Xcode_${{ matrix.xcode }}.app"
+          echo "Xcode versions on this runner:"; ls -d /Applications/Xcode*.app || true
+          if [ "${{ matrix.xcode }}" = "newest" ]; then
+            XC=$(ls -d /Applications/Xcode_*.app | sed -E 's|.*/Xcode_([^/]*)\.app|\1|' | sort -V | tail -1)
+            echo "newest: $XC"
+            sudo xcode-select -s "/Applications/Xcode_${XC}.app"
+          else
+            sudo xcode-select -s "/Applications/Xcode_${{ matrix.xcode }}.app"
+          fi
           xcodebuild -version
           swift --version
           echo "iOS SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
