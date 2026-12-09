@@ -21,6 +21,7 @@ import { DeepThinkEngine } from './llm/DeepThinkEngine';
 import { FallbackEngine } from './llm/FallbackEngine';
 import { SpeechOutputService } from './voice/SpeechOutputService';
 import { KokoroEngine } from './voice/KokoroEngine';
+import { KokoroProcess } from './voice/KokoroProcess';
 import { SystemVoice } from './voice/SystemVoice';
 import { Defaults } from './support/Defaults';
 import { SpeechInputService } from './voice/SpeechInputService';
@@ -135,8 +136,12 @@ async function start() {
   const audio = new RendererAudioBridge();
   // English: Kokoro (models\Kokoro, on the CPU unless the setting asks for the GPU); Korean and the
   // fallback: Windows' own voices through the desktop helper.
+  // Kokoro's network runs in a utility process (onnxruntime would hold up this one for every sentence).
+  const kokoroWorker = path.join(__dirname, 'kokoroWorker.cjs');
+  const kokoroProcess = fs.existsSync(kokoroWorker) ? new KokoroProcess(kokoroWorker) : undefined;
   const kokoro = new KokoroEngine(api, path.join(modelsDir, 'Kokoro'), {
     provider: () => (Defaults.string('KyoraKokoroDevice') === 'gpu' ? 'dml' : 'cpu'),
+    runner: kokoroProcess ? () => kokoroProcess : undefined,
   });
   const speech = new SpeechOutputService({
     kokoro,
@@ -254,6 +259,7 @@ async function start() {
     records.close();
     await runtime.stop().catch(() => {});
     DesktopHelper.stop();
+    kokoroProcess?.stop();
     StallSampler.stop();
     await core.stop().catch(() => {});
     CrashLog.clear();
@@ -529,7 +535,7 @@ async function runTalkCheck(c: JarvisController, runtime: ModelManager, kokoro: 
 
     // 2. Kokoro says the answer (24 kHz, through onnxruntime and the core's G2P).
     began = Date.now();
-    await kokoro.load();
+    if (!kokoro.ready) await kokoro.load();
     const spoken = await kokoro.synthesize(reply.slice(0, 300), 'bf_emma', 1);
     const rms = Math.sqrt(spoken.reduce((sum, v) => sum + v * v, 0) / Math.max(1, spoken.length));
     report.speech = { seconds: Math.round(spoken.length / KokoroEngine.sampleRate * 10) / 10, rms: Math.round(rms * 1000) / 1000, tookSeconds: Math.round((Date.now() - began) / 100) / 10 };

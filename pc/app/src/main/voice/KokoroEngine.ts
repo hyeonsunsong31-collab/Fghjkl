@@ -14,18 +14,16 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { InferenceSession, Tensor } from 'onnxruntime-node';
 import type { CoreAPI } from '../core/CoreAPI';
 import { Log } from '../support/log';
+import { InProcessKokoroRunner, KokoroRunnerLost, type KokoroProvider, type KokoroRunner } from './kokoroRunner';
 
-export type KokoroProvider = 'cpu' | 'dml';
+export type { KokoroProvider } from './kokoroRunner';
 export type KokoroStatus =
   | { kind: 'notInstalled' }
   | { kind: 'loading' }
   | { kind: 'ready'; provider: KokoroProvider }
   | { kind: 'failed'; message: string };
-
-type Ort = typeof import('onnxruntime-node');
 
 /** The files of an installed voice, under models\Kokoro. */
 export function kokoroFiles(dir: string) {
@@ -49,16 +47,19 @@ export class KokoroEngine {
 
   status: KokoroStatus = { kind: 'notInstalled' };
   onStatus?: (status: KokoroStatus) => void;
-  private ort?: Ort;
-  private session?: InferenceSession;
-  private inputs = { ids: 'input_ids', style: 'style', speed: 'speed' };
+  /** Runs the network: in Electron's utility process in the app (see kokoroRunner.ts), here in tests. */
+  private readonly runner: KokoroRunner;
+  private modelPath?: string;
+  private opened = false;
   private phonemizer?: string;
   private voices = new Map<string, Float32Array>();
   /** One synthesis at a time (the original is an actor). */
   private chain: Promise<unknown> = Promise.resolve();
   private loading?: Promise<void>;
 
-  constructor(private readonly core: CoreAPI, readonly directory: string, private readonly options: { provider?: () => KokoroProvider; threads?: number } = {}) {}
+  constructor(private readonly core: CoreAPI, readonly directory: string, private readonly options: { provider?: () => KokoroProvider; threads?: number; runner?: () => KokoroRunner } = {}) {
+    this.runner = options.runner?.() ?? new InProcessKokoroRunner();
+  }
 
   /** The model, the vocabulary and the default voice are on disk (KokoroEngine.isInstalled). */
   get installed(): boolean {
@@ -92,7 +93,6 @@ export class KokoroEngine {
     const began = Date.now();
     try {
       const f = kokoroFiles(this.directory);
-      this.ort ??= await import('onnxruntime-node');
       // The front end in the Core: the dictionaries that are present, the vocabulary, the neural G2P.
       if (this.phonemizer) { await this.core.call('sys.free', { h: this.phonemizer }).catch(() => {}); this.phonemizer = undefined; }
       const created = await this.core.call<{ h: string }>('kokoro.create', {
@@ -128,42 +128,28 @@ export class KokoroEngine {
 
   /** Opens the model on the wanted device; DirectML that fails (or answers with silence) falls back to the CPU. */
   private async openSession(model: string, wanted: KokoroProvider): Promise<KokoroProvider> {
-    const ort = this.ort!;
     const threads = this.options.threads ?? kokoroThreads();
-    const open = (provider: KokoroProvider) => ort.InferenceSession.create(model, {
-      executionProviders: [provider],
-      graphOptimizationLevel: 'all',
-      intraOpNumThreads: provider === 'cpu' ? threads : 1,
-      interOpNumThreads: 1,
-      logSeverityLevel: 3,
-    });
+    this.modelPath = model;
+    this.opened = false;
     if (wanted === 'dml' && process.platform === 'win32') {
       try {
-        this.session = await open('dml');
-        this.bindInputs();
+        await this.runner.open(model, 'dml', threads);
+        this.opened = true;
         const probe = await this.run([50, 83, 54, 156, 57, 135], this.voices.values().next().value!, 1);
         if (probe.length && probe.every(Number.isFinite)) return 'dml';
         Log.voice.warn('Kokoro: DirectML gave no usable audio; using the CPU');
       } catch (e: any) {
         Log.voice.warn(`Kokoro: DirectML unavailable (${e?.message ?? e}); using the CPU`);
       }
-      await this.session?.release().catch(() => {});
     }
-    this.session = await open('cpu');
-    this.bindInputs();
+    await this.runner.open(model, 'cpu', threads);
+    this.opened = true;
     return 'cpu';
   }
 
-  /** The export's input names (input_ids/style/speed; older exports say tokens/ref_s). */
-  private bindInputs() {
-    const names = this.session!.inputNames;
-    const pick = (...options: string[]) => options.find((n) => names.includes(n)) ?? options[0];
-    this.inputs = { ids: pick('input_ids', 'tokens'), style: pick('style', 'ref_s'), speed: pick('speed') };
-  }
-
   async free() {
-    await this.session?.release().catch(() => {});
-    this.session = undefined;
+    this.opened = false;
+    await this.runner.close().catch(() => {});
     if (this.phonemizer) await this.core.call('sys.free', { h: this.phonemizer }).catch(() => {});
     this.phonemizer = undefined;
     this.setStatus({ kind: 'notInstalled' });
@@ -179,7 +165,7 @@ export class KokoroEngine {
   }
 
   private async synthesizeNow(text: string, voice: string, speed: number): Promise<Float32Array> {
-    if (!this.session || !this.phonemizer) throw new Error('Kokoro not loaded');
+    if (!this.opened || !this.phonemizer) throw new Error('Kokoro not loaded');
     const style = this.voices.get(voice) ?? this.voices.get(KokoroEngine.defaultVoice) ?? this.voices.values().next().value!;
     const chunks = await this.core.call<{ text: string; ids: number[] }[]>('kokoro.chunks', { h: this.phonemizer, text });
     const parts: Float32Array[] = [];
@@ -198,17 +184,21 @@ export class KokoroEngine {
   }
 
   private async run(ids: number[], style: Float32Array, speed: number): Promise<Float32Array> {
-    const ort = this.ort!;
     const tokens = [0, ...ids.slice(0, KokoroEngine.maxTokens - 2), 0];
-    const feeds: Record<string, Tensor> = {
-      [this.inputs.ids]: new ort.Tensor('int64', BigInt64Array.from(tokens, (t) => BigInt(t)), [1, tokens.length]),
-      [this.inputs.style]: new ort.Tensor('float32', style, [1, 256]),
-      [this.inputs.speed]: new ort.Tensor('float32', Float32Array.of(speed), [1]),
-    };
-    const result = await this.session!.run(feeds);
-    const output = result[this.session!.outputNames[0]];
-    const samples = Float32Array.from(output.data as Float32Array);
-    for (const t of Object.values(result)) t.dispose?.();
+    let samples: Float32Array;
+    try {
+      samples = await this.runner.run(tokens, style, speed);
+    } catch (e) {
+      if (!(e instanceof KokoroRunnerLost) || !this.modelPath) throw e;
+      // The process running the network ended (a GPU driver, say): open the model again on the CPU
+      // and make this chunk once more.
+      Log.voice.error(`Kokoro: ${e.message}; opening the model again on the CPU`);
+      this.opened = false;
+      await this.runner.open(this.modelPath, 'cpu', this.options.threads ?? kokoroThreads());
+      this.opened = true;
+      this.setStatus({ kind: 'ready', provider: 'cpu' });
+      samples = await this.runner.run(tokens, style, speed);
+    }
     return trimTrailingArtifacts(samples);
   }
 }

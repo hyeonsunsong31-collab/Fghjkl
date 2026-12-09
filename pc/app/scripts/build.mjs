@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Builds the Electron app into out/: main (CJS, Node), preload (CJS, sandboxed), renderer (Vite).
+// Builds the Electron app into out/: main (CJS, Node), Kokoro's utility process (CJS), preload (CJS,
+// sandboxed), renderer (Vite).
 //   node scripts/build.mjs [--watch]
 import { build as esbuild } from 'esbuild';
 import { build as viteBuild } from 'vite';
@@ -26,6 +27,15 @@ await esbuild({
   ...common,
   entryPoints: [path.join(root, 'src/main/main.ts')],
   outfile: path.join(out, 'main.cjs'),
+  format: 'cjs',
+  external: ['electron', 'onnxruntime-node'],
+});
+
+// Kokoro's network in Electron's utility process (src/main/voice/kokoroRunner.ts says why).
+await esbuild({
+  ...common,
+  entryPoints: [path.join(root, 'src/main/voice/kokoroWorker.ts')],
+  outfile: path.join(out, 'kokoroWorker.cjs'),
   format: 'cjs',
   external: ['electron', 'onnxruntime-node'],
 });
