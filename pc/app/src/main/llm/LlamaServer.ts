@@ -3,7 +3,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { Log } from '../support/log';
-import { freePort } from '../support/net';
+import { freePort, helpFlags } from '../support/net';
 
 export interface LlamaConfig {
   binary: string;
@@ -33,7 +33,6 @@ export class LlamaServerError extends Error {
   }
 }
 
-const capabilityCache = new Map<string, Set<string>>();
 
 /** One llama-server process. Emits 'status' (text) whenever its state changes. */
 export class LlamaServer extends EventEmitter {
@@ -57,37 +56,35 @@ export class LlamaServer extends EventEmitter {
 
   private setStatus(s: string) { this.status = s; this.emit('status', s); }
 
-  /** Flags this llama-server build understands (from --help), so one manifest fits several builds. */
-  static async capabilities(binary: string): Promise<Set<string>> {
-    const cached = capabilityCache.get(binary);
-    if (cached) return cached;
-    const flags = new Set<string>();
-    await new Promise<void>((resolve) => {
+  /** Flags this llama-server build understands (from --help), so one manifest fits several builds.
+   *  Read once the output has ended (the process can exit before its output is all in). */
+  static capabilities(binary: string): Promise<Set<string>> {
+    return helpFlags(binary, (b) => new Promise<string>((resolve) => {
       let out = '';
-      const p = spawn(binary, ['--help'], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      const p = spawn(b, ['--help'], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
       p.stdout?.on('data', (d) => { out += d; });
       p.stderr?.on('data', (d) => { out += d; });
-      const t = setTimeout(() => { p.kill(); resolve(); }, 15_000);
-      p.on('exit', () => { clearTimeout(t); resolve(); });
-      p.on('error', () => { clearTimeout(t); resolve(); });
-      p.on('close', () => { for (const m of out.matchAll(/(?:^|[\s,])(--[a-z0-9][a-z0-9-]*)/g)) flags.add(m[1]); });
-    });
-    capabilityCache.set(binary, flags);
-    return flags;
+      // A first start can be slow: the virus scanner looks at a new program before it runs.
+      const t = setTimeout(() => { p.kill(); resolve(out); }, 30_000);
+      p.on('close', () => { clearTimeout(t); resolve(out); });
+      p.on('error', () => { clearTimeout(t); resolve(out); });
+    }));
   }
 
+  /** The command line. The basics every build has always go in; newer options only when this build's
+   *  --help lists them (b13086, for one, has no --no-webui, and its -fa wants a value). */
   static args(c: LlamaConfig, port: number, caps: Set<string>): string[] {
-    const has = (f: string) => caps.size === 0 || caps.has(f);
+    const has = (f: string) => caps.has(f);
     const a = ['-m', c.model, '--host', '127.0.0.1', '--port', String(port), '-c', String(c.contextSize), '--jinja',
       '-ngl', String(c.gpuLayers), '--parallel', String(c.parallel ?? 1)];
     if (has('--no-webui')) a.push('--no-webui');
-    if (c.flashAttention) a.push(...(has('--flash-attn') ? ['--flash-attn', 'on'] : ['-fa']));
-    if (c.kvQuant && c.kvQuant !== 'f16') a.push('-ctk', c.kvQuant, '-ctv', c.kvQuant);
+    if (c.flashAttention && has('--flash-attn')) a.push('--flash-attn', 'on');
+    if (c.kvQuant && c.kvQuant !== 'f16' && has('--cache-type-k') && has('--cache-type-v')) a.push('-ctk', c.kvQuant, '-ctv', c.kvQuant);
     if (c.mmproj) { a.push('--mmproj', c.mmproj); if (c.mmprojOnCpu && has('--no-mmproj-offload')) a.push('--no-mmproj-offload'); }
     if (c.threads) a.push('-t', String(c.threads));
-    if (c.fit && caps.has('--fit')) {
+    if (c.fit && has('--fit')) {
       a.push('--fit', 'on');
-      if (caps.has('--fit-target')) a.push('--fit-target', String(c.fitMarginMiB ?? 768));
+      if (has('--fit-target')) a.push('--fit-target', String(c.fitMarginMiB ?? 768));
     }
     if (has('--reasoning-format')) a.push('--reasoning-format', 'deepseek');
     if (c.extraArgs) a.push(...c.extraArgs);

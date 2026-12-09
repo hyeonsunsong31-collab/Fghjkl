@@ -22,6 +22,7 @@ export async function helpFlags(binary: string, spawnHelp: (binary: string) => P
   const out = await spawnHelp(binary).catch(() => '');
   const flags = new Set<string>();
   for (const m of out.matchAll(/(?:^|[\s,])(--?[a-z0-9][a-z0-9-]*)/g)) flags.add(m[1]);
-  helpCache.set(binary, flags);
+  // A --help that failed or timed out is asked again next time.
+  if (flags.size) helpCache.set(binary, flags);
   return flags;
 }
