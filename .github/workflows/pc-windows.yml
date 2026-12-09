@@ -271,3 +271,148 @@ jobs:
             ${{ runner.temp }}/desktop-check-err.txt
             ${{ runner.temp }}/kyora-desktop/Logs/
           if-no-files-found: warn
+
+  installer:
+    name: One-click install, first-boot download, uninstall (${{ matrix.os }})
+    needs: core
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - name: Keep line endings exact
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kyora-core-windows-x64
+          path: core
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: The setup scripts parse in Windows PowerShell 5.1 (the one every Windows has)
+        shell: powershell
+        run: |
+          $bad = 0
+          foreach ($f in Get-ChildItem pc\setup\*.ps1) {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errors) | Out-Null
+            $bom = [System.IO.File]::ReadAllBytes($f.FullName)[0..2] -join ','
+            Write-Host "$($f.Name): $($errors.Count) parse errors, first bytes $bom"
+            if ($errors.Count -gt 0) { $errors | Format-List | Out-String | Write-Host; $bad++ }
+            if ((Select-String -Path $f.FullName -Pattern '[^\x00-\x7F]' -Quiet) -and $bom -ne '239,187,191') { Write-Host "$($f.Name) has non-ASCII text but no UTF-8 BOM"; $bad++ }
+          }
+          if ($bad) { throw "$bad setup script(s) would not run" }
+      - name: The download manifest (made here while it is not yet committed)
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if (Test-Path pc/setup/manifest.json) { Write-Host 'Using the committed manifest.' }
+          else { node pc/setup/make-manifest.mjs; if ($LASTEXITCODE -ne 0) { throw "make-manifest failed ($LASTEXITCODE)" } }
+      - name: Build the app and the download package (Kyora-PC.zip)
+        shell: pwsh
+        run: |
+          Push-Location pc/app
+          npm ci --no-audit --no-fund
+          npm run build
+          Pop-Location
+          node pc/setup/package.mjs --core core --out dist
+      - name: Unzip as a user would and install with "Kyora 시작.cmd"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # A start-up program of the user's own: the installer must leave it alone.
+          Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'KyoraCITest' -Value 'notepad.exe'
+          $user = Join-Path $env:RUNNER_TEMP 'Downloads'
+          Expand-Archive -LiteralPath dist\Kyora-PC.zip -DestinationPath $user -Force
+          Get-ChildItem (Join-Path $user 'Kyora-PC') | Format-Table Name, Length -AutoSize | Out-String | Write-Host
+          $cmd = Join-Path $user 'Kyora-PC\Kyora 시작.cmd'
+          if (-not (Test-Path -LiteralPath $cmd)) { throw 'The Korean file name did not survive the zip' }
+          & cmd.exe /c "`"$cmd`" -CI < NUL"
+          if ($LASTEXITCODE -ne 0) { throw "The installer failed ($LASTEXITCODE)" }
+      - name: Check what was installed and registered
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:LOCALAPPDATA 'Programs\Kyora'
+          $exe = Join-Path $root 'runtime\electron\Kyora.exe'
+          $must = @('kyora-install.json', 'runtime\electron\Kyora.exe', 'runtime\electron\resources\app\main.cjs',
+                    'runtime\electron\resources\node_modules\onnxruntime-node\bin\napi-v6\win32\x64\onnxruntime_binding.node',
+                    'runtime\electron\resources\node_modules\onnxruntime-common\package.json',
+                    'core\kyora-core.exe', 'helper\KyoraDesktop.exe', 'setup\manifest.json', 'setup\uninstall.ps1')
+          foreach ($m in $must) { if (-not (Test-Path (Join-Path $root $m))) { throw "missing $m" } else { Write-Host "ok $m" } }
+          if (Test-Path (Join-Path $root 'runtime\electron\resources\default_app.asar')) { throw 'Electron default app left in place' }
+          if (Test-Path (Join-Path $root 'runtime\electron\resources\node_modules\onnxruntime-node\bin\napi-v6\linux')) { throw 'other platforms kept' }
+          Get-Content (Join-Path $root 'kyora-install.json') | Write-Host
+          $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          if ($run.Kyora -ne "`"$exe`" --autostart") { throw "Run entry: $($run.Kyora)" }
+          if (-not $run.KyoraCITest) { throw 'the user''s own start-up entry was lost' }
+          $open = (Get-ItemProperty 'HKCU:\Software\Classes\kyora\shell\open\command').'(default)'
+          if ($open -notlike "*Kyora.exe*%1*") { throw "kyora:// command: $open" }
+          $u = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Kyora'
+          if ($u.DisplayName -ne 'Kyora' -or $u.UninstallString -notlike '*uninstall.ps1*') { throw 'uninstall entry' }
+          $gpu = Get-ItemProperty 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
+          if ($gpu.$exe -ne 'GpuPreference=2;') { throw 'GPU preference' }
+          $shell = New-Object -ComObject WScript.Shell
+          foreach ($folder in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))) {
+            $lnk = Join-Path $folder 'Kyora.lnk'
+            if ($shell.CreateShortcut($lnk).TargetPath -ne $exe) { throw "shortcut $lnk" }
+          }
+          Write-Host 'Registry entries and shortcuts are in place.'
+      - name: The installed Kyora runs (smoke), and a second install is an update
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:LOCALAPPDATA 'Programs\Kyora'
+          $exe = Join-Path $root 'runtime\electron\Kyora.exe'
+          $env:KYORA_DATA = Join-Path $env:RUNNER_TEMP 'kyora-installed'
+          $p = Start-Process -FilePath $exe -ArgumentList '--smoke' -RedirectStandardOutput smoke-out.txt -RedirectStandardError smoke-err.txt -PassThru
+          if (-not $p.WaitForExit(180000)) { $p | Stop-Process -Force; Get-Content smoke-err.txt -Tail 60 | Write-Host; throw 'installed Kyora did not finish its smoke test in 3 minutes' }
+          $text = Get-Content smoke-out.txt -Raw
+          Write-Host $text
+          if ($p.ExitCode -ne 0 -or $text -notmatch '"smoke":"ok"') { Get-Content smoke-err.txt -Tail 60 | Write-Host; throw "installed Kyora smoke test failed (exit $($p.ExitCode))" }
+          $cmd = Join-Path $env:RUNNER_TEMP 'Downloads\Kyora-PC\Kyora 시작.cmd'
+          & cmd.exe /c "`"$cmd`" -CI < NUL"
+          if ($LASTEXITCODE -ne 0) { throw "The update run failed ($LASTEXITCODE)" }
+      - name: First-boot download into the installed Kyora (small files and the CPU engines)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:LOCALAPPDATA 'Programs\Kyora'
+          $exe = Join-Path $root 'runtime\electron\Kyora.exe'
+          $env:KYORA_DATA = Join-Path $env:RUNNER_TEMP 'kyora-installed'
+          $env:KYORA_MANIFEST = Join-Path $env:RUNNER_TEMP 'manifest-small.json'
+          node -e "const m=require('./pc/setup/manifest.json'); const keep=['llama-cpu','whisper-cpu','whisper-vad','kokoro-vocab','kokoro-g2p-vocab','kokoro-voice-emma','kokoro-g2p']; m.items=m.items.filter(i=>keep.includes(i.id)); require('fs').writeFileSync(process.argv[1], JSON.stringify(m));" $env:KYORA_MANIFEST
+          $p = Start-Process -FilePath $exe -ArgumentList '--setup-check' -RedirectStandardOutput setup-out.txt -RedirectStandardError setup-err.txt -PassThru
+          if (-not $p.WaitForExit(900000)) { $p | Stop-Process -Force; Get-Content setup-err.txt -Tail 60 | Write-Host; throw 'the first-boot download did not finish in 15 minutes' }
+          $text = Get-Content setup-out.txt -Raw
+          Write-Host $text
+          Get-Content setup-err.txt -Tail 30 | Write-Host
+          if ($p.ExitCode -ne 0 -or $text -notmatch '"setup":"ok"') { throw "first-boot download check failed (exit $($p.ExitCode))" }
+          foreach ($f in @('bin\llama\cpu\llama-server.exe', 'bin\whisper\cpu\whisper-server.exe', 'models\whisper\ggml-silero-v6.2.0.bin', 'models\Kokoro\voices\bf_emma.json', 'setup-state.json')) {
+            if (-not (Test-Path (Join-Path $root $f))) { throw "missing $f" }
+          }
+      - name: Uninstall with "Kyora 제거.cmd"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cmd = Join-Path $env:RUNNER_TEMP 'Downloads\Kyora-PC\Kyora 제거.cmd'
+          & cmd.exe /c "`"$cmd`" -CI -RemoveModels -RemoveData < NUL"
+          $root = Join-Path $env:LOCALAPPDATA 'Programs\Kyora'
+          if (Test-Path $root) { Get-ChildItem -Recurse $root | Select-Object -First 20 | Out-String | Write-Host; throw 'the program folder is still there' }
+          $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          if ($run.Kyora) { throw 'Run entry left' }
+          if (-not $run.KyoraCITest) { throw 'the user''s own start-up entry was removed' }
+          foreach ($k in @('HKCU:\Software\Classes\kyora', 'HKCU:\Software\Classes\jarvis', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Kyora')) { if (Test-Path $k) { throw "$k left" } }
+          if (Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Kyora.lnk')) { throw 'desktop shortcut left' }
+          Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'KyoraCITest'
+          Write-Host 'Kyora was removed completely, and nothing else was touched.'
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'windows-2025'
+        with:
+          name: Kyora-PC
+          path: dist/Kyora-PC.zip
+          if-no-files-found: error

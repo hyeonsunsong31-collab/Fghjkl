@@ -6,6 +6,7 @@
 import { app, clipboard, desktopCapturer, ipcMain, nativeImage, net, powerMonitor, screen, session, shell, type BrowserWindow } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
 import { KyoraCore } from './core/KyoraCore';
 import { CoreAPI } from './core/CoreAPI';
 import { coreExe, installRoot, JarvisPaths, modelsDir, newInboxFolder, programRoot, repoRoot } from './paths';
@@ -52,6 +53,8 @@ import { installShell } from './windows/Shell';
 const smoke = process.argv.includes('--smoke');
 /** CI on Windows: attach to the real desktop, check a click on the bare desktop reaches the core, exit. */
 const desktopCheck = process.argv.includes('--desktop-check');
+/** --setup-check: the first-boot download of KYORA_MANIFEST, then each engine it brought is run once (CI). */
+const setupCheck = process.argv.includes('--setup-check');
 const windowed = process.argv.includes('--windowed') || process.env.KYORA_WINDOWED === '1';
 const version = process.env.KYORA_VERSION ?? '0';
 
@@ -78,7 +81,7 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   // The installer (an update) or the uninstaller: save everything and quit.
   app.on('second-instance', (_e, argv) => { if (argv.includes('--quit')) app.quit(); });
-  app.whenReady().then(start).catch((e) => {
+  app.whenReady().then(setupCheck ? runSetupCheck : start).catch((e) => {
     console.error('Kyora failed to start:', e);
     CrashLog.write(`Start-up failed: ${e?.stack ?? e}\n`);
     app.exit(1);
@@ -304,6 +307,35 @@ async function prepareFirstBoot(c: JarvisController, runtime: ModelManager, koko
   c.setupRunner = () => runFirstBoot(boot);
   Log.app.info(`Setup: ${c.setup.done ? 'every engine and model is in place' : `${c.setup.items.length} download rows waiting`}`);
   return boot;
+}
+
+async function runSetupCheck() {
+  setLogDirectory(JarvisPaths.logs);
+  const file = manifestFile();
+  if (!file) { console.log(JSON.stringify({ setup: 'no-manifest' })); app.exit(2); return; }
+  const manifest = JSON.parse(fs.readFileSync(file, 'utf8')) as Manifest;
+  const boot = new FirstBoot({
+    manifest, root: programRoot, nvidia: hasNvidiaGPU, fetch: (url, init) => net.fetch(url, init),
+    log: (line) => console.error(`[setup] ${line}`),
+  });
+  const began = Date.now();
+  const ok = await boot.run();
+  // Each program an archive brought starts and answers --help (a missing DLL shows here).
+  const ran: Record<string, { code: number | string | null; usage: boolean }> = {};
+  for (const item of manifest.items.filter((i) => i.archive && i.expect && boot.installed(i))) {
+    const exe = path.join(programRoot, item.dest, item.expect!);
+    ran[item.id] = await new Promise((resolve) => {
+      execFile(exe, ['--help'], { timeout: 30_000, windowsHide: true, maxBuffer: 8 << 20 }, (err, stdout, stderr) => {
+        resolve({ code: err ? ((err as any).code ?? 'error') : 0, usage: /usage|options/i.test(`${stdout}${stderr}`) });
+      });
+    });
+  }
+  const stillNeeded = (await boot.needed()).map((i) => i.id);
+  console.log(JSON.stringify({
+    setup: ok ? 'ok' : 'failed', seconds: Math.round((Date.now() - began) / 1000), root: programRoot,
+    rows: boot.state.items.map((i) => ({ id: i.id, state: i.state, total: i.total, error: i.error })), error: boot.state.error, ran, stillNeeded,
+  }));
+  app.exit(ok && stillNeeded.length === 0 && Object.values(ran).every((r) => r.usage) ? 0 : 3);
 }
 
 let firstBootRetries = 0;

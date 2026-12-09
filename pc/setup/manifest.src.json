@@ -8,31 +8,31 @@
     {
       "id": "llama-cuda12", "row": "llm-engine", "when": "nvidia",
       "label": "llama.cpp · CUDA 12", "labelKo": "llama.cpp · CUDA 12",
-      "github": { "repo": "ggml-org/llama.cpp", "tag": "latest", "asset": "^llama-b\\d+-bin-win-cuda-12\\.\\d+-x64\\.zip$" },
+      "github": { "repo": "ggml-org/llama.cpp", "tag": "latest", "prerelease": true, "asset": "^llama-b\\d+-bin-win-cuda-12\\.\\d+-x64\\.zip$" },
       "archive": "zip", "dest": "bin/llama/cuda12", "expect": "llama-server.exe"
     },
     {
       "id": "llama-cudart", "row": "llm-engine", "when": "nvidia",
       "label": "CUDA 12 runtime", "labelKo": "CUDA 12 런타임",
-      "github": { "repo": "ggml-org/llama.cpp", "tag": "latest", "asset": "^cudart-llama-bin-win-cuda-12\\.\\d+-x64\\.zip$" },
+      "github": { "repo": "ggml-org/llama.cpp", "tag": "latest", "prerelease": true, "asset": "^cudart-llama-bin-win-cuda-12\\.\\d+-x64\\.zip$" },
       "archive": "zip", "dest": "bin/llama/cuda12", "expect": "cudart64_12.dll"
     },
     {
       "id": "llama-vulkan", "row": "llm-engine", "when": "always",
       "label": "llama.cpp · Vulkan", "labelKo": "llama.cpp · Vulkan",
-      "github": { "repo": "ggml-org/llama.cpp", "tag": "latest", "asset": "^llama-b\\d+-bin-win-vulkan-x64\\.zip$" },
+      "github": { "repo": "ggml-org/llama.cpp", "tag": "latest", "prerelease": true, "asset": "^llama-b\\d+-bin-win-vulkan-x64\\.zip$" },
       "archive": "zip", "dest": "bin/llama/vulkan", "expect": "llama-server.exe"
     },
     {
       "id": "llama-cpu", "row": "llm-engine", "when": "always",
       "label": "llama.cpp · CPU", "labelKo": "llama.cpp · CPU",
-      "github": { "repo": "ggml-org/llama.cpp", "tag": "latest", "asset": "^llama-b\\d+-bin-win-cpu-x64\\.zip$" },
+      "github": { "repo": "ggml-org/llama.cpp", "tag": "latest", "prerelease": true, "asset": "^llama-b\\d+-bin-win-cpu-x64\\.zip$" },
       "archive": "zip", "dest": "bin/llama/cpu", "expect": "llama-server.exe"
     },
     {
       "id": "whisper-cuda", "row": "speech-engine", "when": "nvidia",
       "label": "whisper.cpp · CUDA", "labelKo": "whisper.cpp · CUDA",
-      "github": { "repo": "ggml-org/whisper.cpp", "tag": "latest", "asset": "^whisper-cublas-12[\\d.]*-bin-x64\\.zip$" },
+      "github": { "repo": "ggml-org/whisper.cpp", "tag": "latest", "asset": "^(whisper-cublas-12[\\d.]*-bin-x64|whisper-bin-win-cuda-12[\\d.]*-x64)\\.zip$" },
       "archive": "zip", "dest": "bin/whisper/cuda", "expect": "whisper-server.exe"
     },
     {

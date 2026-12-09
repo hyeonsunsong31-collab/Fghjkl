@@ -115,13 +115,27 @@ const releases = new Map();
 const auth = () => (process.env.GITHUB_TOKEN ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {});
 
 /** "latest": the newest published release of the repository whose assets match every pattern the
- *  source asks of it (llama.cpp tags builds before all of their files are uploaded). */
+ *  source asks of it (llama.cpp tags builds before all of their files are uploaded). A stable release
+ *  is preferred; llama.cpp publishes every build as a pre-release, so its items say "prerelease": true,
+ *  and a repository with no complete stable release falls back to its newest complete pre-release. */
 async function latestComplete(repo) {
-  const patterns = source.items.filter((i) => i.github?.repo === repo && i.github.tag === 'latest').map((i) => new RegExp(i.github.asset));
-  const list = await json(`https://api.github.com/repos/${repo}/releases?per_page=20`, { accept: 'application/vnd.github+json', ...auth() });
-  const release = list.find((r) => !r.draft && !r.prerelease && patterns.every((re) => r.assets.filter((a) => re.test(a.name)).length === 1));
-  if (!release) throw new Error(`${repo}: no recent release has every file (${patterns.join(', ')})`);
-  console.log(`(${repo}: ${release.tag_name})`);
+  const wanted = source.items.filter((i) => i.github?.repo === repo && i.github.tag === 'latest');
+  const patterns = wanted.map((i) => new RegExp(i.github.asset));
+  const anyPre = wanted.some((i) => i.github.prerelease === true);
+  const list = await json(`https://api.github.com/repos/${repo}/releases?per_page=50`, { accept: 'application/vnd.github+json', ...auth() });
+  const complete = list.filter((r) => !r.draft && patterns.every((re) => r.assets.filter((a) => re.test(a.name)).length === 1));
+  let release = anyPre ? complete[0] : complete.find((r) => !r.prerelease);
+  if (!release && complete[0]) {
+    release = complete[0];
+    console.log(`(${repo}: no complete stable release among the newest ${list.length}; using pre-release ${release.tag_name})`);
+  }
+  if (!release) {
+    // Say what the newest releases do have, so a renamed asset is a one-line fix.
+    const seen = list.filter((r) => !r.draft).slice(0, 3).map((r) =>
+      `  ${r.tag_name}${r.prerelease ? ' (pre-release)' : ''}: ${r.assets.map((a) => a.name).filter((n) => /win|x64|\.zip$/i.test(n)).join(', ') || '(no assets)'}`);
+    throw new Error(`${repo}: no recent release has every file (${patterns.join(', ')})\n${seen.join('\n')}`);
+  }
+  console.log(`(${repo}: ${release.tag_name}${release.prerelease ? ', pre-release' : ''})`);
   return release;
 }
 
