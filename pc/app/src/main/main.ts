@@ -475,6 +475,8 @@ async function runSmoke(c: JarvisController, api: CoreAPI, ready: { build: strin
     console.log(JSON.stringify({
       smoke: reply ? 'ok' : 'no-reply', core: ready.build, protocol: ready.protocolVersion, view, pong: pong.pong,
       electron: process.versions.electron, reply, llm: c.llmStatus, records: JarvisPaths.database,
+      // The conversation of earlier sessions, shown again at the start (a second run with the same records).
+      restored: c.messages.filter((m) => m.restored).length,
     }));
     app.exit(reply ? 0 : 3);
   } catch (e: any) {

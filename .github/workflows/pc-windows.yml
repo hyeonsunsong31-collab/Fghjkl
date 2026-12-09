@@ -377,6 +377,12 @@ jobs:
           $text = Get-Content smoke-out.txt -Raw
           Write-Host $text
           if ($p.ExitCode -ne 0 -or $text -notmatch '"smoke":"ok"') { Get-Content smoke-err.txt -Tail 60 | Write-Host; throw "installed Kyora smoke test failed (exit $($p.ExitCode))" }
+          # Kyora again with the same records, as after a restart: the earlier conversation is back.
+          $p = Start-Process -FilePath $exe -ArgumentList '--smoke' -RedirectStandardOutput smoke-out2.txt -RedirectStandardError smoke-err2.txt -PassThru
+          if (-not $p.WaitForExit(180000)) { $p | Stop-Process -Force; throw 'the second start did not finish its smoke test in 3 minutes' }
+          $text = Get-Content smoke-out2.txt -Raw
+          Write-Host $text
+          if ($p.ExitCode -ne 0 -or $text -notmatch '"restored":([2-9]|\d\d)') { Get-Content smoke-err2.txt -Tail 60 | Write-Host; throw 'the conversation of the first start was not restored' }
           $cmd = Join-Path $env:RUNNER_TEMP 'Downloads\Kyora-PC\Kyora 시작.cmd'
           & cmd.exe /c "`"$cmd`" -CI < NUL"
           if ($LASTEXITCODE -ne 0) { throw "The update run failed ($LASTEXITCODE)" }
