@@ -56,6 +56,9 @@ const smoke = process.argv.includes('--smoke');
 const desktopCheck = process.argv.includes('--desktop-check');
 /** --setup-check: the first-boot download of KYORA_MANIFEST, then each engine it brought is run once (CI). */
 const setupCheck = process.argv.includes('--setup-check');
+/** --talk-check: the whole conversation path with the installed engines and models: a typed question is
+ *  answered by the language model, Kokoro speaks, and whisper hears Kokoro (CI, any PC). */
+const talkCheck = process.argv.includes('--talk-check');
 const windowed = process.argv.includes('--windowed') || process.env.KYORA_WINDOWED === '1';
 const version = process.env.KYORA_VERSION ?? '0';
 
@@ -66,7 +69,7 @@ app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('force_high_performance_gpu');
 
-if (smoke || desktopCheck) {
+if (smoke || desktopCheck || talkCheck) {
   // The smoke test types its command: no microphone, no onboarding, awake from the start.
   process.env.KYORA_NO_MIC = '1';
   process.env.KYORA_SKIP_ONBOARDING = '1';
@@ -217,7 +220,7 @@ async function start() {
   // Automated UI tests (scripts/capture.mjs) drive the controller from the main process.
   if (process.env.KYORA_TEST_HOOKS === '1') (globalThis as any).__kyora = { c, desk, records };
   await desk.createHud();
-  if (!smoke) installShell(c, desk);
+  if (!smoke && !talkCheck) installShell(c, desk);
   app.on('before-quit', () => { desk.quitting = true; });
   app.on('window-all-closed', () => { /* Kyora lives in the tray */ });
 
@@ -230,14 +233,15 @@ async function start() {
     hudReady = true;
     c.start();
     // Started by a kyora:// link (Kyora was not running): follow it, as the iPad does after its start.
-    const link = smoke || desktopCheck ? undefined : linkIn(process.argv);
+    const link = smoke || desktopCheck || talkCheck ? undefined : linkIn(process.argv);
     if (link) openLink(link, c);
     // The AI engines and models download by themselves on the first start (and resume on the next).
-    if (firstBoot && !smoke && !desktopCheck && !c.setup?.done && Defaults.get<boolean>('KyoraAutoDownload') !== false) {
+    if (firstBoot && !smoke && !desktopCheck && !talkCheck && !c.setup?.done && Defaults.get<boolean>('KyoraAutoDownload') !== false) {
       setTimeout(() => { void runFirstBoot(firstBoot); }, 3000);
     }
     if (smoke) await runSmoke(c, api, ready, r.view);
     if (desktopCheck) await runDesktopCheck(c, desk);
+    if (talkCheck) await runTalkCheck(c, runtime, kokoro);
   });
   if (smoke) setTimeout(() => { console.error('smoke: renderer never reported ready'); app.exit(2); }, 60_000);
 
@@ -470,6 +474,88 @@ async function runSmoke(c: JarvisController, api: CoreAPI, ready: { build: strin
   } catch (e: any) {
     console.error('smoke failed:', e?.stack ?? e);
     app.exit(4);
+  }
+}
+
+/** --talk-check: type a question to Kyora and wait for the language model's answer (llama-server, the
+ *  chat template, the streamed GeneratedReply), have Kokoro say it, then have whisper-server hear a
+ *  sentence Kokoro speaks. Prints one JSON line with what each step took; exits 0 when all three worked. */
+async function runTalkCheck(c: JarvisController, runtime: ModelManager, kokoro: KokoroEngine) {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const report: Record<string, unknown> = { talk: 'failed' };
+  const done = (ok: boolean) => {
+    if (desktop) desktop.quitting = true;
+    report.talk = ok ? 'ok' : 'failed';
+    console.log(JSON.stringify(report));
+    StartupGuard.endedCleanly();
+    void flushLogs().catch(() => undefined).finally(() => app.exit(ok ? 0 : 3));
+  };
+  try {
+    // 1. The language model answers a question only it can answer.
+    // A server is "ready" once it answers; one that crashed or never started is given up on.
+    const serverUp = async (server: { status: string; whenReady(ms?: number): Promise<boolean> }, ms: number) => {
+      const end = Date.now() + ms;
+      while (Date.now() < end) {
+        if (await server.whenReady(60_000)) return true;
+        if (/crashed|not installed/.test(server.status)) return false;
+        await sleep(1000);
+      }
+      return false;
+    };
+    let began = Date.now();
+    const llmReady = await serverUp(runtime.llama as any, 600_000);
+    report.llm = { model: runtime.llmModel, backend: runtime.backend, ready: llmReady, status: runtime.llama.status, loadSeconds: Math.round((Date.now() - began) / 1000) };
+    if (!llmReady) { report.error = `language model did not start (${runtime.llama.status})`; return done(false); }
+    let requests = 0;
+    const llama = runtime.llama as any;
+    for (const name of ['chat', 'chatStream']) {
+      const original = llama[name].bind(llama);
+      llama[name] = (...a: unknown[]) => { requests++; return original(...a); };
+    }
+    const before = c.messages.length;
+    began = Date.now();
+    c.submit('In one short sentence, explain why the sky looks blue.', 'text');
+    let reply = '';
+    for (let waited = 0; waited < 3000 && !reply; waited++) {
+      await sleep(100);
+      const answer = c.messages.slice(before).find((m) => m.role === 'assistant' && !m.isStreaming && m.text.trim());
+      if (answer) reply = answer.text.trim();
+    }
+    report.reply = reply;
+    report.replySeconds = Math.round((Date.now() - began) / 100) / 10;
+    report.llmRequests = requests;
+    report.tokensPerSecond = runtime.llama.tokensPerSecond ? Math.round(runtime.llama.tokensPerSecond * 10) / 10 : null;
+    if (!reply || requests === 0) { report.error = reply ? 'the answer did not come from the language model' : 'no answer'; return done(false); }
+
+    // 2. Kokoro says the answer (24 kHz, through onnxruntime and the core's G2P).
+    began = Date.now();
+    await kokoro.load();
+    const spoken = await kokoro.synthesize(reply.slice(0, 300), 'bf_emma', 1);
+    const rms = Math.sqrt(spoken.reduce((sum, v) => sum + v * v, 0) / Math.max(1, spoken.length));
+    report.speech = { seconds: Math.round(spoken.length / KokoroEngine.sampleRate * 10) / 10, rms: Math.round(rms * 1000) / 1000, tookSeconds: Math.round((Date.now() - began) / 100) / 10 };
+    if (spoken.length < KokoroEngine.sampleRate * 0.5 || rms < 0.005) { report.error = 'Kokoro made no audible speech'; return done(false); }
+
+    // 3. whisper-server hears a sentence Kokoro says (resampled to 16 kHz, as the microphone path sends it).
+    const sentence = 'Please open the three D space and make three red cubes.';
+    const said = await kokoro.synthesize(sentence, 'bf_emma', 1);
+    const ratio = KokoroEngine.sampleRate / 16_000;
+    const at16k = new Float32Array(Math.floor(said.length / ratio));
+    for (let i = 0; i < at16k.length; i++) {
+      const x = i * ratio, j = Math.floor(x), f = x - j;
+      at16k[i] = (said[j] ?? 0) * (1 - f) + (said[j + 1] ?? said[j] ?? 0) * f;
+    }
+    began = Date.now();
+    const whisperReady = await serverUp(runtime.whisper as any, 300_000);
+    if (!whisperReady) { report.error = `speech recogniser did not start (${runtime.whisper.status}, ${runtime.recogniserModel ?? 'no model'})`; return done(false); }
+    const heard = await runtime.whisper.transcribe(at16k, { language: 'en' });
+    const text = heard.text.trim();
+    report.hearing = { model: runtime.recogniserModel, heard: text, tookSeconds: Math.round((Date.now() - began) / 100) / 10 };
+    const words = text.toLowerCase();
+    if (!(/red/.test(words) && /cube/.test(words) && /(open|space)/.test(words))) { report.error = 'whisper did not hear the sentence'; return done(false); }
+    done(true);
+  } catch (e: any) {
+    report.error = e?.stack ?? String(e);
+    done(false);
   }
 }
 

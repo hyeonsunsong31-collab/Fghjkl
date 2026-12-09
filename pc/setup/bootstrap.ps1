@@ -118,7 +118,15 @@ function Copy-Tree([string] $from, [string] $to, [switch] $Mirror) {
   if ($code -ge 8) { Fail "파일 복사 실패 ($from -> $to, robocopy $code)" }
 }
 
-function Get-Sha256([string] $file) { return (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant() }
+# .NET directly, not Get-FileHash: that lives in a script module, which Windows PowerShell fails to load
+# when it inherits PowerShell 7's module path (setup started from a PowerShell 7 window).
+function Get-Sha256([string] $file) {
+  $stream = [System.IO.File]::OpenRead($file)
+  try {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return ([System.BitConverter]::ToString($sha.ComputeHash($stream)) -replace '-', '').ToLowerInvariant() } finally { $sha.Dispose() }
+  } finally { $stream.Dispose() }
+}
 
 # A pinned file from the manifest: resumable download, tried on each URL in turn, kept only if its
 # SHA-256 matches.
@@ -161,7 +169,8 @@ function Expand-Into([string] $archive, [string] $to) {
     $code = Invoke-Native $tar @('-xf', $archive, '-C', $to)
     if ($code -ne 0) { Fail "압축 해제 실패: $archive (tar $code)" }
   } elseif ($archive -like '*.zip') {
-    Expand-Archive -LiteralPath $archive -DestinationPath $to -Force
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $to)
   } else {
     Fail "tar.exe 가 없어 $archive 을(를) 풀 수 없습니다 (Windows 10 1803 이상 필요)."
   }

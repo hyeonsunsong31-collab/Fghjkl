@@ -324,8 +324,11 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          # A start-up program of the user's own: the installer must leave it alone.
-          Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'KyoraCITest' -Value 'notepad.exe'
+          # A start-up program of the user's own: the installer must leave it alone. (A new profile may
+          # have no Run key at all; the installer must cope with that too, so it is made only here.)
+          $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          if (-not (Test-Path $runKey)) { New-Item -Path $runKey | Out-Null; Write-Host 'This profile had no Run key.' }
+          Set-ItemProperty -Path $runKey -Name 'KyoraCITest' -Value 'notepad.exe'
           $user = Join-Path $env:RUNNER_TEMP 'Downloads'
           Expand-Archive -LiteralPath dist\Kyora-PC.zip -DestinationPath $user -Force
           Get-ChildItem (Join-Path $user 'Kyora-PC') | Format-Table Name, Length -AutoSize | Out-String | Write-Host
@@ -385,7 +388,7 @@ jobs:
           $exe = Join-Path $root 'runtime\electron\Kyora.exe'
           $env:KYORA_DATA = Join-Path $env:RUNNER_TEMP 'kyora-installed'
           $env:KYORA_MANIFEST = Join-Path $env:RUNNER_TEMP 'manifest-small.json'
-          node -e "const m=require('./pc/setup/manifest.json'); const keep=['llama-cpu','whisper-cpu','whisper-vad','kokoro-vocab','kokoro-g2p-vocab','kokoro-voice-emma','kokoro-g2p']; m.items=m.items.filter(i=>keep.includes(i.id)); require('fs').writeFileSync(process.argv[1], JSON.stringify(m));" $env:KYORA_MANIFEST
+          node -e "const m=require('./pc/setup/manifest.json'); const keep=['llama-cpu','whisper-cpu','whisper-vad','kokoro-model','kokoro-vocab','kokoro-g2p-vocab','kokoro-us-gold','kokoro-gb-gold','kokoro-gb-silver','kokoro-g2p','kokoro-voice-emma']; m.items=m.items.filter(i=>keep.includes(i.id)); require('fs').writeFileSync(process.argv[1], JSON.stringify(m));" $env:KYORA_MANIFEST
           $p = Start-Process -FilePath $exe -ArgumentList '--setup-check' -RedirectStandardOutput setup-out.txt -RedirectStandardError setup-err.txt -PassThru
           if (-not $p.WaitForExit(900000)) { $p | Stop-Process -Force; Get-Content setup-err.txt -Tail 60 | Write-Host; throw 'the first-boot download did not finish in 15 minutes' }
           $text = Get-Content setup-out.txt -Raw
@@ -395,6 +398,23 @@ jobs:
           foreach ($f in @('bin\llama\cpu\llama-server.exe', 'bin\whisper\cpu\whisper-server.exe', 'models\whisper\ggml-silero-v6.2.0.bin', 'models\Kokoro\voices\bf_emma.json', 'setup-state.json')) {
             if (-not (Test-Path (Join-Path $root $f))) { throw "missing $f" }
           }
+      - name: Talk to the installed Kyora (a small language model and whisper base on the CPU)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:LOCALAPPDATA 'Programs\Kyora'
+          $exe = Join-Path $root 'runtime\electron\Kyora.exe'
+          $env:KYORA_DATA = Join-Path $env:RUNNER_TEMP 'kyora-talk'
+          # Stand-ins for the 9B and large-v3-turbo, small enough for this runner's CPU.
+          New-Item -ItemType Directory -Force (Join-Path $root 'models\llm') | Out-Null
+          curl.exe -fsSL --retry 3 -o (Join-Path $root 'models\llm\Qwen3.5-0.8B-Q4_K_M.gguf') 'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q4_K_M.gguf'
+          curl.exe -fsSL --retry 3 -o (Join-Path $root 'models\whisper\ggml-base-q5_1.bin') 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q5_1.bin'
+          $p = Start-Process -FilePath $exe -ArgumentList '--talk-check' -RedirectStandardOutput talk-out.txt -RedirectStandardError talk-err.txt -PassThru
+          if (-not $p.WaitForExit(900000)) { $p | Stop-Process -Force; Get-Content talk-err.txt -Tail 80 | Write-Host; throw 'the talk check did not finish in 15 minutes' }
+          $text = Get-Content talk-out.txt -Raw
+          Write-Host $text
+          if ($p.ExitCode -ne 0 -or $text -notmatch '"talk":"ok"') { Get-Content talk-err.txt -Tail 80 | Write-Host; throw "the talk check failed (exit $($p.ExitCode))" }
+          Get-ChildItem (Join-Path $env:KYORA_DATA 'Logs') -Filter *.jsonl -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object { Get-Content $_.FullName -Tail 40 | Write-Host }
       - name: Uninstall with "Kyora 제거.cmd"
         shell: pwsh
         run: |

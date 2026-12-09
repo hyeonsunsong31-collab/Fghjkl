@@ -29,7 +29,9 @@ function Find-Reference([string] $name) {
 }
 
 $source = (Resolve-Path $Source).Path
-$hash = (Get-FileHash $source -Algorithm SHA256).Hash
+# .NET directly (Get-FileHash is in a script module that may not load; see bootstrap.ps1).
+$stream = [System.IO.File]::OpenRead($source)
+try { $sha = [System.Security.Cryptography.SHA256]::Create(); $hash = [System.BitConverter]::ToString($sha.ComputeHash($stream)) -replace '-', ''; $sha.Dispose() } finally { $stream.Dispose() }
 $stamp = "$Output.sha256"
 if (-not $Force -and (Test-Path $Output) -and (Test-Path $stamp) -and ((Get-Content $stamp -Raw).Trim() -eq $hash)) {
   Write-Host "KyoraDesktop.exe is up to date."
