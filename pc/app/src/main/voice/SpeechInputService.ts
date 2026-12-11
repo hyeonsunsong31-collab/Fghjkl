@@ -593,9 +593,11 @@ export class SpeechInputService {
           if (language) hyps.set(language, this.hypothesisOf(r, true));
           const p = language ? r.languageProbabilities[language] : undefined;
           const sure = language !== null && (p === undefined || p >= 0.8);
-          const needed: DetectedLanguage[] = sure ? [] : (['ko', 'en'] as DetectedLanguage[]).filter((l) => !hyps.has(l));
+          // Whisper's speech check found no speech at all: no other language will find words in it.
+          const silent = !r.text.trim() && r.segments.length === 0;
+          const needed: DetectedLanguage[] = sure || silent ? [] : (['ko', 'en'] as DetectedLanguage[]).filter((l) => !hyps.has(l));
           // Korean mode keeps a Korean hypothesis even while English was heard (the wake phrase).
-          if (this.languageMode === 'korean' && !hyps.has('ko') && !needed.includes('ko')) needed.push('ko');
+          if (!silent && this.languageMode === 'korean' && !hyps.has('ko') && !needed.includes('ko')) needed.push('ko');
           for (const l of needed) {
             if (this.utterance !== u) return;
             hyps.set(l, this.hypothesisOf(await this.transcribe(audio, l), true));

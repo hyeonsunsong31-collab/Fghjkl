@@ -93,11 +93,27 @@ if (!app.requestSingleInstanceLock()) {
   });
 }
 
+/** Where the talk check is (printed if it does not finish). */
+let talkStep = 'starting';
+function talkStage(step: string) {
+  talkStep = step;
+  Log.app.info(`Talk check: ${step}`);
+}
+
 async function start() {
   setLogDirectory(JarvisPaths.logs);
   CrashLog.install();
   StartupGuard.step('launch');
   Log.app.info(`Kyora ${version} starting (Electron ${process.versions.electron}, ${process.platform})`);
+  if (talkCheck) {
+    // The whole check has 12 minutes; past them it reports where it was instead of hanging.
+    setTimeout(() => {
+      console.log(JSON.stringify({ talk: 'failed', error: `the talk check did not finish in 12 minutes (last step: ${talkStep})` }));
+      Log.app.error(`Talk check: out of time at "${talkStep}"`);
+      setTimeout(() => app.exit(4), 2000);
+      void flushLogs().catch(() => undefined).finally(() => app.exit(4));
+    }, 12 * 60_000).unref();
+  }
   StallSampler.start();
   DesktopHelper.start();
   DeviceState.powerSource = async () => {
@@ -233,9 +249,25 @@ async function start() {
   // later (Explorer restarted) is only shown.
   ipcMain.on(IPC.rendererReady, async (e, r: { view: string }) => {
     if (r.view !== 'hud' || e.sender !== desk.hud.webContents) return;
-    await desk.show();
+    if (talkCheck) talkStage('the HUD reported its first frame');
+    // Attaching to the desktop has its own limits; a step of Windows that never answers must still
+    // not keep Kyora from starting.
+    await withTimeout(desk.show(), 60_000, 'showing the HUD took more than a minute').catch((err) => Log.app.error(`Desktop: ${err?.message ?? err}`));
+    await begin(r.view);
+  });
+  // The talk check is about the engines: when the HUD does not come up, it runs all the same (and says so).
+  if (talkCheck) {
+    setTimeout(() => {
+      if (hudReady) return;
+      Log.app.error('Talk check: the HUD did not report its first frame in 2 minutes; checking without it');
+      void begin('none');
+    }, 120_000);
+  }
+
+  async function begin(view: string) {
     if (hudReady) return;
     hudReady = true;
+    if (talkCheck) talkStage('Kyora started');
     c.start();
     // Started by a kyora:// link (Kyora was not running): follow it, as the iPad does after its start.
     const link = smoke || desktopCheck || talkCheck ? undefined : linkIn(process.argv);
@@ -244,10 +276,10 @@ async function start() {
     if (firstBoot && !smoke && !desktopCheck && !talkCheck && !c.setup?.done && Defaults.get<boolean>('KyoraAutoDownload') !== false) {
       setTimeout(() => { void runFirstBoot(firstBoot); }, 3000);
     }
-    if (smoke) await runSmoke(c, api, ready, r.view);
+    if (smoke) await runSmoke(c, api, ready, view);
     if (desktopCheck) await runDesktopCheck(c, desk);
     if (talkCheck) await runTalkCheck(c, runtime, kokoro);
-  });
+  }
   if (smoke) setTimeout(() => { console.error('smoke: renderer never reported ready'); app.exit(2); }, 60_000);
 
   // Saving at the end of the session (also when Windows shuts down or the user signs out).
@@ -494,8 +526,11 @@ async function runTalkCheck(c: JarvisController, runtime: ModelManager, kokoro: 
   const done = (ok: boolean) => {
     if (desktop) desktop.quitting = true;
     report.talk = ok ? 'ok' : 'failed';
+    talkStage(ok ? 'passed' : `failed: ${String(report.error ?? '').split('\n')[0]}`);
     console.log(JSON.stringify(report));
     StartupGuard.endedCleanly();
+    // Leaving even if the log cannot be written out.
+    setTimeout(() => app.exit(ok ? 0 : 3), 10_000).unref();
     void flushLogs().catch(() => undefined).finally(() => app.exit(ok ? 0 : 3));
   };
   try {
@@ -511,6 +546,7 @@ async function runTalkCheck(c: JarvisController, runtime: ModelManager, kokoro: 
       return false;
     };
     let began = Date.now();
+    talkStage(`waiting for the language model (${runtime.llama.status})`);
     const llmReady = await serverUp(runtime.llama as any, 600_000);
     report.llm = { model: runtime.llmModel, backend: runtime.backend, ready: llmReady, status: runtime.llama.status, loadSeconds: Math.round((Date.now() - began) / 1000) };
     if (!llmReady) { report.error = `language model did not start (${runtime.llama.status})`; return done(false); }
@@ -522,6 +558,7 @@ async function runTalkCheck(c: JarvisController, runtime: ModelManager, kokoro: 
     }
     const before = c.messages.length;
     began = Date.now();
+    talkStage(`asking the language model (${runtime.llama.status})`);
     c.submit('In one short sentence, explain why the sky looks blue.', 'text');
     let reply = '';
     for (let waited = 0; waited < 3000 && !reply; waited++) {
@@ -537,15 +574,16 @@ async function runTalkCheck(c: JarvisController, runtime: ModelManager, kokoro: 
 
     // 2. Kokoro says the answer (24 kHz, through onnxruntime and the core's G2P).
     began = Date.now();
-    if (!kokoro.ready) await kokoro.load();
-    const spoken = await kokoro.synthesize(reply.slice(0, 300), 'bf_emma', 1);
+    talkStage('Kokoro speaking the answer');
+    if (!kokoro.ready) await withTimeout(kokoro.load(), 180_000, 'Kokoro did not load in 3 minutes');
+    const spoken = await withTimeout(kokoro.synthesize(reply.slice(0, 300), 'bf_emma', 1), 180_000, 'Kokoro did not speak in 3 minutes');
     const rms = Math.sqrt(spoken.reduce((sum, v) => sum + v * v, 0) / Math.max(1, spoken.length));
     report.speech = { seconds: Math.round(spoken.length / KokoroEngine.sampleRate * 10) / 10, rms: Math.round(rms * 1000) / 1000, tookSeconds: Math.round((Date.now() - began) / 100) / 10 };
     if (spoken.length < KokoroEngine.sampleRate * 0.5 || rms < 0.005) { report.error = 'Kokoro made no audible speech'; return done(false); }
 
     // 3. whisper-server hears a sentence Kokoro says (resampled to 16 kHz, as the microphone path sends it).
     const sentence = 'Please open the three D space and make three red cubes.';
-    const said = await kokoro.synthesize(sentence, 'bf_emma', 1);
+    const said = await withTimeout(kokoro.synthesize(sentence, 'bf_emma', 1), 180_000, 'Kokoro did not speak in 3 minutes');
     const ratio = KokoroEngine.sampleRate / 16_000;
     const at16k = new Float32Array(Math.floor(said.length / ratio));
     for (let i = 0; i < at16k.length; i++) {
@@ -553,9 +591,11 @@ async function runTalkCheck(c: JarvisController, runtime: ModelManager, kokoro: 
       at16k[i] = (said[j] ?? 0) * (1 - f) + (said[j + 1] ?? said[j] ?? 0) * f;
     }
     began = Date.now();
+    talkStage(`waiting for the speech recogniser (${runtime.whisper.status})`);
     const whisperReady = await serverUp(runtime.whisper as any, 300_000);
     if (!whisperReady) { report.error = `speech recogniser did not start (${runtime.whisper.status}, ${runtime.recogniserModel ?? 'no model'})`; return done(false); }
-    const heard = await runtime.whisper.transcribe(at16k, { language: 'en' });
+    talkStage('whisper hearing Kokoro');
+    const heard = await withTimeout(runtime.whisper.transcribe(at16k, { language: 'en' }), 180_000, 'whisper did not answer in 3 minutes');
     const text = heard.text.trim();
     report.hearing = { model: runtime.recogniserModel, heard: text, tookSeconds: Math.round((Date.now() - began) / 100) / 10 };
     const words = text.toLowerCase();

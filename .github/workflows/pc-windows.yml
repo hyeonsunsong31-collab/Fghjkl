@@ -415,12 +415,28 @@ jobs:
           New-Item -ItemType Directory -Force (Join-Path $root 'models\llm') | Out-Null
           curl.exe -fsSL --retry 3 -o (Join-Path $root 'models\llm\Qwen3.5-0.8B-Q4_K_M.gguf') 'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q4_K_M.gguf'
           curl.exe -fsSL --retry 3 -o (Join-Path $root 'models\whisper\ggml-base-q5_1.bin') 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q5_1.bin'
+          # What Kyora wrote, without the engines' model-loading details; the processes and whether
+          # their windows still answer (a stuck main thread shows as not responding).
+          function Show-TalkLogs {
+            Get-Process | Where-Object { $_.ProcessName -match 'Kyora|llama|whisper' } | Format-Table Id, ProcessName, CPU, @{ n = 'MB'; e = { [int]($_.WorkingSet64 / 1MB) } }, Responding -AutoSize | Out-String | Write-Host
+            Write-Host '--- Kyora (error output)'
+            if (Test-Path talk-err.txt) {
+              Get-Content talk-err.txt | Where-Object { $_.Trim() -and $_ -notmatch '^\s*(whisper_|ggml_|load_backend|system_info|main:|llama_|print_info|load_tensors|load:|common_|srv |slot |init:|que |clip_|graph_|sched_|alloc_|\[\d+:\d+/)' } | Select-Object -Last 160 | Write-Host
+            }
+            $stalls = Join-Path $env:KYORA_DATA 'Logs\stalls.txt'
+            if (Test-Path $stalls) { Write-Host '--- stalls.txt'; Get-Content $stalls -Tail 80 | Write-Host }
+          }
           $p = Start-Process -FilePath $exe -ArgumentList '--talk-check' -RedirectStandardOutput talk-out.txt -RedirectStandardError talk-err.txt -PassThru
-          if (-not $p.WaitForExit(900000)) { $p | Stop-Process -Force; Get-Content talk-err.txt -Tail 80 | Write-Host; throw 'the talk check did not finish in 15 minutes' }
+          if (-not $p.WaitForExit(900000)) {
+            Show-TalkLogs
+            if (Test-Path talk-out.txt) { Get-Content talk-out.txt -Tail 20 | Write-Host }
+            $p | Stop-Process -Force
+            throw 'the talk check did not finish in 15 minutes'
+          }
           $text = Get-Content talk-out.txt -Raw
           Write-Host $text
-          if ($p.ExitCode -ne 0 -or $text -notmatch '"talk":"ok"') { Get-Content talk-err.txt -Tail 80 | Write-Host; throw "the talk check failed (exit $($p.ExitCode))" }
-          Get-ChildItem (Join-Path $env:KYORA_DATA 'Logs') -Filter *.jsonl -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object { Get-Content $_.FullName -Tail 40 | Write-Host }
+          if ($p.ExitCode -ne 0 -or $text -notmatch '"talk":"ok"') { Show-TalkLogs; throw "the talk check failed (exit $($p.ExitCode))" }
+          Get-Content talk-err.txt | Where-Object { $_ -match 'Talk check|server ready|Stall' } | Write-Host
       - name: Uninstall with "Kyora 제거.cmd"
         shell: pwsh
         run: |

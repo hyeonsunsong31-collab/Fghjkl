@@ -114,6 +114,11 @@ export function parseVerbose(j: any, elapsed: number, audioSeconds: number): Whi
   };
 }
 
+/** The last `n` lines of a server's output, without the model-loading details that fill it. */
+export function lastLines(text: string, n: number): string {
+  return text.split(/\r?\n/).filter((l) => l.trim() && !/^whisper_(vad_)?init|^whisper_model_load|^whisper_backend_init|: +(n_|encoder_|decoder_|lstm_|final_conv)/.test(l)).slice(-n).join('\n');
+}
+
 /** One whisper-server process. Emits 'status' (text) whenever its state changes. */
 export class WhisperServer extends EventEmitter {
   private proc?: ChildProcess;
@@ -192,7 +197,7 @@ export class WhisperServer extends EventEmitter {
       this.proc = undefined;
       this.ready = false;
       if (this.stopping) { this.setStatus('stopped'); return; }
-      Log.voice.error(`whisper-server exited (${code ?? signal}); last output:\n${this.logTail.slice(-2000)}`);
+      Log.voice.error(`whisper-server exited (${code ?? signal}); last output:\n${lastLines(this.logTail, 12)}`);
       this.setStatus('crashed');
       const now = Date.now();
       this.crashes = this.crashes.filter((t) => now - t < 300_000);
@@ -208,12 +213,20 @@ export class WhisperServer extends EventEmitter {
         const r = await fetch(`${this.baseURL}/health`, { signal: AbortSignal.timeout(2000) });
         // 404: a build without /health (it listens only once the model is loaded).
         if (r.ok || r.status === 404) {
+          // One second of silence, past the server's VAD (which would find nothing in it and skip
+          // the model): loads the GPU kernels, gives the first time measurement, and leaves the
+          // server a spectrogram — builds before mid-2025 crash working out language probabilities
+          // for a request their VAD empties while they have never computed one.
+          try {
+            await this.request(new Float32Array(16_000), { language: 'en', vad: false, signal: AbortSignal.timeout(180_000) });
+          } catch (e: any) {
+            if (this.proc !== proc) throw new WhisperError(`whisper-server stopped on its first request: ${this.logTail.slice(-600)}`);
+            Log.voice.warn(`whisper-server warm-up failed: ${e?.message ?? e}`);
+          }
+          if (this.proc !== proc) throw new WhisperError(`whisper-server stopped on its first request: ${this.logTail.slice(-600)}`);
           this.ready = true;
           this.setStatus(`ready ${c.label}`);
-          Log.voice.info(`whisper-server ready (${c.label}) on port ${this.port}`);
-          // One second of silence: loads the GPU kernels and gives the first time measurement, so
-          // the first real utterance is as quick as the rest.
-          void this.transcribe(new Float32Array(16_000), { language: 'en' }).catch(() => {});
+          Log.voice.info(`whisper-server ready (${c.label}) on port ${this.port}${this.requests ? `, first pass ${this.elapsedAverage.toFixed(2)} s` : ''}`);
           return;
         }
       } catch { /* not listening yet */ }
@@ -259,13 +272,28 @@ export class WhisperServer extends EventEmitter {
   /** Transcribes 16 kHz mono samples. `language` is 'ko', 'en' or 'auto'. */
   async transcribe(samples: Float32Array, opts: { language: string; prompt?: string; signal?: AbortSignal }): Promise<WhisperResult> {
     if (!(await this.whenReady())) throw new WhisperError(`speech recogniser is not running (${this.status})`);
+    return this.request(samples, opts);
+  }
+
+  /** The form whisper-server's /inference takes for one request. */
+  static form(samples: Float32Array, opts: { language: string; prompt?: string; vad?: boolean }): FormData {
     const form = new FormData();
     form.append('file', new Blob([wavFile(samples) as Uint8Array<ArrayBuffer>], { type: 'audio/wav' }), 'utterance.wav');
     form.append('response_format', 'verbose_json');
     form.append('language', opts.language);
     form.append('temperature', '0');
     form.append('temperature_inc', '0.2');
+    // The language probabilities take a second pass of the encoder and are only read when whisper
+    // chooses the language; with a fixed language they are left out (older builds also crash making
+    // them for audio their VAD finds no speech in).
+    if (opts.language !== 'auto') form.append('no_language_probabilities', 'true');
+    if (opts.vad === false) form.append('vad', 'false');
     if (opts.prompt) form.append('prompt', opts.prompt);
+    return form;
+  }
+
+  private async request(samples: Float32Array, opts: { language: string; prompt?: string; signal?: AbortSignal; vad?: boolean }): Promise<WhisperResult> {
+    const form = WhisperServer.form(samples, opts);
     const began = performance.now();
     let response: Response;
     try {

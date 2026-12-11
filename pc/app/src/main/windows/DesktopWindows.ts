@@ -301,7 +301,12 @@ export class DesktopWindows {
       return 'unknown';
     }
     const capture = async () => {
-      const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1280, height: 1280 } });
+      // A capture that never answers (a session without a screen to copy) must not hold up the start.
+      let timer: NodeJS.Timeout | undefined;
+      const sources = await Promise.race([
+        desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1280, height: 1280 } }),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('the screen capture did not answer in 8 s')), 8000); }),
+      ]).finally(() => clearTimeout(timer));
       const source = sources.find((s) => s.display_id === String(display.id)) ?? sources[0];
       if (!source || source.thumbnail.isEmpty()) return null;
       const { width, height } = source.thumbnail.getSize();

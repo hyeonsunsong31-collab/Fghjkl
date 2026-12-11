@@ -69,3 +69,41 @@ describe('whisper-server command line', () => {
     expect(a).toContain('-sns');
   });
 });
+
+describe('whisper-server requests', () => {
+  const fields = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k]) => k !== 'file').map(([k, v]) => [k, String(v)]));
+
+  it('leaves out the language probabilities when the language is fixed', () => {
+    // b4938 crashes making them for audio its VAD empties (offset past the end, language id -2).
+    const f = fields(WhisperServer.form(new Float32Array(160), { language: 'ko', prompt: 'Kyora' }));
+    expect(f.no_language_probabilities).toBe('true');
+    expect(f.language).toBe('ko');
+    expect(f.response_format).toBe('verbose_json');
+    expect(f.prompt).toBe('Kyora');
+    expect(f.vad).toBeUndefined();
+  });
+
+  it('asks for them when whisper chooses the language, and can skip the VAD (the warm-up)', () => {
+    expect(fields(WhisperServer.form(new Float32Array(160), { language: 'auto' })).no_language_probabilities).toBeUndefined();
+    expect(fields(WhisperServer.form(new Float32Array(160), { language: 'en', vad: false })).vad).toBe('false');
+  });
+});
+
+describe('whisper-server crash report', () => {
+  it('keeps the lines that say what happened, not the model details', async () => {
+    const { lastLines } = await import('../src/main/voice/WhisperServer');
+    const log = [
+      'whisper_vad_init_with_params: encoder_in_channels[0] = 129',
+      'whisper_vad_init_with_params: lstm_hidden_size = 128',
+      'whisper_vad_segments_from_probs: Final speech segments after filtering: 0',
+      'whisper_lang_auto_detect_with_state: offset 0ms is past the end of the audio (0ms)',
+      'whisper_lang_str_full: unknown language id -2',
+      '',
+    ].join('\n');
+    expect(lastLines(log, 12).split('\n')).toEqual([
+      'whisper_vad_segments_from_probs: Final speech segments after filtering: 0',
+      'whisper_lang_auto_detect_with_state: offset 0ms is past the end of the audio (0ms)',
+      'whisper_lang_str_full: unknown language id -2',
+    ]);
+  });
+});

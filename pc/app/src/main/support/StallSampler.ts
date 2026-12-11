@@ -55,6 +55,8 @@ function record(stuckFor, frames) {
   const secs = stuckFor.toFixed(1);
   const report = 'Main thread stuck ' + secs + 's (last step: ' + crumb() + ')' + (frames.length ? '\n' + frames.join('\n') : '\n(no JavaScript on the stack: native code)');
   try { fs.appendFileSync(workerData.logFile, '[' + new Date().toISOString() + '] ' + report + '\n\n'); } catch (e) {}
+  // A long one straight to the error output too: the main thread, which writes the log, may stay stuck.
+  if (stuckFor >= 5) { try { fs.writeSync(2, new Date().toISOString() + ' [app] ' + report.replace(/\n/g, '\n    ') + '\n'); } catch (e) {} }
   parentPort.postMessage({ report, seconds: stuckFor, frames });
 }
 
