@@ -1,3 +1,4 @@
+import Observation
 import SwiftUI
 import UIKit
 import os
@@ -6,7 +7,6 @@ import os
 /// stacked requests, versions and a terminal (the Kyora shell). Requests build or adjust the
 /// workspace's product; web products get a preview and a link, file products a file to share.
 @MainActor
-@Observable
 final class StudioController {
     static let shared = StudioController()
 
@@ -24,26 +24,62 @@ final class StudioController {
         var title: String
     }
 
-    @ObservationIgnored let store: WorkspaceStore
-    private(set) var workspaces: [Workspace] = []
-    private(set) var activeID: String?
-    private(set) var lines: [TerminalLine] = []
-    private(set) var fileList: [String] = []
-    private(set) var busy = false
+    let store: WorkspaceStore
+    private(set) var workspaces: [Workspace] {
+        get { access(keyPath: \.workspaces); return _workspaces }
+        set { withMutation(keyPath: \.workspaces) { _workspaces = newValue } }
+    }
+    private var _workspaces: [Workspace] = []
+    private(set) var activeID: String? {
+        get { access(keyPath: \.activeID); return _activeID }
+        set { withMutation(keyPath: \.activeID) { _activeID = newValue } }
+    }
+    private var _activeID: String?
+    private(set) var lines: [TerminalLine] {
+        get { access(keyPath: \.lines); return _lines }
+        set { withMutation(keyPath: \.lines) { _lines = newValue } }
+    }
+    private var _lines: [TerminalLine] = []
+    private(set) var fileList: [String] {
+        get { access(keyPath: \.fileList); return _fileList }
+        set { withMutation(keyPath: \.fileList) { _fileList = newValue } }
+    }
+    private var _fileList: [String] = []
+    private(set) var busy: Bool {
+        get { access(keyPath: \.busy); return _busy }
+        set { withMutation(keyPath: \.busy) { _busy = newValue } }
+    }
+    private var _busy: Bool = false
     /// The web product shown in the preview tab.
-    var previewURL: URL?
-    var previewReload = 0
+    var previewURL: URL? {
+        get { access(keyPath: \.previewURL); return _previewURL }
+        set { withMutation(keyPath: \.previewURL) { _previewURL = newValue } }
+    }
+    private var _previewURL: URL?
+    var previewReload: Int {
+        get { access(keyPath: \.previewReload); return _previewReload }
+        set { withMutation(keyPath: \.previewReload) { _previewReload = newValue } }
+    }
+    private var _previewReload: Int = 0
     /// A link other devices on the same Wi-Fi can open while Kyora runs.
-    private(set) var shareLink: URL?
-    var delivery: Delivery?
-    @ObservationIgnored private var shells: [String: Shell] = [:]
-    @ObservationIgnored private var transcripts: [String: [TerminalLine]] = [:]
-    @ObservationIgnored let host = StudioHost()
+    private(set) var shareLink: URL? {
+        get { access(keyPath: \.shareLink); return _shareLink }
+        set { withMutation(keyPath: \.shareLink) { _shareLink = newValue } }
+    }
+    private var _shareLink: URL?
+    var delivery: Delivery? {
+        get { access(keyPath: \.delivery); return _delivery }
+        set { withMutation(keyPath: \.delivery) { _delivery = newValue } }
+    }
+    private var _delivery: Delivery?
+    private var shells: [String: Shell] = [:]
+    private var transcripts: [String: [TerminalLine]] = [:]
+    let host = StudioHost()
     /// A request finished: the request, its outcome and the product's link (web products).
-    @ObservationIgnored var onFinished: ((WorkRequest, Outcome, URL?) -> Void)?
-    @ObservationIgnored private var queueTask: Task<Void, Never>?
+    var onFinished: ((WorkRequest, Outcome, URL?) -> Void)?
+    private var queueTask: Task<Void, Never>?
     /// Requests that go to the coding agent even when a template would fit ("ai …", "fix", files sent with work).
-    @ObservationIgnored private var agentRequests: Set<String> = []
+    private var agentRequests: Set<String> = []
 
     private init() {
         store = WorkspaceStore(root: JarvisPaths.root.appendingPathComponent("Workspaces", isDirectory: true))
@@ -375,4 +411,16 @@ final class StudioController {
             log("\(error)", .error)
         }
     }
+
+    // MARK: Observation (written out instead of the @Observable macro, which made the
+    // compiler expand every property: too slow for Swift Playground on the iPad)
+    private let _observationRegistrar = ObservationRegistrar()
+    nonisolated func access<Member>(keyPath: KeyPath<StudioController, Member>) {
+        _observationRegistrar.access(self, keyPath: keyPath)
+    }
+    nonisolated func withMutation<Member, MutationResult>(keyPath: KeyPath<StudioController, Member>, _ mutation: () throws -> MutationResult) rethrows -> MutationResult {
+        try _observationRegistrar.withMutation(of: self, keyPath: keyPath, mutation)
+    }
 }
+
+extension StudioController: Observation.Observable {}

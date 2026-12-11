@@ -16,25 +16,40 @@ struct KeyboardTarget {
 /// keyboard has not appeared shortly after, this keyboard appears and types into the field —
 /// Korean (two-set, composed into syllables), English, numbers and symbols, paste, send.
 @MainActor
-@Observable
 final class KeyboardRouter {
     static let shared = KeyboardRouter()
 
     /// Kyora's keyboard is on screen.
-    private(set) var visible = false
+    private(set) var visible: Bool {
+        get { access(keyPath: \.visible); return _visible }
+        set { withMutation(keyPath: \.visible) { _visible = newValue } }
+    }
+    private var _visible: Bool = false
     /// The field it types into.
-    private(set) var targetID: String?
-    private(set) var layout: KeyboardLayouts.Layout = .korean
-    private(set) var shifted = false
+    private(set) var targetID: String? {
+        get { access(keyPath: \.targetID); return _targetID }
+        set { withMutation(keyPath: \.targetID) { _targetID = newValue } }
+    }
+    private var _targetID: String?
+    private(set) var layout: KeyboardLayouts.Layout {
+        get { access(keyPath: \.layout); return _layout }
+        set { withMutation(keyPath: \.layout) { _layout = newValue } }
+    }
+    private var _layout: KeyboardLayouts.Layout = .korean
+    private(set) var shifted: Bool {
+        get { access(keyPath: \.shifted); return _shifted }
+        set { withMutation(keyPath: \.shifted) { _shifted = newValue } }
+    }
+    private var _shifted: Bool = false
     /// Where some keys are (window points), for the CI touch test.
-    @ObservationIgnored var keyFrames: [String: CGRect] = [:]
+    var keyFrames: [String: CGRect] = [:]
 
-    @ObservationIgnored private var target: KeyboardTarget?
-    @ObservationIgnored private var editor = KeyboardTextEditor()
-    @ObservationIgnored private var autoTask: Task<Void, Never>?
-    @ObservationIgnored private var hideTask: Task<Void, Never>?
-    @ObservationIgnored private var lastKeyPress = Date.distantPast
-    @ObservationIgnored private var letters: KeyboardLayouts.Layout = .korean
+    private var target: KeyboardTarget?
+    private var editor = KeyboardTextEditor()
+    private var autoTask: Task<Void, Never>?
+    private var hideTask: Task<Void, Never>?
+    private var lastKeyPress = Date.distantPast
+    private var letters: KeyboardLayouts.Layout = .korean
 
     nonisolated static let modeKey = "JarvisOwnKeyboard"
     /// Fields inside a sheet: the sheet shows the keyboard itself (the main screen's is behind it).
@@ -219,7 +234,19 @@ final class KeyboardRouter {
         change(&text)
         target.text.wrappedValue = text
     }
+
+    // MARK: Observation (written out instead of the @Observable macro, which made the
+    // compiler expand every property: too slow for Swift Playground on the iPad)
+    private let _observationRegistrar = ObservationRegistrar()
+    nonisolated func access<Member>(keyPath: KeyPath<KeyboardRouter, Member>) {
+        _observationRegistrar.access(self, keyPath: keyPath)
+    }
+    nonisolated func withMutation<Member, MutationResult>(keyPath: KeyPath<KeyboardRouter, Member>, _ mutation: () throws -> MutationResult) rethrows -> MutationResult {
+        try _observationRegistrar.withMutation(of: self, keyPath: keyPath, mutation)
+    }
 }
+
+extension KeyboardRouter: Observation.Observable {}
 
 // MARK: - The keyboard
 
@@ -394,12 +421,15 @@ private struct RepeatKey<Label: View>: View {
     @State private var repeating: Task<Void, Never>?
     @State private var fired = false
 
+    private var keyShape: RoundedRectangle { RoundedRectangle(cornerRadius: 8, style: .continuous) }
+    private var keyFill: Color { repeating == nil ? Color.white.opacity(0.10) : Holo.cyan.opacity(0.45) }
+
     var body: some View {
         label
             .foregroundStyle(Color.white)
             .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(repeating == nil ? Color.white.opacity(0.10) : Holo.cyan.opacity(0.45)))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Holo.cyan.opacity(0.28)).allowsHitTesting(false))
+            .background(keyShape.fill(keyFill))
+            .overlay(keyShape.strokeBorder(Holo.cyan.opacity(0.28)).allowsHitTesting(false))
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)

@@ -1,3 +1,4 @@
+import Observation
 import ReplayKit
 import Photos
 import UIKit
@@ -12,28 +13,59 @@ import os
 ///   volume up, AssistiveTouch, or back tap) is picked up from Photos at once and understood, and
 ///   Kyora keeps talking in the background (Split View or Slide Over keep it on screen).
 @MainActor
-@Observable
 final class ScreenShareService: NSObject, PHPhotoLibraryChangeObserver {
-    var isSharing = false
+    var isSharing: Bool {
+        get { access(keyPath: \.isSharing); return _isSharing }
+        set { withMutation(keyPath: \.isSharing) { _isSharing = newValue } }
+    }
+    private var _isSharing: Bool = false
     /// Kyora's own screen is captured live (ReplayKit) or by window snapshots.
-    var liveCapture = false
-    var snapshotFallback = false
+    var liveCapture: Bool {
+        get { access(keyPath: \.liveCapture); return _liveCapture }
+        set { withMutation(keyPath: \.liveCapture) { _liveCapture = newValue } }
+    }
+    private var _liveCapture: Bool = false
+    var snapshotFallback: Bool {
+        get { access(keyPath: \.snapshotFallback); return _snapshotFallback }
+        set { withMutation(keyPath: \.snapshotFallback) { _snapshotFallback = newValue } }
+    }
+    private var _snapshotFallback: Bool = false
     /// New screenshots of other apps are watched.
-    var watchingScreenshots = false
+    var watchingScreenshots: Bool {
+        get { access(keyPath: \.watchingScreenshots); return _watchingScreenshots }
+        set { withMutation(keyPath: \.watchingScreenshots) { _watchingScreenshots = newValue } }
+    }
+    private var _watchingScreenshots: Bool = false
     /// Photos access is "limited": new screenshots stay hidden from Kyora until full access is given.
-    var limitedPhotos = false
-    var latest: SceneSummary?
+    var limitedPhotos: Bool {
+        get { access(keyPath: \.limitedPhotos); return _limitedPhotos }
+        set { withMutation(keyPath: \.limitedPhotos) { _limitedPhotos = newValue } }
+    }
+    private var _limitedPhotos: Bool = false
+    var latest: SceneSummary? {
+        get { access(keyPath: \.latest); return _latest }
+        set { withMutation(keyPath: \.latest) { _latest = newValue } }
+    }
+    private var _latest: SceneSummary?
     /// Where `latest` came from: "jarvis" (this app's screen) or "screenshot".
-    var latestOrigin = ""
-    var status = ""
+    var latestOrigin: String {
+        get { access(keyPath: \.latestOrigin); return _latestOrigin }
+        set { withMutation(keyPath: \.latestOrigin) { _latestOrigin = newValue } }
+    }
+    private var _latestOrigin: String = ""
+    var status: String {
+        get { access(keyPath: \.status); return _status }
+        set { withMutation(keyPath: \.status) { _status = newValue } }
+    }
+    private var _status: String = ""
 
     /// A new screenshot was understood (Kyora says what it sees).
-    @ObservationIgnored var onScreenshot: ((SceneSummary) -> Void)?
-    @ObservationIgnored private let analyzer = ScreenAnalyzer()
-    @ObservationIgnored private var since = Date()
-    @ObservationIgnored private var snapshotTimer: Timer?
-    @ObservationIgnored private var lastScreenshotID: String?
-    @ObservationIgnored private var observing = false
+    var onScreenshot: ((SceneSummary) -> Void)?
+    private let analyzer = ScreenAnalyzer()
+    private var since = Date()
+    private var snapshotTimer: Timer?
+    private var lastScreenshotID: String?
+    private var observing = false
 
     /// Start sharing; returns what Kyora should say about it.
     /// `replayKit: false` skips the system capture prompt (window snapshots instead).
@@ -236,7 +268,19 @@ final class ScreenShareService: NSObject, PHPhotoLibraryChangeObserver {
             }
         }
     }
+
+    // MARK: Observation (written out instead of the @Observable macro, which made the
+    // compiler expand every property: too slow for Swift Playground on the iPad)
+    private let _observationRegistrar = ObservationRegistrar()
+    nonisolated func access<Member>(keyPath: KeyPath<ScreenShareService, Member>) {
+        _observationRegistrar.access(self, keyPath: keyPath)
+    }
+    nonisolated func withMutation<Member, MutationResult>(keyPath: KeyPath<ScreenShareService, Member>, _ mutation: () throws -> MutationResult) rethrows -> MutationResult {
+        try _observationRegistrar.withMutation(of: self, keyPath: keyPath, mutation)
+    }
 }
+
+extension ScreenShareService: Observation.Observable {}
 
 /// Lets a callback resume a continuation only once.
 final class OnceFlag: @unchecked Sendable {

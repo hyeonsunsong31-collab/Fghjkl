@@ -161,9 +161,9 @@ enum VideoFinish {
                             g *= m
                             b *= m
                         }
-                        p[ri] = UInt8(Swift.min(Swift.max(r, 0), 1) * 255 + 0.5)
-                        p[1] = UInt8(Swift.min(Swift.max(g, 0), 1) * 255 + 0.5)
-                        p[bi] = UInt8(Swift.min(Swift.max(b, 0), 1) * 255 + 0.5)
+                        p[ri] = unitByte(r)
+                        p[1] = unitByte(g)
+                        p[bi] = unitByte(b)
                         x += 1
                     }
                     y += 1

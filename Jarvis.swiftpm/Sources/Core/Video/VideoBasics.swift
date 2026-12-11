@@ -51,7 +51,7 @@ struct VColor: Codable, Equatable {
 
     /// 8-bit components (for pixel buffers).
     var bytes: (UInt8, UInt8, UInt8, UInt8) {
-        func q(_ v: Double) -> UInt8 { UInt8(Swift.min(Swift.max(v, 0), 1) * 255 + 0.5) }
+        func q(_ v: Double) -> UInt8 { unitByte(v) }
         return (q(r), q(g), q(b), q(a))
     }
 

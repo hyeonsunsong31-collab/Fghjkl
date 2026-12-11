@@ -6,17 +6,32 @@ import Observation
 /// page text, click, fill forms, scroll and save downloads as artefacts.
 /// (Safari itself cannot be scripted by other apps; this browser can.)
 @MainActor
-@Observable
 final class WebAgent: NSObject, WKNavigationDelegate, WKDownloadDelegate {
-    var currentURL: URL?
-    var title = ""
-    var isLoading = false
-    var progress: Double = 0
+    var currentURL: URL? {
+        get { access(keyPath: \.currentURL); return _currentURL }
+        set { withMutation(keyPath: \.currentURL) { _currentURL = newValue } }
+    }
+    private var _currentURL: URL?
+    var title: String {
+        get { access(keyPath: \.title); return _title }
+        set { withMutation(keyPath: \.title) { _title = newValue } }
+    }
+    private var _title: String = ""
+    var isLoading: Bool {
+        get { access(keyPath: \.isLoading); return _isLoading }
+        set { withMutation(keyPath: \.isLoading) { _isLoading = newValue } }
+    }
+    private var _isLoading: Bool = false
+    var progress: Double {
+        get { access(keyPath: \.progress); return _progress }
+        set { withMutation(keyPath: \.progress) { _progress = newValue } }
+    }
+    private var _progress: Double = 0
 
-    @ObservationIgnored let webView: WKWebView
-    @ObservationIgnored private var loadContinuation: CheckedContinuation<Void, Never>?
-    @ObservationIgnored private var observations: [NSKeyValueObservation] = []
-    @ObservationIgnored private var downloadDestinations: [ObjectIdentifier: URL] = [:]
+    let webView: WKWebView
+    private var loadContinuation: CheckedContinuation<Void, Never>?
+    private var observations: [NSKeyValueObservation] = []
+    private var downloadDestinations: [ObjectIdentifier: URL] = [:]
 
     override init() {
         let config = WKWebViewConfiguration()
@@ -182,7 +197,19 @@ final class WebAgent: NSObject, WKNavigationDelegate, WKDownloadDelegate {
             }
         }
     }
+
+    // MARK: Observation (written out instead of the @Observable macro, which made the
+    // compiler expand every property: too slow for Swift Playground on the iPad)
+    private let _observationRegistrar = ObservationRegistrar()
+    nonisolated func access<Member>(keyPath: KeyPath<WebAgent, Member>) {
+        _observationRegistrar.access(self, keyPath: keyPath)
+    }
+    nonisolated func withMutation<Member, MutationResult>(keyPath: KeyPath<WebAgent, Member>, _ mutation: () throws -> MutationResult) rethrows -> MutationResult {
+        try _observationRegistrar.withMutation(of: self, keyPath: keyPath, mutation)
+    }
 }
+
+extension WebAgent: Observation.Observable {}
 
 /// SwiftUI wrapper for the agent browser.
 struct AgentBrowserView: UIViewRepresentable {

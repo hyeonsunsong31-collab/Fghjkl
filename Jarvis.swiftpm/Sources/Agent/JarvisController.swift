@@ -36,122 +36,257 @@ struct ChatMessage: Identifiable, Equatable {
 
 /// The central state of Kyora: owns every service and exposes the UI state.
 @MainActor
-@Observable
 final class JarvisController {
     static let shared = JarvisController()
 
     // MARK: UI state
-    var phase: AssistantPhase = .asleep
+    var phase: AssistantPhase {
+        get { access(keyPath: \.phase); return _phase }
+        set { withMutation(keyPath: \.phase) { _phase = newValue } }
+    }
+    private var _phase: AssistantPhase = .asleep
     var isAwake: Bool { phase != .asleep }
-    var micMuted = false
-    var voiceMuted = false
-    var handTrackingEnabled = false
-    var spaceOpen = false
-    var activePanel: Panel?
-    var messages: [ChatMessage] = []
-    var partialTranscript = ""
-    var inputLevel: Float = 0
-    var lastTurn: AgentTurnResult?
-    var currentWorkflow: Workflow?
-    var deepThinkEnabled = false
-    var languageMode: LanguageMode = .auto
-    var currentLanguage: DetectedLanguage = .english
-    var pendingConfirmation: Command?
-    @ObservationIgnored private var pendingLink: ChatLink?
-    var statusNote = ""
-    var latticeSample: [NeuronID] = []
-    var latticeStats: LatticeTickStats?
-    var kokoroStatus = "—"
-    var kokoroProgress: Double?
-    var interruptedWorkflow: Workflow?
-    var englishVoice = KokoroEngine.defaultVoice
+    var micMuted: Bool {
+        get { access(keyPath: \.micMuted); return _micMuted }
+        set { withMutation(keyPath: \.micMuted) { _micMuted = newValue } }
+    }
+    private var _micMuted: Bool = false
+    var voiceMuted: Bool {
+        get { access(keyPath: \.voiceMuted); return _voiceMuted }
+        set { withMutation(keyPath: \.voiceMuted) { _voiceMuted = newValue } }
+    }
+    private var _voiceMuted: Bool = false
+    var handTrackingEnabled: Bool {
+        get { access(keyPath: \.handTrackingEnabled); return _handTrackingEnabled }
+        set { withMutation(keyPath: \.handTrackingEnabled) { _handTrackingEnabled = newValue } }
+    }
+    private var _handTrackingEnabled: Bool = false
+    var spaceOpen: Bool {
+        get { access(keyPath: \.spaceOpen); return _spaceOpen }
+        set { withMutation(keyPath: \.spaceOpen) { _spaceOpen = newValue } }
+    }
+    private var _spaceOpen: Bool = false
+    var activePanel: Panel? {
+        get { access(keyPath: \.activePanel); return _activePanel }
+        set { withMutation(keyPath: \.activePanel) { _activePanel = newValue } }
+    }
+    private var _activePanel: Panel?
+    var messages: [ChatMessage] {
+        get { access(keyPath: \.messages); return _messages }
+        set { withMutation(keyPath: \.messages) { _messages = newValue } }
+    }
+    private var _messages: [ChatMessage] = []
+    var partialTranscript: String {
+        get { access(keyPath: \.partialTranscript); return _partialTranscript }
+        set { withMutation(keyPath: \.partialTranscript) { _partialTranscript = newValue } }
+    }
+    private var _partialTranscript: String = ""
+    var inputLevel: Float {
+        get { access(keyPath: \.inputLevel); return _inputLevel }
+        set { withMutation(keyPath: \.inputLevel) { _inputLevel = newValue } }
+    }
+    private var _inputLevel: Float = 0
+    var lastTurn: AgentTurnResult? {
+        get { access(keyPath: \.lastTurn); return _lastTurn }
+        set { withMutation(keyPath: \.lastTurn) { _lastTurn = newValue } }
+    }
+    private var _lastTurn: AgentTurnResult?
+    var currentWorkflow: Workflow? {
+        get { access(keyPath: \.currentWorkflow); return _currentWorkflow }
+        set { withMutation(keyPath: \.currentWorkflow) { _currentWorkflow = newValue } }
+    }
+    private var _currentWorkflow: Workflow?
+    var deepThinkEnabled: Bool {
+        get { access(keyPath: \.deepThinkEnabled); return _deepThinkEnabled }
+        set { withMutation(keyPath: \.deepThinkEnabled) { _deepThinkEnabled = newValue } }
+    }
+    private var _deepThinkEnabled: Bool = false
+    var languageMode: LanguageMode {
+        get { access(keyPath: \.languageMode); return _languageMode }
+        set { withMutation(keyPath: \.languageMode) { _languageMode = newValue } }
+    }
+    private var _languageMode: LanguageMode = .auto
+    var currentLanguage: DetectedLanguage {
+        get { access(keyPath: \.currentLanguage); return _currentLanguage }
+        set { withMutation(keyPath: \.currentLanguage) { _currentLanguage = newValue } }
+    }
+    private var _currentLanguage: DetectedLanguage = .english
+    var pendingConfirmation: Command? {
+        get { access(keyPath: \.pendingConfirmation); return _pendingConfirmation }
+        set { withMutation(keyPath: \.pendingConfirmation) { _pendingConfirmation = newValue } }
+    }
+    private var _pendingConfirmation: Command?
+    private var pendingLink: ChatLink?
+    var statusNote: String {
+        get { access(keyPath: \.statusNote); return _statusNote }
+        set { withMutation(keyPath: \.statusNote) { _statusNote = newValue } }
+    }
+    private var _statusNote: String = ""
+    var latticeSample: [NeuronID] {
+        get { access(keyPath: \.latticeSample); return _latticeSample }
+        set { withMutation(keyPath: \.latticeSample) { _latticeSample = newValue } }
+    }
+    private var _latticeSample: [NeuronID] = []
+    var latticeStats: LatticeTickStats? {
+        get { access(keyPath: \.latticeStats); return _latticeStats }
+        set { withMutation(keyPath: \.latticeStats) { _latticeStats = newValue } }
+    }
+    private var _latticeStats: LatticeTickStats?
+    var kokoroStatus: String {
+        get { access(keyPath: \.kokoroStatus); return _kokoroStatus }
+        set { withMutation(keyPath: \.kokoroStatus) { _kokoroStatus = newValue } }
+    }
+    private var _kokoroStatus: String = "—"
+    var kokoroProgress: Double? {
+        get { access(keyPath: \.kokoroProgress); return _kokoroProgress }
+        set { withMutation(keyPath: \.kokoroProgress) { _kokoroProgress = newValue } }
+    }
+    private var _kokoroProgress: Double?
+    var interruptedWorkflow: Workflow? {
+        get { access(keyPath: \.interruptedWorkflow); return _interruptedWorkflow }
+        set { withMutation(keyPath: \.interruptedWorkflow) { _interruptedWorkflow = newValue } }
+    }
+    private var _interruptedWorkflow: Workflow?
+    var englishVoice: String {
+        get { access(keyPath: \.englishVoice); return _englishVoice }
+        set { withMutation(keyPath: \.englishVoice) { _englishVoice = newValue } }
+    }
+    private var _englishVoice: String = KokoroEngine.defaultVoice
 
     // MARK: Input status (shown under the chat input)
     /// A request (typed, spoken or tapped) is being carried out.
-    var busy = false
+    var busy: Bool {
+        get { access(keyPath: \.busy); return _busy }
+        set { withMutation(keyPath: \.busy) { _busy = newValue } }
+    }
+    private var _busy: Bool = false
     /// The text field has focus (the HUD calms its animations meanwhile).
-    var typing = false
+    var typing: Bool {
+        get { access(keyPath: \.typing); return _typing }
+        set { withMutation(keyPath: \.typing) { _typing = newValue } }
+    }
+    private var _typing: Bool = false
     /// There is unsent text in the field: speech not addressed to Kyora is set aside meanwhile
     /// (the microphone hears the keyboard). An empty, focused field doesn't block speech.
-    var composing = false
-    var voiceState: SpeechInputService.State = .off
+    var composing: Bool {
+        get { access(keyPath: \.composing); return _composing }
+        set { withMutation(keyPath: \.composing) { _composing = newValue } }
+    }
+    private var _composing: Bool = false
+    var voiceState: SpeechInputService.State {
+        get { access(keyPath: \.voiceState); return _voiceState }
+        set { withMutation(keyPath: \.voiceState) { _voiceState = newValue } }
+    }
+    private var _voiceState: SpeechInputService.State = .off
     /// The last words the microphone delivered to Kyora.
-    var lastHeard = ""
+    var lastHeard: String {
+        get { access(keyPath: \.lastHeard); return _lastHeard }
+        set { withMutation(keyPath: \.lastHeard) { _lastHeard = newValue } }
+    }
+    private var _lastHeard: String = ""
     /// Why the last speech was set aside, or a microphone problem.
-    var voiceNote = ""
-    var pushToTalkActive = false
+    var voiceNote: String {
+        get { access(keyPath: \.voiceNote); return _voiceNote }
+        set { withMutation(keyPath: \.voiceNote) { _voiceNote = newValue } }
+    }
+    private var _voiceNote: String = ""
+    var pushToTalkActive: Bool {
+        get { access(keyPath: \.pushToTalkActive); return _pushToTalkActive }
+        set { withMutation(keyPath: \.pushToTalkActive) { _pushToTalkActive = newValue } }
+    }
+    private var _pushToTalkActive: Bool = false
     /// Speech that was heard but set aside (and why), shown briefly under the chat.
     struct IgnoredSpeech: Equatable {
         var text: String
         var reason: String
     }
-    var recentlyIgnored: IgnoredSpeech?
+    var recentlyIgnored: IgnoredSpeech? {
+        get { access(keyPath: \.recentlyIgnored); return _recentlyIgnored }
+        set { withMutation(keyPath: \.recentlyIgnored) { _recentlyIgnored = newValue } }
+    }
+    private var _recentlyIgnored: IgnoredSpeech?
     /// Whom Kyora answers (smart / name only / everything) and the optional camera cue.
-    var addresseeMode: AddresseeDetector.Mode = .smart
-    var attentionEnabled = false
+    var addresseeMode: AddresseeDetector.Mode {
+        get { access(keyPath: \.addresseeMode); return _addresseeMode }
+        set { withMutation(keyPath: \.addresseeMode) { _addresseeMode = newValue } }
+    }
+    private var _addresseeMode: AddresseeDetector.Mode = .smart
+    var attentionEnabled: Bool {
+        get { access(keyPath: \.attentionEnabled); return _attentionEnabled }
+        set { withMutation(keyPath: \.attentionEnabled) { _attentionEnabled = newValue } }
+    }
+    private var _attentionEnabled: Bool = false
     /// The input check sheet (tap the status line under the chat).
-    var showInputCheck = false
-    @ObservationIgnored private var ignoredClear: Task<Void, Never>?
-    @ObservationIgnored private var listenSupervisor: Task<Void, Never>?
-    @ObservationIgnored private var lastListenAttempt = Date.distantPast
-    @ObservationIgnored private var lastTypingActivity = Date.distantPast
-    @ObservationIgnored private var lastUtteranceText = ""
-    @ObservationIgnored private var lastUtteranceTime = Date.distantPast
-    @ObservationIgnored private var queuedVoice: [(text: String, language: DetectedLanguage?, confidence: Double?)] = []
-    @ObservationIgnored private var turnStarted = Date.distantPast
-    @ObservationIgnored private var turnToken = UUID()
-    @ObservationIgnored private var currentTurnModality: InputModality?
-    @ObservationIgnored private var lastLevelUpdate = Date.distantPast
-    @ObservationIgnored private var shownNotes: [String: Date] = [:]
-    @ObservationIgnored private var stallTimer: Timer?
-    @ObservationIgnored private var lastTick = CFAbsoluteTimeGetCurrent()
+    var showInputCheck: Bool {
+        get { access(keyPath: \.showInputCheck); return _showInputCheck }
+        set { withMutation(keyPath: \.showInputCheck) { _showInputCheck = newValue } }
+    }
+    private var _showInputCheck: Bool = false
+    private var ignoredClear: Task<Void, Never>?
+    private var listenSupervisor: Task<Void, Never>?
+    private var lastListenAttempt = Date.distantPast
+    private var lastTypingActivity = Date.distantPast
+    private var lastUtteranceText = ""
+    private var lastUtteranceTime = Date.distantPast
+    private var queuedVoice: [(text: String, language: DetectedLanguage?, confidence: Double?)] = []
+    private var turnStarted = Date.distantPast
+    private var turnToken = UUID()
+    private var currentTurnModality: InputModality?
+    private var lastLevelUpdate = Date.distantPast
+    private var shownNotes: [String: Date] = [:]
+    private var stallTimer: Timer?
+    private var lastTick = CFAbsoluteTimeGetCurrent()
     /// Longest main-thread stall seen (seconds), for diagnostics and the CI input test.
-    @ObservationIgnored private(set) var worstStall: Double = 0
+    private(set) var worstStall: Double = 0
 
     // MARK: Services
-    @ObservationIgnored let brain: Brain
-    @ObservationIgnored let records = RecordKeeper.shared
-    @ObservationIgnored let speechInput = SpeechInputService()
-    @ObservationIgnored let speech = SpeechOutputService()
+    let brain: Brain
+    let records = RecordKeeper.shared
+    let speechInput = SpeechInputService()
+    let speech = SpeechOutputService()
     let scene = SceneController()
     let hands = HandTrackingService()
     /// Live camera vision and screen sharing during the conversation.
     let vision = CameraVisionService()
     let screenShare = ScreenShareService()
     /// Files waiting in the input bar, sent with the next message.
-    var attachments: [ChatAttachment] = []
+    var attachments: [ChatAttachment] {
+        get { access(keyPath: \.attachments); return _attachments }
+        set { withMutation(keyPath: \.attachments) { _attachments = newValue } }
+    }
+    private var _attachments: [ChatAttachment] = []
     /// Files of the current turn (their contents go into the context).
-    @ObservationIgnored var turnAttachments: [ChatAttachment] = []
+    var turnAttachments: [ChatAttachment] = []
     /// Files of the last turns, for follow-up questions.
-    @ObservationIgnored var recentAttachments: [ChatAttachment] = []
-    @ObservationIgnored private var readContents: [UUID: AttachmentContent] = [:]
-    @ObservationIgnored private var localCopies: [UUID: URL] = [:]
-    @ObservationIgnored private var unreadable: Set<UUID> = []
+    var recentAttachments: [ChatAttachment] = []
+    private var readContents: [UUID: AttachmentContent] = [:]
+    private var localCopies: [UUID: URL] = [:]
+    private var unreadable: Set<UUID> = []
     // Each owns a WKWebView (which starts web processes): made on first use, not at launch.
-    @ObservationIgnored lazy var web = WebAgent()
-    @ObservationIgnored lazy var music = MusicService()
-    @ObservationIgnored let personal = PersonalDataTools()
-    @ObservationIgnored let appleFM = AppleFMEngine()
+    lazy var web = WebAgent()
+    lazy var music = MusicService()
+    let personal = PersonalDataTools()
+    let appleFM = AppleFMEngine()
     let deepThink = DeepThinkEngine()
-    @ObservationIgnored let fallback = FallbackEngine()
-    @ObservationIgnored var timeEstimator = TimeEstimator()
+    let fallback = FallbackEngine()
+    var timeEstimator = TimeEstimator()
     /// Is heard speech meant for Kyora or for someone else? (Learns the user's voice and corrections.)
-    @ObservationIgnored lazy var addressee = AddresseeService()
+    lazy var addressee = AddresseeService()
     /// When Kyora last woke (the wake phrase or a button), and when the latest speech began and ended.
-    @ObservationIgnored var wokeAt = Date.distantPast
-    @ObservationIgnored private var speechStartedAt: Date?
-    @ObservationIgnored private var speechEndedAt: Date?
-    @ObservationIgnored lazy var executor = FastCommandExecutor(controller: self)
-    @ObservationIgnored lazy var orchestrator = Orchestrator(controller: self)
-    @ObservationIgnored lazy var lattice = LatticeSimulator(connectome: brain.connectome)
-    @ObservationIgnored var currentRunID: String?
-    @ObservationIgnored var currentTask: Task<Void, Never>?
-    @ObservationIgnored private var idleTask: Task<Void, Never>?
-    @ObservationIgnored private var latticeTask: Task<Void, Never>?
-    @ObservationIgnored private let latticeQueue = DispatchQueue(label: "jarvis.lattice", qos: .utility)
-    @ObservationIgnored private var possibleBargeIn = false
-    @ObservationIgnored private var started = false
-    @ObservationIgnored var lastInteraction = Date()
+    var wokeAt = Date.distantPast
+    private var speechStartedAt: Date?
+    private var speechEndedAt: Date?
+    lazy var executor = FastCommandExecutor(controller: self)
+    lazy var orchestrator = Orchestrator(controller: self)
+    lazy var lattice = LatticeSimulator(connectome: brain.connectome)
+    var currentRunID: String?
+    var currentTask: Task<Void, Never>?
+    private var idleTask: Task<Void, Never>?
+    private var latticeTask: Task<Void, Never>?
+    private let latticeQueue = DispatchQueue(label: "jarvis.lattice", qos: .utility)
+    private var possibleBargeIn = false
+    private var started = false
+    var lastInteraction = Date()
 
     private init() {
         var mark: Date = Date()
@@ -324,9 +459,9 @@ final class JarvisController {
     }
 
     /// The guarded start-up has passed its "listening" step (run or skipped).
-    @ObservationIgnored private var startupListeningDone = false
+    private var startupListeningDone = false
     /// The user asked to listen (TALK, MIC) even though start-up skipped listening after a crash.
-    @ObservationIgnored private var userAskedToListen = false
+    private var userAskedToListen = false
     /// Automatic listening is on: not switched off by the start-up guard, or asked for by the user.
     private var listeningAllowed: Bool { userAskedToListen || !StartupGuard.isDisabled("listening") }
 
@@ -1057,7 +1192,7 @@ final class JarvisController {
     }
 
     /// When the user last cut Kyora off mid-sentence.
-    @ObservationIgnored var lastSpeechInterruption = Date.distantPast
+    var lastSpeechInterruption = Date.distantPast
 
     /// Stop speaking and cancel any running generation (barge-in / new command).
     func cancelCurrentTurn() {
@@ -1762,4 +1897,16 @@ final class JarvisController {
         default: return core.language
         }
     }
+
+    // MARK: Observation (written out instead of the @Observable macro, which made the
+    // compiler expand every property: too slow for Swift Playground on the iPad)
+    private let _observationRegistrar = ObservationRegistrar()
+    nonisolated func access<Member>(keyPath: KeyPath<JarvisController, Member>) {
+        _observationRegistrar.access(self, keyPath: keyPath)
+    }
+    nonisolated func withMutation<Member, MutationResult>(keyPath: KeyPath<JarvisController, Member>, _ mutation: () throws -> MutationResult) rethrows -> MutationResult {
+        try _observationRegistrar.withMutation(of: self, keyPath: keyPath, mutation)
+    }
 }
+
+extension JarvisController: Observation.Observable {}

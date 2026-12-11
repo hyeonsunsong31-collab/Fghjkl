@@ -1,3 +1,4 @@
+import Observation
 @preconcurrency import AVFoundation
 import CoreImage
 import UIKit
@@ -7,19 +8,46 @@ import os
 /// The latest scene goes into every turn's context, so anything about what is in view can be
 /// asked ("what am I holding?", "read this", "how many fingers?", "what colour is my shirt?").
 @MainActor
-@Observable
 final class CameraVisionService {
-    var isOn = false
-    var usingBackCamera = false
+    var isOn: Bool {
+        get { access(keyPath: \.isOn); return _isOn }
+        set { withMutation(keyPath: \.isOn) { _isOn = newValue } }
+    }
+    private var _isOn: Bool = false
+    var usingBackCamera: Bool {
+        get { access(keyPath: \.usingBackCamera); return _usingBackCamera }
+        set { withMutation(keyPath: \.usingBackCamera) { _usingBackCamera = newValue } }
+    }
+    private var _usingBackCamera: Bool = false
     /// The latest understanding of the view (refreshed about every 1.5 s).
-    var latest: SceneSummary?
+    var latest: SceneSummary? {
+        get { access(keyPath: \.latest); return _latest }
+        set { withMutation(keyPath: \.latest) { _latest = newValue } }
+    }
+    private var _latest: SceneSummary?
     /// One-line live caption for the camera window.
-    var caption = ""
-    var status = ""
-    private(set) var cameraDenied = false
-    var windowCollapsed = false
+    var caption: String {
+        get { access(keyPath: \.caption); return _caption }
+        set { withMutation(keyPath: \.caption) { _caption = newValue } }
+    }
+    private var _caption: String = ""
+    var status: String {
+        get { access(keyPath: \.status); return _status }
+        set { withMutation(keyPath: \.status) { _status = newValue } }
+    }
+    private var _status: String = ""
+    private(set) var cameraDenied: Bool {
+        get { access(keyPath: \.cameraDenied); return _cameraDenied }
+        set { withMutation(keyPath: \.cameraDenied) { _cameraDenied = newValue } }
+    }
+    private var _cameraDenied: Bool = false
+    var windowCollapsed: Bool {
+        get { access(keyPath: \.windowCollapsed); return _windowCollapsed }
+        set { withMutation(keyPath: \.windowCollapsed) { _windowCollapsed = newValue } }
+    }
+    private var _windowCollapsed: Bool = false
 
-    @ObservationIgnored private let analyzer = FrameAnalyzer()
+    private let analyzer = FrameAnalyzer()
 
     func start() async -> Bool {
         if isOn { return true }
@@ -102,7 +130,19 @@ final class CameraVisionService {
         latest = summary
         caption = summary.sentence(korean: JarvisController.shared.currentLanguage == .korean)
     }
+
+    // MARK: Observation (written out instead of the @Observable macro, which made the
+    // compiler expand every property: too slow for Swift Playground on the iPad)
+    private let _observationRegistrar = ObservationRegistrar()
+    nonisolated func access<Member>(keyPath: KeyPath<CameraVisionService, Member>) {
+        _observationRegistrar.access(self, keyPath: keyPath)
+    }
+    nonisolated func withMutation<Member, MutationResult>(keyPath: KeyPath<CameraVisionService, Member>, _ mutation: () throws -> MutationResult) rethrows -> MutationResult {
+        try _observationRegistrar.withMutation(of: self, keyPath: keyPath, mutation)
+    }
 }
+
+extension CameraVisionService: Observation.Observable {}
 
 /// Off the main thread: keeps the newest camera frame and analyses one every `interval` seconds
 /// (or at once when someone is waiting for a fresh look).

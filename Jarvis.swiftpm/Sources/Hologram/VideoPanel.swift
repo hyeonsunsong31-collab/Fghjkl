@@ -89,15 +89,23 @@ struct VideoPanel: View {
                 studio.restyle(s)
             }
         } label: {
-            Text(name)
-                .font(Holo.mono(11, .bold))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(Capsule().fill(active ? Holo.cyan.opacity(0.25) : Color.white.opacity(0.05)))
-                .overlay(Capsule().strokeBorder(active ? Holo.cyan : Holo.cyan.opacity(0.3)))
+            chipLabel(name, active: active)
         }
         .buttonStyle(.plain)
-        .foregroundStyle(active ? Holo.cyan : Holo.ice.opacity(0.8))
+    }
+
+    private func chipLabel(_ name: String, active: Bool) -> some View {
+        let fill: Color = active ? Holo.cyan.opacity(0.25) : Color.white.opacity(0.05)
+        let edge: Color = active ? Holo.cyan : Holo.cyan.opacity(0.3)
+        let ink: Color = active ? Holo.cyan : Holo.ice.opacity(0.8)
+        let capsule: Capsule = Capsule()
+        return Text(name)
+            .font(Holo.mono(11, .bold))
+            .foregroundStyle(ink)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(capsule.fill(fill))
+            .overlay(capsule.strokeBorder(edge))
     }
 
     private var sourceRow: some View {

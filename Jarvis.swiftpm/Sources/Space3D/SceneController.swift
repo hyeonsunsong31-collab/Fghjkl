@@ -8,34 +8,65 @@ import Observation
 /// Every manipulation (voice, text, buttons, mouse, touch, hand gestures)
 /// goes through here, so all of them share undo/redo and persistence.
 @MainActor
-@Observable
 final class SceneController {
-    var document = SceneDocument()
-    var hoveredID: String?
+    var document: SceneDocument {
+        get { access(keyPath: \.document); return _document }
+        set { withMutation(keyPath: \.document) { _document = newValue } }
+    }
+    private var _document: SceneDocument = SceneDocument()
+    var hoveredID: String? {
+        get { access(keyPath: \.hoveredID); return _hoveredID }
+        set { withMutation(keyPath: \.hoveredID) { _hoveredID = newValue } }
+    }
+    private var _hoveredID: String?
     /// Hand-tracking reticle in view coordinates (nil when no hand is seen).
-    var reticle: CGPoint?
-    var reticlePinching = false
+    var reticle: CGPoint? {
+        get { access(keyPath: \.reticle); return _reticle }
+        set { withMutation(keyPath: \.reticle) { _reticle = newValue } }
+    }
+    private var _reticle: CGPoint?
+    var reticlePinching: Bool {
+        get { access(keyPath: \.reticlePinching); return _reticlePinching }
+        set { withMutation(keyPath: \.reticlePinching) { _reticlePinching = newValue } }
+    }
+    private var _reticlePinching: Bool = false
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
 
-    @ObservationIgnored weak var arView: ARView?
-    @ObservationIgnored private let root = AnchorEntity(world: .zero)
-    @ObservationIgnored private let cameraAnchor = AnchorEntity(world: .zero)
-    @ObservationIgnored private let camera = PerspectiveCamera()
-    @ObservationIgnored private var entities: [String: Entity] = [:]
-    @ObservationIgnored private var meshCache: [String: MeshResource] = [:]
-    @ObservationIgnored private var undoStack: [SceneDocument] = []
-    @ObservationIgnored private var redoStack: [SceneDocument] = []
-    @ObservationIgnored private var dragState: (id: String, planePoint: SIMD3<Float>, normal: SIMD3<Float>, offset: SIMD3<Float>)?
-    @ObservationIgnored private var gestureScaleStart: (id: String, scale: SIMD3<Float>, rotation: SIMD3<Float>)?
-    @ObservationIgnored private var saveTask: Task<Void, Never>?
-    @ObservationIgnored private var cameraAnimation: AnimationPlaybackController?
+    weak var arView: ARView?
+    private let root = AnchorEntity(world: .zero)
+    private let cameraAnchor = AnchorEntity(world: .zero)
+    private let camera = PerspectiveCamera()
+    private var entities: [String: Entity] = [:]
+    private var meshCache: [String: MeshResource] = [:]
+    private var undoStack: [SceneDocument] = []
+    private var redoStack: [SceneDocument] = []
+    private var dragState: (id: String, planePoint: SIMD3<Float>, normal: SIMD3<Float>, offset: SIMD3<Float>)?
+    private var gestureScaleStart: (id: String, scale: SIMD3<Float>, rotation: SIMD3<Float>)?
+    private var saveTask: Task<Void, Never>?
+    private var cameraAnimation: AnimationPlaybackController?
 
     // Orbit camera.
-    var azimuth: Float = 0
-    var elevation: Float = 0.38
-    var distance: Float = 1.7
-    var target = SIMD3<Float>(0, 0.22, -0.05)
+    var azimuth: Float {
+        get { access(keyPath: \.azimuth); return _azimuth }
+        set { withMutation(keyPath: \.azimuth) { _azimuth = newValue } }
+    }
+    private var _azimuth: Float = 0
+    var elevation: Float {
+        get { access(keyPath: \.elevation); return _elevation }
+        set { withMutation(keyPath: \.elevation) { _elevation = newValue } }
+    }
+    private var _elevation: Float = 0.38
+    var distance: Float {
+        get { access(keyPath: \.distance); return _distance }
+        set { withMutation(keyPath: \.distance) { _distance = newValue } }
+    }
+    private var _distance: Float = 1.7
+    var target: SIMD3<Float> {
+        get { access(keyPath: \.target); return _target }
+        set { withMutation(keyPath: \.target) { _target = newValue } }
+    }
+    private var _target: SIMD3<Float> = SIMD3<Float>(0, 0.22, -0.05)
 
     init() { load() }
 
@@ -128,7 +159,7 @@ final class SceneController {
 
     /// Screen area (points) covered by the HUD over the 3D view — status bar, command
     /// deck, chat hologram — so framing centres objects in the part that stays visible.
-    @ObservationIgnored var framingInsets = UIEdgeInsets.zero
+    var framingInsets = UIEdgeInsets.zero
 
     /// Keeps every object in view after commands add or clone objects: re-aims at the
     /// group so it sits in the uncovered part of the screen and backs the camera off just
@@ -380,7 +411,11 @@ final class SceneController {
     }
 
     /// Real materials or holograms (see `RenderStyle`).
-    var renderStyle: RenderStyle = RenderStyle.current
+    var renderStyle: RenderStyle {
+        get { access(keyPath: \.renderStyle); return _renderStyle }
+        set { withMutation(keyPath: \.renderStyle) { _renderStyle = newValue } }
+    }
+    private var _renderStyle: RenderStyle = RenderStyle.current
 
     func setRenderStyle(_ style: RenderStyle) {
         renderStyle = style
@@ -680,4 +715,16 @@ final class SceneController {
             view.snapshot(saveToHDR: false) { image in c.resume(returning: image) }
         }
     }
+
+    // MARK: Observation (written out instead of the @Observable macro, which made the
+    // compiler expand every property: too slow for Swift Playground on the iPad)
+    private let _observationRegistrar = ObservationRegistrar()
+    nonisolated func access<Member>(keyPath: KeyPath<SceneController, Member>) {
+        _observationRegistrar.access(self, keyPath: keyPath)
+    }
+    nonisolated func withMutation<Member, MutationResult>(keyPath: KeyPath<SceneController, Member>, _ mutation: () throws -> MutationResult) rethrows -> MutationResult {
+        try _observationRegistrar.withMutation(of: self, keyPath: keyPath, mutation)
+    }
 }
+
+extension SceneController: Observation.Observable {}

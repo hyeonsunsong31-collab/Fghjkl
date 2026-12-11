@@ -422,3 +422,16 @@ func rasterAlpha(_ a: Int, _ destination: Int, _ ia: Int) -> UInt8 {
     return UInt8(clamping: Swift.min(255, v))
 }
 
+/// 0…1 to a byte, rounded (one typed step: the inline form was slow to type-check).
+@inline(__always)
+func unitByte(_ v: Float) -> UInt8 {
+    let c: Float = Swift.min(Swift.max(v, 0), 1)
+    return UInt8(c * 255 + 0.5)
+}
+
+@inline(__always)
+func unitByte(_ v: Double) -> UInt8 {
+    let c: Double = Swift.min(Swift.max(v, 0), 1)
+    return UInt8(c * 255 + 0.5)
+}
+

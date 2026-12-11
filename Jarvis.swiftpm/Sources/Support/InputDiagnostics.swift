@@ -7,7 +7,7 @@ import os
 /// it is plain whether the iPad runs the latest code (Swift Playground can keep an older copy
 /// of a project with the same name).
 enum BuildInfo {
-    static let version = "2026.12.08-b"
+    static let version = "2026.12.11-a"
     static var label: String { "BUILD " + version }
 }
 
@@ -15,7 +15,6 @@ enum BuildInfo {
 /// anyone can read on the device itself: tap the status line under the chat (the input check),
 /// or open Files › Kyora › Logs › input.txt. Events only: never the user's words.
 @MainActor
-@Observable
 final class InputDiagnostics {
     static let shared = InputDiagnostics()
 
@@ -25,25 +24,49 @@ final class InputDiagnostics {
         let text: String
     }
 
-    private(set) var events: [Event] = []
+    private(set) var events: [Event] {
+        get { access(keyPath: \.events); return _events }
+        set { withMutation(keyPath: \.events) { _events = newValue } }
+    }
+    private var _events: [Event] = []
     /// The text field's size in its window (points), "—" until it is laid out.
-    var fieldSize = "—"
+    var fieldSize: String {
+        get { access(keyPath: \.fieldSize); return _fieldSize }
+        set { withMutation(keyPath: \.fieldSize) { _fieldSize = newValue } }
+    }
+    private var _fieldSize: String = "—"
     /// The keyboard's frame in the app's window, "hidden" while it is down.
-    var keyboard = "hidden"
+    var keyboard: String {
+        get { access(keyPath: \.keyboard); return _keyboard }
+        set { withMutation(keyPath: \.keyboard) { _keyboard = newValue } }
+    }
+    private var _keyboard: String = "hidden"
     /// How far the content was lifted above a keyboard the host did not make room for.
-    var keyboardLift: CGFloat = 0
+    var keyboardLift: CGFloat {
+        get { access(keyPath: \.keyboardLift); return _keyboardLift }
+        set { withMutation(keyPath: \.keyboardLift) { _keyboardLift = newValue } }
+    }
+    private var _keyboardLift: CGFloat = 0
     /// When words were last recognised (partial or final).
-    var lastWords: Date?
+    var lastWords: Date? {
+        get { access(keyPath: \.lastWords); return _lastWords }
+        set { withMutation(keyPath: \.lastWords) { _lastWords = newValue } }
+    }
+    private var _lastWords: Date?
     /// The last recognition or microphone error.
-    var lastError = ""
+    var lastError: String {
+        get { access(keyPath: \.lastError); return _lastError }
+        set { withMutation(keyPath: \.lastError) { _lastError = newValue } }
+    }
+    private var _lastError: String = ""
     /// Where the TALK button and the status line are (window points), for the CI touch test.
-    @ObservationIgnored var talkFrame: CGRect = .zero
-    @ObservationIgnored var statusFrame: CGRect = .zero
+    var talkFrame: CGRect = .zero
+    var statusFrame: CGRect = .zero
 
-    @ObservationIgnored private let fileURL: URL = JarvisPaths.logs.appendingPathComponent("input.txt")
-    @ObservationIgnored private var pendingLines: [String] = []
-    @ObservationIgnored private var flushScheduled = false
-    @ObservationIgnored private let stampFormat: DateFormatter = {
+    private let fileURL: URL = JarvisPaths.logs.appendingPathComponent("input.txt")
+    private var pendingLines: [String] = []
+    private var flushScheduled = false
+    private let stampFormat: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "HH:mm:ss.SSS"
@@ -131,27 +154,50 @@ final class InputDiagnostics {
         try? FileManager.default.removeItem(at: old)
         try? FileManager.default.moveItem(at: url, to: old)
     }
+
+    // MARK: Observation (written out instead of the @Observable macro, which made the
+    // compiler expand every property: too slow for Swift Playground on the iPad)
+    private let _observationRegistrar = ObservationRegistrar()
+    nonisolated func access<Member>(keyPath: KeyPath<InputDiagnostics, Member>) {
+        _observationRegistrar.access(self, keyPath: keyPath)
+    }
+    nonisolated func withMutation<Member, MutationResult>(keyPath: KeyPath<InputDiagnostics, Member>, _ mutation: () throws -> MutationResult) rethrows -> MutationResult {
+        try _observationRegistrar.withMutation(of: self, keyPath: keyPath, mutation)
+    }
 }
+
+extension InputDiagnostics: Observation.Observable {}
 
 /// Where the keyboard is, measured from the keyboard notifications. Used to keep the chat above
 /// the keyboard even when the host (a Swift Playground preview, say) does not shrink the app for it.
 @MainActor
-@Observable
 final class KeyboardWatcher {
     static let shared = KeyboardWatcher()
 
     /// The keyboard's frame in the app window's coordinates; nil while it is hidden.
-    private(set) var frameInWindow: CGRect?
+    private(set) var frameInWindow: CGRect? {
+        get { access(keyPath: \.frameInWindow); return _frameInWindow }
+        set { withMutation(keyPath: \.frameInWindow) { _frameInWindow = newValue } }
+    }
+    private var _frameInWindow: CGRect?
     /// The keyboard has stopped moving (the host has had time to make room for it).
-    private(set) var settled = false
+    private(set) var settled: Bool {
+        get { access(keyPath: \.settled); return _settled }
+        set { withMutation(keyPath: \.settled) { _settled = newValue } }
+    }
+    private var _settled: Bool = false
     /// How far to lift the content: the keyboard has covered it for a while (not just for the
     /// moment while the keyboard and the layout are both moving).
-    private(set) var lift: CGFloat = 0
-    @ObservationIgnored private var latestOverlap: CGFloat = 0
-    @ObservationIgnored private var liftTask: Task<Void, Never>?
-    @ObservationIgnored weak var window: UIWindow?
-    @ObservationIgnored private var observers: [NSObjectProtocol] = []
-    @ObservationIgnored private var settleTask: Task<Void, Never>?
+    private(set) var lift: CGFloat {
+        get { access(keyPath: \.lift); return _lift }
+        set { withMutation(keyPath: \.lift) { _lift = newValue } }
+    }
+    private var _lift: CGFloat = 0
+    private var latestOverlap: CGFloat = 0
+    private var liftTask: Task<Void, Never>?
+    weak var window: UIWindow?
+    private var observers: [NSObjectProtocol] = []
+    private var settleTask: Task<Void, Never>?
 
     func start(window: UIWindow) {
         self.window = window
@@ -234,4 +280,16 @@ final class KeyboardWatcher {
         guard kb.minX < contentFrame.maxX, kb.maxX > contentFrame.minX else { return 0 }
         return max(0, contentFrame.maxY - kb.minY)
     }
+
+    // MARK: Observation (written out instead of the @Observable macro, which made the
+    // compiler expand every property: too slow for Swift Playground on the iPad)
+    private let _observationRegistrar = ObservationRegistrar()
+    nonisolated func access<Member>(keyPath: KeyPath<KeyboardWatcher, Member>) {
+        _observationRegistrar.access(self, keyPath: keyPath)
+    }
+    nonisolated func withMutation<Member, MutationResult>(keyPath: KeyPath<KeyboardWatcher, Member>, _ mutation: () throws -> MutationResult) rethrows -> MutationResult {
+        try _observationRegistrar.withMutation(of: self, keyPath: keyPath, mutation)
+    }
 }
+
+extension KeyboardWatcher: Observation.Observable {}

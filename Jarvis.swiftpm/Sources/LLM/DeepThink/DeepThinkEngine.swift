@@ -5,7 +5,6 @@ import Observation
 /// runs entirely on the device with Kyora's own pure-Swift + Metal inference
 /// runtime (no MLX/C++ — Swift Playgrounds can build it). Downloaded once.
 @MainActor
-@Observable
 final class DeepThinkEngine: LanguageEngine {
     struct Variant: Equatable {
         let repo: String
@@ -18,9 +17,17 @@ final class DeepThinkEngine: LanguageEngine {
     static let small = Variant(repo: "mlx-community/Qwen3-1.7B-4bit", label: "Qwen3 1.7B", bytes: 980_000_000)
 
     let name = "Deep Think (local Qwen3)"
-    var statusText = "Not installed"
-    var progress: Double?
-    @ObservationIgnored private var runtime: Qwen3Runtime?
+    var statusText: String {
+        get { access(keyPath: \.statusText); return _statusText }
+        set { withMutation(keyPath: \.statusText) { _statusText = newValue } }
+    }
+    private var _statusText: String = "Not installed"
+    var progress: Double? {
+        get { access(keyPath: \.progress); return _progress }
+        set { withMutation(keyPath: \.progress) { _progress = newValue } }
+    }
+    private var _progress: Double?
+    private var runtime: Qwen3Runtime?
 
     var recommendedVariant: Variant { DeviceState.physicalMemoryGB >= 7.5 ? Self.large : Self.small }
     var isAvailable: Bool { runtime != nil }
@@ -115,4 +122,16 @@ final class DeepThinkEngine: LanguageEngine {
         let reply = ChatTemplate.stripMarkup(visible)
         return LLMResult(reply: reply, toolCalls: toolCalls, engineName: name)
     }
+
+    // MARK: Observation (written out instead of the @Observable macro, which made the
+    // compiler expand every property: too slow for Swift Playground on the iPad)
+    private let _observationRegistrar = ObservationRegistrar()
+    nonisolated func access<Member>(keyPath: KeyPath<DeepThinkEngine, Member>) {
+        _observationRegistrar.access(self, keyPath: keyPath)
+    }
+    nonisolated func withMutation<Member, MutationResult>(keyPath: KeyPath<DeepThinkEngine, Member>, _ mutation: () throws -> MutationResult) rethrows -> MutationResult {
+        try _observationRegistrar.withMutation(of: self, keyPath: keyPath, mutation)
+    }
 }
+
+extension DeepThinkEngine: Observation.Observable {}

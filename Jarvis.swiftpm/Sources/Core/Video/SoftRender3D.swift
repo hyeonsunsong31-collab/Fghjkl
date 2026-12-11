@@ -827,9 +827,9 @@ final class SoftRaster3D {
                         r += (t - r) * fade; g += (t - g) * fade; b += (t - b) * fade
                     }
                     let o: Int = i * 4
-                    out[o] = UInt8(Swift.min(Swift.max(r, 0), 1) * 255 + 0.5)
-                    out[o + 1] = UInt8(Swift.min(Swift.max(g, 0), 1) * 255 + 0.5)
-                    out[o + 2] = UInt8(Swift.min(Swift.max(b, 0), 1) * 255 + 0.5)
+                    out[o] = unitByte(r)
+                    out[o + 1] = unitByte(g)
+                    out[o + 2] = unitByte(b)
                     out[o + 3] = 255
                 }
             }

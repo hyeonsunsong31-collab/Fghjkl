@@ -9,16 +9,35 @@ import os
 /// score it in JavaScriptCore. Nothing is estimated, borrowed or written in by hand, and no
 /// cloud model is run, so no comparison with one is shown.
 @MainActor
-@Observable
 final class CodingStats {
     static let shared = CodingStats()
 
-    private(set) var history: [CodingBench.Run] = []
-    private(set) var running: Bool = false
-    private(set) var done: Int = 0
-    private(set) var current: String = ""
-    private(set) var message: String = ""
-    @ObservationIgnored private var job: Task<Void, Never>?
+    private(set) var history: [CodingBench.Run] {
+        get { access(keyPath: \.history); return _history }
+        set { withMutation(keyPath: \.history) { _history = newValue } }
+    }
+    private var _history: [CodingBench.Run] = []
+    private(set) var running: Bool {
+        get { access(keyPath: \.running); return _running }
+        set { withMutation(keyPath: \.running) { _running = newValue } }
+    }
+    private var _running: Bool = false
+    private(set) var done: Int {
+        get { access(keyPath: \.done); return _done }
+        set { withMutation(keyPath: \.done) { _done = newValue } }
+    }
+    private var _done: Int = 0
+    private(set) var current: String {
+        get { access(keyPath: \.current); return _current }
+        set { withMutation(keyPath: \.current) { _current = newValue } }
+    }
+    private var _current: String = ""
+    private(set) var message: String {
+        get { access(keyPath: \.message); return _message }
+        set { withMutation(keyPath: \.message) { _message = newValue } }
+    }
+    private var _message: String = ""
+    private var job: Task<Void, Never>?
 
     var last: CodingBench.Run? { history.last }
 
@@ -100,7 +119,19 @@ final class CodingStats {
         if let data = try? encoder.encode(history) { try? data.write(to: Self.file, options: .atomic) }
         Log.agent.info("Coding stats: \(run.passed)/\(run.total) passed on \(run.engine, privacy: .public)")
     }
+
+    // MARK: Observation (written out instead of the @Observable macro, which made the
+    // compiler expand every property: too slow for Swift Playground on the iPad)
+    private let _observationRegistrar = ObservationRegistrar()
+    nonisolated func access<Member>(keyPath: KeyPath<CodingStats, Member>) {
+        _observationRegistrar.access(self, keyPath: keyPath)
+    }
+    nonisolated func withMutation<Member, MutationResult>(keyPath: KeyPath<CodingStats, Member>, _ mutation: () throws -> MutationResult) rethrows -> MutationResult {
+        try _observationRegistrar.withMutation(of: self, keyPath: keyPath, mutation)
+    }
 }
+
+extension CodingStats: Observation.Observable {}
 
 /// The model calls and the JavaScript engine, off the main actor.
 enum BenchModel {

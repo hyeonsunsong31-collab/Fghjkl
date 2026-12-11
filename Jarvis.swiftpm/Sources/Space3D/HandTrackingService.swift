@@ -8,16 +8,31 @@ import Observation
 /// drag, pinch with both hands and spread/close them to scale, twist to rotate.
 /// Can be switched off by button or voice ("hand tracking off" / "손 인식 꺼").
 @MainActor
-@Observable
 final class HandTrackingService: NSObject {
-    var isRunning = false
-    var status = ""
+    var isRunning: Bool {
+        get { access(keyPath: \.isRunning); return _isRunning }
+        set { withMutation(keyPath: \.isRunning) { _isRunning = newValue } }
+    }
+    private var _isRunning: Bool = false
+    var status: String {
+        get { access(keyPath: \.status); return _status }
+        set { withMutation(keyPath: \.status) { _status = newValue } }
+    }
+    private var _status: String = ""
     /// Normalised (0…1, mirrored) fingertip points for the on-screen hand overlay.
-    var overlayPoints: [CGPoint] = []
-    var pinching = false
+    var overlayPoints: [CGPoint] {
+        get { access(keyPath: \.overlayPoints); return _overlayPoints }
+        set { withMutation(keyPath: \.overlayPoints) { _overlayPoints = newValue } }
+    }
+    private var _overlayPoints: [CGPoint] = []
+    var pinching: Bool {
+        get { access(keyPath: \.pinching); return _pinching }
+        set { withMutation(keyPath: \.pinching) { _pinching = newValue } }
+    }
+    private var _pinching: Bool = false
 
-    @ObservationIgnored var onEvents: (([HandGestureEvent]) -> Void)?
-    @ObservationIgnored private let processor = HandPoseProcessor()
+    var onEvents: (([HandGestureEvent]) -> Void)?
+    private let processor = HandPoseProcessor()
 
     /// Uses the shared camera (front), so it can run together with live vision.
     func start() async {
@@ -44,7 +59,11 @@ final class HandTrackingService: NSObject {
         onEvents?([.handsLost])
     }
 
-    private var interpreter = HandGestureInterpreter(mirrored: true)
+    private var interpreter: HandGestureInterpreter {
+        get { access(keyPath: \.interpreter); return _interpreter }
+        set { withMutation(keyPath: \.interpreter) { _interpreter = newValue } }
+    }
+    private var _interpreter: HandGestureInterpreter = HandGestureInterpreter(mirrored: true)
 
     private func handle(_ hands: [HandLandmarks], time: Double) {
         var points: [CGPoint] = []
@@ -63,7 +82,19 @@ final class HandTrackingService: NSObject {
         }
         if !events.isEmpty { onEvents?(events) }
     }
+
+    // MARK: Observation (written out instead of the @Observable macro, which made the
+    // compiler expand every property: too slow for Swift Playground on the iPad)
+    private let _observationRegistrar = ObservationRegistrar()
+    nonisolated func access<Member>(keyPath: KeyPath<HandTrackingService, Member>) {
+        _observationRegistrar.access(self, keyPath: keyPath)
+    }
+    nonisolated func withMutation<Member, MutationResult>(keyPath: KeyPath<HandTrackingService, Member>, _ mutation: () throws -> MutationResult) rethrows -> MutationResult {
+        try _observationRegistrar.withMutation(of: self, keyPath: keyPath, mutation)
+    }
 }
+
+extension HandTrackingService: Observation.Observable {}
 
 /// Runs Vision on camera frames off the main thread (frames come from `CameraHub`, already
 /// rotated upright).

@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import SwiftUI
 import UIKit
 import Photos
@@ -8,7 +9,6 @@ import os
 /// one ready for changes ("make it longer", "3D로 바꿔줘"), shows progress and a live preview,
 /// and keeps every video made in `Documents/Kyora/Videos` (visible in the Files app).
 @MainActor
-@Observable
 final class VideoStudio {
     static let shared = VideoStudio()
 
@@ -16,33 +16,85 @@ final class VideoStudio {
         case idle, working, done, failed, cancelled
     }
 
-    private(set) var phase: Phase = .idle
-    private(set) var stage: VideoProduction.Stage = .pictures
+    private(set) var phase: Phase {
+        get { access(keyPath: \.phase); return _phase }
+        set { withMutation(keyPath: \.phase) { _phase = newValue } }
+    }
+    private var _phase: Phase = .idle
+    private(set) var stage: VideoProduction.Stage {
+        get { access(keyPath: \.stage); return _stage }
+        set { withMutation(keyPath: \.stage) { _stage = newValue } }
+    }
+    private var _stage: VideoProduction.Stage = .pictures
     /// 0…1 over the whole job.
-    private(set) var progress: Double = 0
-    private(set) var preview: UIImage?
-    private(set) var brief: VideoBrief?
-    private(set) var plan: VideoPlan?
-    private(set) var storyboard: [String] = []
-    private(set) var current: VideoResult?
-    private(set) var history: [VideoResult] = []
-    private(set) var message: String = ""
-    private(set) var korean: Bool = false
-    private(set) var estimate: Double = 0
-    private(set) var startedAt: Date?
+    private(set) var progress: Double {
+        get { access(keyPath: \.progress); return _progress }
+        set { withMutation(keyPath: \.progress) { _progress = newValue } }
+    }
+    private var _progress: Double = 0
+    private(set) var preview: UIImage? {
+        get { access(keyPath: \.preview); return _preview }
+        set { withMutation(keyPath: \.preview) { _preview = newValue } }
+    }
+    private var _preview: UIImage?
+    private(set) var brief: VideoBrief? {
+        get { access(keyPath: \.brief); return _brief }
+        set { withMutation(keyPath: \.brief) { _brief = newValue } }
+    }
+    private var _brief: VideoBrief?
+    private(set) var plan: VideoPlan? {
+        get { access(keyPath: \.plan); return _plan }
+        set { withMutation(keyPath: \.plan) { _plan = newValue } }
+    }
+    private var _plan: VideoPlan?
+    private(set) var storyboard: [String] {
+        get { access(keyPath: \.storyboard); return _storyboard }
+        set { withMutation(keyPath: \.storyboard) { _storyboard = newValue } }
+    }
+    private var _storyboard: [String] = []
+    private(set) var current: VideoResult? {
+        get { access(keyPath: \.current); return _current }
+        set { withMutation(keyPath: \.current) { _current = newValue } }
+    }
+    private var _current: VideoResult?
+    private(set) var history: [VideoResult] {
+        get { access(keyPath: \.history); return _history }
+        set { withMutation(keyPath: \.history) { _history = newValue } }
+    }
+    private var _history: [VideoResult] = []
+    private(set) var message: String {
+        get { access(keyPath: \.message); return _message }
+        set { withMutation(keyPath: \.message) { _message = newValue } }
+    }
+    private var _message: String = ""
+    private(set) var korean: Bool {
+        get { access(keyPath: \.korean); return _korean }
+        set { withMutation(keyPath: \.korean) { _korean = newValue } }
+    }
+    private var _korean: Bool = false
+    private(set) var estimate: Double {
+        get { access(keyPath: \.estimate); return _estimate }
+        set { withMutation(keyPath: \.estimate) { _estimate = newValue } }
+    }
+    private var _estimate: Double = 0
+    private(set) var startedAt: Date? {
+        get { access(keyPath: \.startedAt); return _startedAt }
+        set { withMutation(keyPath: \.startedAt) { _startedAt = newValue } }
+    }
+    private var _startedAt: Date?
 
     /// Finished (result) or failed (nil): the sentence for the conversation, and whether to speak it.
-    @ObservationIgnored var onFinished: ((VideoResult?, String) -> Void)?
-    @ObservationIgnored private var task: Task<Void, Never>?
-    @ObservationIgnored private var photoSource: Bool = false
+    var onFinished: ((VideoResult?, String) -> Void)?
+    private var task: Task<Void, Never>?
+    private var photoSource: Bool = false
     /// Each job's number: a replaced job's late messages are ignored.
-    @ObservationIgnored private var jobID: Int = 0
+    private var jobID: Int = 0
 
     var isWorking: Bool { phase == .working }
     /// A video exists (or is being made) that changes can apply to.
     var hasVideo: Bool { brief != nil }
     /// When a video was last started, finished or chosen.
-    @ObservationIgnored private var lastActivity: Date?
+    private var lastActivity: Date?
 
     /// Whether a sentence without the word "video" may change the last video: while one is
     /// being made, with the studio open, or within half an hour of the last one.
@@ -279,4 +331,16 @@ final class VideoStudio {
             return korean ? "저장하지 못했습니다: \(error.localizedDescription)" : "It couldn't be saved: \(error.localizedDescription)"
         }
     }
+
+    // MARK: Observation (written out instead of the @Observable macro, which made the
+    // compiler expand every property: too slow for Swift Playground on the iPad)
+    private let _observationRegistrar = ObservationRegistrar()
+    nonisolated func access<Member>(keyPath: KeyPath<VideoStudio, Member>) {
+        _observationRegistrar.access(self, keyPath: keyPath)
+    }
+    nonisolated func withMutation<Member, MutationResult>(keyPath: KeyPath<VideoStudio, Member>, _ mutation: () throws -> MutationResult) rethrows -> MutationResult {
+        try _observationRegistrar.withMutation(of: self, keyPath: keyPath, mutation)
+    }
 }
+
+extension VideoStudio: Observation.Observable {}

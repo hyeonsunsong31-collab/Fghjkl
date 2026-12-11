@@ -8,15 +8,26 @@ import os
 /// dedicated web player, with library playback as an alternative. Controlled by
 /// voice or text: play / pause / resume / next / stop.
 @MainActor
-@Observable
 final class MusicService: NSObject, WKNavigationDelegate {
-    var nowPlaying: String?
-    var isPlaying = false
-    var lastQuery: String?
+    var nowPlaying: String? {
+        get { access(keyPath: \.nowPlaying); return _nowPlaying }
+        set { withMutation(keyPath: \.nowPlaying) { _nowPlaying = newValue } }
+    }
+    private var _nowPlaying: String?
+    var isPlaying: Bool {
+        get { access(keyPath: \.isPlaying); return _isPlaying }
+        set { withMutation(keyPath: \.isPlaying) { _isPlaying = newValue } }
+    }
+    private var _isPlaying: Bool = false
+    var lastQuery: String? {
+        get { access(keyPath: \.lastQuery); return _lastQuery }
+        set { withMutation(keyPath: \.lastQuery) { _lastQuery = newValue } }
+    }
+    private var _lastQuery: String?
 
-    @ObservationIgnored let webView: WKWebView
-    @ObservationIgnored private var resultIndex = 0
-    @ObservationIgnored private var loadContinuation: CheckedContinuation<Void, Never>?
+    let webView: WKWebView
+    private var resultIndex = 0
+    private var loadContinuation: CheckedContinuation<Void, Never>?
 
     override init() {
         let config = WKWebViewConfiguration()
@@ -60,7 +71,7 @@ final class MusicService: NSObject, WKNavigationDelegate {
         }
     }
 
-    @ObservationIgnored private var results: [YouTubeResults.Video] = []
+    private var results: [YouTubeResults.Video] = []
 
     /// Find the requested song on YouTube and play exactly that video.
     func play(query: String?) async -> (Bool, String) {
@@ -206,7 +217,19 @@ final class MusicService: NSObject, WKNavigationDelegate {
         isPlaying = true
         return (true, nowPlaying ?? query)
     }
+
+    // MARK: Observation (written out instead of the @Observable macro, which made the
+    // compiler expand every property: too slow for Swift Playground on the iPad)
+    private let _observationRegistrar = ObservationRegistrar()
+    nonisolated func access<Member>(keyPath: KeyPath<MusicService, Member>) {
+        _observationRegistrar.access(self, keyPath: keyPath)
+    }
+    nonisolated func withMutation<Member, MutationResult>(keyPath: KeyPath<MusicService, Member>, _ mutation: () throws -> MutationResult) rethrows -> MutationResult {
+        try _observationRegistrar.withMutation(of: self, keyPath: keyPath, mutation)
+    }
 }
+
+extension MusicService: Observation.Observable {}
 
 /// Small holographic mini-player that also keeps the web player in the view hierarchy.
 struct MusicPlayerHost: UIViewRepresentable {
