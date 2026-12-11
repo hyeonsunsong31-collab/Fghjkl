@@ -28,6 +28,15 @@ struct FrameStats: Equatable {
 /// flicker, and a soundtrack that is silent, too quiet or distorted. The app samples a
 /// few frames while it encodes and fixes what it can before handing the video over.
 enum VideoQuality {
+    /// Luma of an 8-bit pixel (typed steps: the one-line sum was slow to type-check).
+    @inline(__always)
+    static func luma(_ r: UInt8, _ g: UInt8, _ b: UInt8) -> Double {
+        let lr: Double = 0.2126 * Double(r)
+        let lg: Double = 0.7152 * Double(g)
+        let lb: Double = 0.0722 * Double(b)
+        return lr + lg + lb
+    }
+
     struct Issue: Equatable {
         enum Kind: String, Codable, CaseIterable {
             case badSize, blank, tooDark, tooBright, lowContrast, frozen, flicker
@@ -174,7 +183,10 @@ enum VideoQuality {
                         rgSq += rg * rg
                         ybSum += yb
                         ybSq += yb * yb
-                        let bin: Int = (Int(px[i]) >> 4) << 8 | (Int(px[i + 1]) >> 4) << 4 | (Int(px[i + 2]) >> 4)
+                        let hr: Int = Int(px[i]) >> 4
+                        let hg: Int = Int(px[i + 1]) >> 4
+                        let hb: Int = Int(px[i + 2]) >> 4
+                        let bin: Int = (hr << 8) | (hg << 4) | hb
                         hist[bin] += 1
                         if x + 1 < w && y + 1 < h {
                             let j: Int = i + 4
@@ -228,8 +240,8 @@ enum VideoQuality {
                     var x: Int = 0
                     while x < w {
                         let i: Int = (y * w + x) * 4
-                        let la: Double = 0.2126 * Double(pa[i]) + 0.7152 * Double(pa[i + 1]) + 0.0722 * Double(pa[i + 2])
-                        let lb: Double = 0.2126 * Double(pb[i]) + 0.7152 * Double(pb[i + 1]) + 0.0722 * Double(pb[i + 2])
+                        let la: Double = VideoQuality.luma(pa[i], pa[i + 1], pa[i + 2])
+                        let lb: Double = VideoQuality.luma(pb[i], pb[i + 1], pb[i + 2])
                         total += Swift.abs(la - lb)
                         n += 1
                         x += step

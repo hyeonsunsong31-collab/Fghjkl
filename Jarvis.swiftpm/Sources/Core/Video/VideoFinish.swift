@@ -132,17 +132,17 @@ enum VideoFinish {
                             let k01: Int = (sy1 * sw + sx0) * 3
                             let k11: Int = (sy1 * sw + sx1) * 3
                             if kTilt > 0.01 && sp.count > 0 {
-                                let br: Float = sp[k00] * a00 + sp[k10] * a10 + sp[k01] * a01 + sp[k11] * a11
-                                let bg: Float = sp[k00 + 1] * a00 + sp[k10 + 1] * a10 + sp[k01 + 1] * a01 + sp[k11 + 1] * a11
-                                let bb: Float = sp[k00 + 2] * a00 + sp[k10 + 2] * a10 + sp[k01 + 2] * a01 + sp[k11 + 2] * a11
+                                let br: Float = bilerp(sp, k00, k10, k01, k11, a00, a10, a01, a11)
+                                let bg: Float = bilerp(sp, k00 + 1, k10 + 1, k01 + 1, k11 + 1, a00, a10, a01, a11)
+                                let bb: Float = bilerp(sp, k00 + 2, k10 + 2, k01 + 2, k11 + 2, a00, a10, a01, a11)
                                 r += (br - r) * kTilt
                                 g += (bg - g) * kTilt
                                 b += (bb - b) * kTilt
                             }
                             if bloom > 0.001 && gp.count > 0 {
-                                let gr: Float = gp[k00] * a00 + gp[k10] * a10 + gp[k01] * a01 + gp[k11] * a11
-                                let gg: Float = gp[k00 + 1] * a00 + gp[k10 + 1] * a10 + gp[k01 + 1] * a01 + gp[k11 + 1] * a11
-                                let gb: Float = gp[k00 + 2] * a00 + gp[k10 + 2] * a10 + gp[k01 + 2] * a01 + gp[k11 + 2] * a11
+                                let gr: Float = bilerp(gp, k00, k10, k01, k11, a00, a10, a01, a11)
+                                let gg: Float = bilerp(gp, k00 + 1, k10 + 1, k01 + 1, k11 + 1, a00, a10, a01, a11)
+                                let gb: Float = bilerp(gp, k00 + 2, k10 + 2, k01 + 2, k11 + 2, a00, a10, a01, a11)
                                 r += gr * bloom
                                 g += gg * bloom
                                 b += gb * bloom
@@ -172,6 +172,15 @@ enum VideoFinish {
         }
     }
 
+    /// Bilinear blend of four samples (typed steps: the one-line sum was slow to type-check).
+    @inline(__always)
+    static func bilerp(_ p: UnsafeBufferPointer<Float>, _ k00: Int, _ k10: Int, _ k01: Int, _ k11: Int,
+                       _ a00: Float, _ a10: Float, _ a01: Float, _ a11: Float) -> Float {
+        let top: Float = p[k00] * a00 + p[k10] * a10
+        let bottom: Float = p[k01] * a01 + p[k11] * a11
+        return top + bottom
+    }
+
     /// Separable box blur of an RGB float picture.
     static func boxBlur(_ img: inout [Float], width w: Int, height h: Int, radius r: Int) {
         guard r > 0, w > 0, h > 0 else { return }
@@ -196,7 +205,10 @@ enum VideoFinish {
                             dst[(y * w + x) * 3 + c] = sum / span
                             let out: Int = Swift.min(Swift.max(x - r, 0), w - 1)
                             let inn: Int = Swift.min(Swift.max(x + r + 1, 0), w - 1)
-                            sum += src[(y * w + inn) * 3 + c] - src[(y * w + out) * 3 + c]
+                            let ai: Int = (y * w + inn) * 3 + c
+                            let ao: Int = (y * w + out) * 3 + c
+                            let step: Float = src[ai] - src[ao]
+                            sum += step
                             x += 1
                         }
                         c += 1
@@ -220,7 +232,10 @@ enum VideoFinish {
                             src[(y2 * w + x) * 3 + c] = sum / span
                             let out: Int = Swift.min(Swift.max(y2 - r, 0), h - 1)
                             let inn: Int = Swift.min(Swift.max(y2 + r + 1, 0), h - 1)
-                            sum += dst[(inn * w + x) * 3 + c] - dst[(out * w + x) * 3 + c]
+                            let bi: Int = (inn * w + x) * 3 + c
+                            let bo: Int = (out * w + x) * 3 + c
+                            let step: Float = dst[bi] - dst[bo]
+                            sum += step
                             y2 += 1
                         }
                         c += 1

@@ -591,7 +591,8 @@ final class PixelRenderer {
                 let fogB = fog.bytes
                 let fk: Int = Int(fogK * 256)
                 let ifk: Int = 256 - fk
-                let v: Int = ((Int((z / tileSize * 16).rounded(.down)) % 16) + 16) % 16
+                let vz: Double = (z / tileSize * 16).rounded(.down)
+                let v: Int = ((Int(vz) % 16) + 16) % 16
                 let footprint: Double = depth * 16 / (cam.focal * tileSize)
                 let mip: Int = Int(((footprint - 1.2) / 2.5).clamped(0, 0.9) * 256)
                 let imip: Int = 256 - mip
@@ -729,7 +730,8 @@ final class PixelRenderer {
                 let x: Double = (Double(c) + VideoRandom.hash(c, row * 13 + 4, seed)) * cell
                 let z: Double = (frame.lead?.pose.position.z ?? 0) + zBand
                 if z > cam.eye.z - 0.5 { continue }
-                out.append(Prop(sprite: choice.0, position: P3(x, 0, z), color: choice.2, size: choice.1, seed: UInt64(abs(c) * 7 + row)))
+                let propSeed: UInt64 = UInt64(abs(c) * 7 + row)
+                out.append(Prop(sprite: choice.0, position: P3(x, 0, z), color: choice.2, size: choice.1, seed: propSeed))
             }
         }
         return out

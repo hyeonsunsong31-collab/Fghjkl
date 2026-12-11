@@ -207,7 +207,10 @@ enum VoiceAnalyzer {
 
     // MARK: Building blocks
 
-    static let hamming: [Double] = (0..<frameLength).map { 0.54 - 0.46 * cos(2 * Double.pi * Double($0) / Double(frameLength - 1)) }
+    static let hamming: [Double] = (0..<frameLength).map { (i: Int) -> Double in
+        let phase: Double = 2 * Double.pi * Double(i) / Double(frameLength - 1)
+        return 0.54 - 0.46 * cos(phase)
+    }
 
     /// Triangular mel filters (80–7600 Hz) as sparse (bin, weight) lists.
     static let melBank: [[(Int, Double)]] = {

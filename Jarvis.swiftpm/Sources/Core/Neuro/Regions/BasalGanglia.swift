@@ -75,7 +75,10 @@ final class BasalGanglia {
         // untrained cortex (all scores equal) is neutral rather than additive.
         let raw = IntentClass.allCases.map { intents[$0] ?? 0 }
         let peak = raw.max() ?? 0
-        let exps = raw.map { Float(exp(Double(5 * ($0 - peak)))) }
+        let exps: [Float] = raw.map { (v: Float) -> Float in
+            let x: Double = Double(5 * (v - peak))
+            return Float(exp(x))
+        }
         let total = exps.reduce(0, +)
         for e in exps { f.append(e / total) }
         return f

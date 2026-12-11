@@ -178,8 +178,11 @@ final class VideoCompositor {
     /// The sky of a 3D frame: gradient, sun glow, clouds and light shafts worked out at low
     /// resolution (they are soft), then stars, sun and moon drawn crisp.
     func drawSky(in ctx: CGContext, camera: Camera3D, light: Light3D, look: Look3D, exposure: Float, seed: UInt64) {
+        // Small typed steps throughout: the one-piece version was among the slowest code for the
+        // compiler to type-check (Swift Playground on the iPad stops at a time limit).
         let lw: Int = 128
-        let lh: Int = Swift.max(8, Int((Double(lw) * Double(height) / Double(width)).rounded()))
+        let ratio: Double = Double(height) / Double(width)
+        let lh: Int = Swift.max(8, Int((Double(lw) * ratio).rounded()))
         var soft: Light3D = light
         soft.stars = 0
         let raster = SoftRaster3D(width: lw, height: lh, camera: camera, light: soft, look: look)
@@ -188,67 +191,101 @@ final class VideoCompositor {
         let n: Int = lw * lh
         var i: Int = 0
         while i < n {
-            var r: Float = raster.rgb[i * 3] * exposure
-            var g: Float = raster.rgb[i * 3 + 1] * exposure
-            var b: Float = raster.rgb[i * 3 + 2] * exposure
-            if light.linear {
-                r = powf(SoftRaster3D.filmic(r), 1 / 2.2)
-                g = powf(SoftRaster3D.filmic(g), 1 / 2.2)
-                b = powf(SoftRaster3D.filmic(b), 1 / 2.2)
-            } else {
-                r = SoftRaster3D.shoulder(r)
-                g = SoftRaster3D.shoulder(g)
-                b = SoftRaster3D.shoulder(b)
-            }
-            img.rgba[i * 4] = UInt8(Swift.min(Swift.max(r, 0), 1) * 255)
-            img.rgba[i * 4 + 1] = UInt8(Swift.min(Swift.max(g, 0), 1) * 255)
-            img.rgba[i * 4 + 2] = UInt8(Swift.min(Swift.max(b, 0), 1) * 255)
-            img.rgba[i * 4 + 3] = 255
+            let r: Float = Self.skyTone(raster.rgb[i * 3] * exposure, linear: light.linear)
+            let g: Float = Self.skyTone(raster.rgb[i * 3 + 1] * exposure, linear: light.linear)
+            let b: Float = Self.skyTone(raster.rgb[i * 3 + 2] * exposure, linear: light.linear)
+            let o: Int = i * 4
+            img.rgba[o] = Self.skyByte(r)
+            img.rgba[o + 1] = Self.skyByte(g)
+            img.rgba[o + 2] = Self.skyByte(b)
+            img.rgba[o + 3] = 255
             i += 1
         }
         if let sky = Self.cgImage(img) {
             ctx.interpolationQuality = .high
             UIImage(cgImage: sky).draw(in: CGRect(x: 0, y: 0, width: width, height: height))
         }
-        let unit: CGFloat = CGFloat(height) / 720
-        // Stars fixed in the sky, so they stay put while the camera moves.
-        if light.stars > 0.01 {
-            let count: Int = Int(420 * light.stars)
-            for k in 0..<count {
-                let y: Double = VideoRandom.hash(k, 1, seed &+ 77) * 1.05 - 0.05
-                let a: Double = VideoRandom.hash(k, 2, seed &+ 77) * Double.pi * 2
-                let flat: Double = (1 - y * y).squareRoot()
-                let d = SIMD3<Float>(Float(cos(a) * flat), Float(y), Float(sin(a) * flat))
-                let far: SIMD3<Float> = camera.eye + d * 900
-                guard let p = camera.project(far, width: width, height: height) else { continue }
-                if p.x < 0 || p.y < 0 || p.x >= Float(width) || p.y >= Float(height) { continue }
-                let brightness: CGFloat = CGFloat((0.3 + 0.7 * VideoRandom.hash(k, 3, seed &+ 77)) * Double(light.stars))
-                let size: CGFloat = (VideoRandom.hash(k, 4, seed &+ 77) > 0.85 ? 2.2 : 1.4) * unit
-                ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 0.95, alpha: Swift.min(brightness, 1)))
-                ctx.fillEllipse(in: CGRect(x: CGFloat(p.x) - size / 2, y: CGFloat(p.y) - size / 2, width: size, height: size))
-            }
-        }
+        if light.stars > 0.01 { drawStars(in: ctx, camera: camera, light: light, seed: seed) }
         let focal: CGFloat = CGFloat(camera.focal(height: height))
-        if light.showSun, let p = camera.project(camera.eye + light.toSun * 900, width: width, height: height) {
-            let r: CGFloat = focal * 0.034
-            var sun: SIMD3<Float> = light.sun * 1.6 + SIMD3<Float>(repeating: 0.4)
-            let peak: Float = Swift.max(sun.x, Swift.max(sun.y, sun.z))
-            if peak > 1 { sun = sun / peak }
-            ctx.setFillColor(CGColor(srgbRed: CGFloat(sun.x), green: CGFloat(sun.y), blue: CGFloat(sun.z), alpha: 1))
-            ctx.fillEllipse(in: CGRect(x: CGFloat(p.x) - r, y: CGFloat(p.y) - r, width: r * 2, height: r * 2))
+        if light.showSun { drawSun(in: ctx, camera: camera, light: light, focal: focal) }
+        if light.showMoon && !light.showSun { drawMoon(in: ctx, camera: camera, focal: focal) }
+    }
+
+    /// One sky channel to display brightness (filmic curve for linear light, else a shoulder).
+    private static func skyTone(_ v: Float, linear: Bool) -> Float {
+        if linear {
+            let f: Float = SoftRaster3D.filmic(v)
+            return powf(f, 1 / 2.2)
         }
-        if light.showMoon && !light.showSun {
-            let m = SIMD3<Float>(-0.45, 0.42, -0.79)
-            let len: Float = (m.x * m.x + m.y * m.y + m.z * m.z).squareRoot()
-            if let p = camera.project(camera.eye + m / len * 900, width: width, height: height) {
-                let r: CGFloat = focal * 0.04
-                ctx.setFillColor(CGColor(srgbRed: 0.95, green: 0.95, blue: 0.88, alpha: 1))
-                ctx.fillEllipse(in: CGRect(x: CGFloat(p.x) - r, y: CGFloat(p.y) - r, width: r * 2, height: r * 2))
-                ctx.setFillColor(CGColor(srgbRed: 0.82, green: 0.82, blue: 0.76, alpha: 1))
-                ctx.fillEllipse(in: CGRect(x: CGFloat(p.x) - r * 0.45, y: CGFloat(p.y) - r * 0.3, width: r * 0.42, height: r * 0.42))
-                ctx.fillEllipse(in: CGRect(x: CGFloat(p.x) + r * 0.15, y: CGFloat(p.y) + r * 0.2, width: r * 0.3, height: r * 0.3))
-            }
+        return SoftRaster3D.shoulder(v)
+    }
+
+    /// 0…1 to a byte (truncated, as the sky always was).
+    private static func skyByte(_ v: Float) -> UInt8 {
+        let c: Float = Swift.min(Swift.max(v, 0), 1)
+        return UInt8(c * 255)
+    }
+
+    /// A filled circle of radius `r` around (x, y).
+    private func dot(_ ctx: CGContext, x: CGFloat, y: CGFloat, r: CGFloat) {
+        let d: CGFloat = r * 2
+        ctx.fillEllipse(in: CGRect(x: x - r, y: y - r, width: d, height: d))
+    }
+
+    /// Stars fixed in the sky, so they stay put while the camera moves.
+    private func drawStars(in ctx: CGContext, camera: Camera3D, light: Light3D, seed: UInt64) {
+        let unit: CGFloat = CGFloat(height) / 720
+        let count: Int = Int(420 * light.stars)
+        let starSeed: UInt64 = seed &+ 77
+        let w: Float = Float(width)
+        let h: Float = Float(height)
+        for k in 0..<count {
+            let y: Double = VideoRandom.hash(k, 1, starSeed) * 1.05 - 0.05
+            let a: Double = VideoRandom.hash(k, 2, starSeed) * Double.pi * 2
+            let flat: Double = (1 - y * y).squareRoot()
+            let dx: Float = Float(cos(a) * flat)
+            let dz: Float = Float(sin(a) * flat)
+            let d: SIMD3<Float> = SIMD3<Float>(dx, Float(y), dz)
+            let far: SIMD3<Float> = camera.eye + d * 900
+            guard let p = camera.project(far, width: width, height: height) else { continue }
+            if p.x < 0 || p.y < 0 || p.x >= w || p.y >= h { continue }
+            let glow: Double = 0.3 + 0.7 * VideoRandom.hash(k, 3, starSeed)
+            let brightness: CGFloat = CGFloat(glow * Double(light.stars))
+            let big: Bool = VideoRandom.hash(k, 4, starSeed) > 0.85
+            let base: CGFloat = big ? 2.2 : 1.4
+            let size: CGFloat = base * unit
+            ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 0.95, alpha: Swift.min(brightness, 1)))
+            dot(ctx, x: CGFloat(p.x), y: CGFloat(p.y), r: size / 2)
         }
+    }
+
+    private func drawSun(in ctx: CGContext, camera: Camera3D, light: Light3D, focal: CGFloat) {
+        let far: SIMD3<Float> = camera.eye + light.toSun * 900
+        guard let p = camera.project(far, width: width, height: height) else { return }
+        let r: CGFloat = focal * 0.034
+        let lift: SIMD3<Float> = SIMD3<Float>(repeating: 0.4)
+        var sun: SIMD3<Float> = light.sun * 1.6 + lift
+        let peak: Float = Swift.max(sun.x, Swift.max(sun.y, sun.z))
+        if peak > 1 { sun = sun / peak }
+        ctx.setFillColor(CGColor(srgbRed: CGFloat(sun.x), green: CGFloat(sun.y), blue: CGFloat(sun.z), alpha: 1))
+        dot(ctx, x: CGFloat(p.x), y: CGFloat(p.y), r: r)
+    }
+
+    private func drawMoon(in ctx: CGContext, camera: Camera3D, focal: CGFloat) {
+        let m: SIMD3<Float> = SIMD3<Float>(-0.45, 0.42, -0.79)
+        let len: Float = (m.x * m.x + m.y * m.y + m.z * m.z).squareRoot()
+        let far: SIMD3<Float> = camera.eye + m / len * 900
+        guard let p = camera.project(far, width: width, height: height) else { return }
+        let r: CGFloat = focal * 0.04
+        let x: CGFloat = CGFloat(p.x)
+        let y: CGFloat = CGFloat(p.y)
+        ctx.setFillColor(CGColor(srgbRed: 0.95, green: 0.95, blue: 0.88, alpha: 1))
+        dot(ctx, x: x, y: y, r: r)
+        ctx.setFillColor(CGColor(srgbRed: 0.82, green: 0.82, blue: 0.76, alpha: 1))
+        let r1: CGFloat = r * 0.21
+        let r2: CGFloat = r * 0.15
+        dot(ctx, x: x - r * 0.45 + r1, y: y - r * 0.3 + r1, r: r1)
+        dot(ctx, x: x + r * 0.15 + r2, y: y + r * 0.2 + r2, r: r2)
     }
 
     // MARK: Camera finish
