@@ -205,6 +205,9 @@ export const SelfCheck = {
       } else if (c.runtime && c.runtime.llama.ready && c.runtime.backend === 'CPU') {
         items.push(item('warning', ko ? `GPU가 있지만 언어 모델이 CPU로 작동합니다 (${name}) — 그래픽 드라이버를 최신으로 업데이트해 주십시오`
           : `There is a GPU, but the language model runs on the CPU (${name}) — please update the graphics driver`));
+      } else if (c.runtime && c.runtime.llama.ready && c.runtime.backend !== 'CUDA 12' && [...(c.runtime.engineFailures?.keys() ?? [])].some((b) => /[\\/]cuda12[\\/]/i.test(b))) {
+        items.push(item('warning', ko ? `CUDA 엔진이 이 PC에서 작동하지 않아 언어 모델이 ${c.runtime.backend}(으)로 작동합니다 (${name}${memory}) — 그래픽 드라이버를 최신으로 업데이트하면 더 빨라집니다`
+          : `The CUDA engine did not work on this PC, so the language model runs on ${c.runtime.backend} (${name}${memory}) — updating the graphics driver makes it faster`));
       } else {
         items.push(item('ok', `GPU: ${name}${memory}${heat}`));
       }

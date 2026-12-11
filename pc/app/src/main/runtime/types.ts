@@ -13,6 +13,8 @@ export interface LocalRuntime {
   readonly recogniserModel: string | null;
   /** Where llama.cpp runs: "CUDA 12", "Vulkan" or "CPU". */
   readonly backend: string;
+  /** Engines passed over in this session because they failed on this PC (binary → why). */
+  readonly engineFailures?: ReadonlyMap<string, string>;
   /** The folder holding the runtimes and models (for the free-space check). */
   readonly modelsDirectory: string;
   /** Start a server again that stopped or failed; true once it is running again. */

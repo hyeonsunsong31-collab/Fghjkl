@@ -4,6 +4,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { Log } from '../support/log';
 import { freePort, helpFlags } from '../support/net';
+import { readyOrNot } from '../support/serverReady';
 
 export interface LlamaConfig {
   binary: string;
@@ -33,17 +34,37 @@ export class LlamaServerError extends Error {
   }
 }
 
+export interface Device { name: string; description: string; totalMiB: number; freeMiB: number }
 
-/** One llama-server process. Emits 'status' (text) whenever its state changes. */
+/** The devices `llama-server --list-devices` printed ("  CUDA0: NVIDIA GeForce RTX 4060 Laptop GPU
+ *  (8188 MiB, 7027 MiB free)", or "  (none)"); null when the output has no device list. */
+export function parseDeviceList(out: string): Device[] | null {
+  const lines = out.split(/\r?\n/);
+  const start = lines.findIndex((l) => l.trim() === 'Available devices:');
+  if (start < 0) return null;
+  const devices: Device[] = [];
+  for (const line of lines.slice(start + 1)) {
+    const m = /^\s+([^\s:]+):\s+(.*?)\s+\((\d+) MiB, (\d+) MiB free\)\s*$/.exec(line);
+    if (m) devices.push({ name: m[1], description: m[2], totalMiB: Number(m[3]), freeMiB: Number(m[4]) });
+  }
+  return devices;
+}
+
+/** One llama-server process. Emits 'status' (text) whenever its state changes, 'launch' when a start
+ *  attempt begins, and 'gave-up' (why) when it keeps failing: the runtime then tries another engine. */
 export class LlamaServer extends EventEmitter {
   private proc?: ChildProcess;
   private port = 0;
   private config?: LlamaConfig;
   private stopping = false;
   private crashes: number[] = [];
+  /** Exits in a row before the model finished loading. */
+  private loadFailures = 0;
   private startPromise?: Promise<void>;
   status = 'stopped';
   ready = false;
+  /** A restart, or a switch to another engine, is on its way. */
+  retrying = false;
   /** Measured generation speed (exponential average over requests), tokens per second. */
   tokensPerSecond = 0;
   promptTokensPerSecond = 0;
@@ -51,6 +72,7 @@ export class LlamaServer extends EventEmitter {
 
   get baseURL(): string { return `http://127.0.0.1:${this.port}`; }
   get currentConfig(): LlamaConfig | undefined { return this.config; }
+  get starting(): Promise<void> | undefined { return this.startPromise; }
   /** The loaded model reads pictures (a vision projector is loaded with it). */
   get canSee(): boolean { return !!this.config?.mmproj; }
 
@@ -91,10 +113,34 @@ export class LlamaServer extends EventEmitter {
     return a;
   }
 
+  /** The GPUs (and other offload devices) this build can use, from `--list-devices`: a CUDA build
+   *  without a working driver lists none and would run on the CPU. Null when the build can't say. */
+  static async listDevices(binary: string): Promise<Device[] | null> {
+    if (!(await LlamaServer.capabilities(binary)).has('--list-devices')) return null;
+    return new Promise((resolve) => {
+      let out = '';
+      const p = spawn(binary, ['--list-devices'], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      p.stdout?.on('data', (d) => { out += d; });
+      p.stderr?.on('data', (d) => { out += d; });
+      const t = setTimeout(() => { p.kill(); resolve(null); }, 30_000);
+      p.on('close', () => { clearTimeout(t); resolve(parseDeviceList(out)); });
+      p.on('error', () => { clearTimeout(t); resolve(null); });
+    });
+  }
+
+  /** Start with a configuration (a fresh start: earlier failures are forgotten). */
   start(config: LlamaConfig, timeoutMs = 240_000): Promise<void> {
+    this.crashes = [];
+    this.loadFailures = 0;
+    return this.attempt(config, timeoutMs);
+  }
+
+  private attempt(config: LlamaConfig, timeoutMs = 240_000): Promise<void> {
     this.config = config;
     this.stopping = false;
+    this.retrying = false;
     this.startPromise = this.launch(timeoutMs);
+    this.emit('launch');
     return this.startPromise;
   }
 
@@ -108,6 +154,7 @@ export class LlamaServer extends EventEmitter {
     Log.llm.info(`llama-server ${args.map((x) => (x.includes(' ') ? `"${x}"` : x)).join(' ')}`);
     const proc = spawn(c.binary, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     this.proc = proc;
+    let becameReady = false;
     const onOutput = (d: Buffer) => { this.logTail = (this.logTail + d.toString('utf8')).slice(-12_000); };
     proc.stdout?.on('data', onOutput);
     proc.stderr?.on('data', onOutput);
@@ -122,7 +169,16 @@ export class LlamaServer extends EventEmitter {
       const now = Date.now();
       this.crashes = this.crashes.filter((t) => now - t < 300_000);
       this.crashes.push(now);
-      if (this.crashes.length <= 3) setTimeout(() => { if (!this.stopping && this.config) void this.start(this.config).catch(() => {}); }, 2000);
+      this.loadFailures = becameReady ? 0 : this.loadFailures + 1;
+      // The same failure twice while loading, or four crashes in five minutes: this engine does not
+      // work on this PC (a driver, a missing library): the runtime moves to the next one.
+      if (this.loadFailures >= 2 || this.crashes.length > 3) {
+        this.retrying = this.listenerCount('gave-up') > 0;
+        this.emit('gave-up', becameReady ? `it stopped ${this.crashes.length} times in five minutes` : `it stopped twice while loading (exit ${code ?? signal})`, c.binary);
+        return;
+      }
+      this.retrying = true;
+      setTimeout(() => { if (!this.stopping && this.config) void this.attempt(this.config).catch(() => {}); }, 2000);
     });
     proc.on('error', (e) => Log.llm.error(`llama-server failed to start: ${e.message}`));
 
@@ -136,6 +192,8 @@ export class LlamaServer extends EventEmitter {
         const r = await fetch(`${this.baseURL}/health`, { signal: AbortSignal.timeout(2000) });
         if (r.ok) {
           this.ready = true;
+          becameReady = true;
+          this.loadFailures = 0;
           this.setStatus(`ready ${c.label}`);
           Log.llm.info(`llama-server ready (${c.label}) on port ${this.port}`);
           return;
@@ -147,14 +205,14 @@ export class LlamaServer extends EventEmitter {
     throw new LlamaServerError(`llama-server did not become ready in ${Math.round(timeoutMs / 1000)} s`);
   }
 
-  async whenReady(): Promise<boolean> {
-    if (this.ready) return true;
-    try { await this.startPromise; } catch { return false; }
-    return this.ready;
+  /** Ready, or once loading ends (following a restart after a crash, or a switch to another engine). */
+  whenReady(timeoutMs = 600_000): Promise<boolean> {
+    return readyOrNot(this, timeoutMs);
   }
 
   async stop(): Promise<void> {
     this.stopping = true;
+    this.retrying = false;
     const proc = this.proc;
     if (!proc) return;
     await new Promise<void>((resolve) => {

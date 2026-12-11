@@ -324,7 +324,10 @@ export class SpeechInputService {
   /** The recogniser (whisper-server) is loaded and answering, and what it is doing. */
   get recogniserReady(): boolean { return this.whisper.ready; }
   get recogniserStatus(): string { return this.whisper.status; }
-  get recogniserOnGPU(): boolean | null { return this.whisper.currentConfig ? this.whisper.currentConfig.gpu : null; }
+  get recogniserOnGPU(): boolean | null {
+    // A GPU build that found no GPU runs on the CPU.
+    return this.whisper.currentConfig ? this.whisper.currentConfig.gpu && this.whisper.gpuDevice !== null : null;
+  }
 
   /** Echo cancellation is on for the running microphone. */
   get voiceProcessingEnabled(): boolean { return this.mic.isCapturing && this.mic.echoCancellation; }
@@ -903,7 +906,7 @@ export class SpeechInputService {
 
   /** The recogniser, for the input check. */
   get diagnosticsSummary(): string {
-    const parts = [`whisper (${this.whisper.currentConfig?.label ?? 'not configured'})`, this.whisper.status];
+    const parts = [`whisper (${this.whisper.label || 'not configured'})`, this.whisper.status];
     const cfg = this.whisper.currentConfig;
     if (cfg) parts.push(cfg.gpu ? 'GPU' : 'CPU');
     const expected = this.whisper.expectedSeconds(3);

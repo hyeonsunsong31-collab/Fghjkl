@@ -9,6 +9,7 @@ import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import { Log } from '../support/log';
 import { freePort, helpFlags } from '../support/net';
+import { readyOrNot } from '../support/serverReady';
 
 export interface WhisperConfig {
   binary: string;
@@ -119,17 +120,33 @@ export function lastLines(text: string, n: number): string {
   return text.split(/\r?\n/).filter((l) => l.trim() && !/^whisper_(vad_)?init|^whisper_model_load|^whisper_backend_init|: +(n_|encoder_|decoder_|lstm_|final_conv)/.test(l)).slice(-n).join('\n');
 }
 
-/** One whisper-server process. Emits 'status' (text) whenever its state changes. */
+/** What whisper.cpp says about its GPU while loading: "whisper_backend_init_gpu: using CUDA0 backend"
+ *  or "…: no GPU found" (a GPU build that found none runs on the CPU). Undefined for other lines. */
+export function gpuLine(line: string): string | null | undefined {
+  const used = /whisper_backend_init_gpu: using (\S+) backend/.exec(line);
+  if (used) return used[1];
+  if (/whisper_backend_init_gpu: no GPU found/.test(line)) return null;
+  return undefined;
+}
+
+/** One whisper-server process. Emits 'status' (text) whenever its state changes, 'launch' when a
+ *  start attempt begins, and 'gave-up' (why) when it keeps failing: the runtime then tries another engine. */
 export class WhisperServer extends EventEmitter {
   private proc?: ChildProcess;
   private port = 0;
   private config?: WhisperConfig;
   private stopping = false;
   private crashes: number[] = [];
+  /** Exits in a row before the server was ready. */
+  private loadFailures = 0;
   private startPromise?: Promise<void>;
   private caps = new Set<string>();
   status = 'stopped';
   ready = false;
+  /** A restart, or a switch to another engine, is on its way. */
+  retrying = false;
+  /** The GPU the server runs on ("CUDA0"), null when a GPU build found none, undefined before it says. */
+  gpuDevice: string | null | undefined;
   logTail = '';
   /** Exponential averages of the inference time and of the audio length per request. */
   private elapsedAverage = 0;
@@ -139,6 +156,13 @@ export class WhisperServer extends EventEmitter {
 
   get baseURL(): string { return `http://127.0.0.1:${this.port}`; }
   get currentConfig(): WhisperConfig | undefined { return this.config; }
+  get starting(): Promise<void> | undefined { return this.startPromise; }
+  /** The configuration's label, corrected when its GPU build found no GPU. */
+  get label(): string {
+    const c = this.config;
+    if (!c) return '';
+    return c.gpu && this.gpuDevice === null ? c.label.replace(/ · GPU$/, '') + ' · CPU (no GPU found)' : c.label;
+  }
 
   private setStatus(s: string) { this.status = s; this.emit('status', s); }
   /** No speech model on disk yet (before the first-boot download): the HUD says so instead of "loading". */
@@ -169,10 +193,19 @@ export class WhisperServer extends EventEmitter {
     return a;
   }
 
+  /** Start with a configuration (a fresh start: earlier failures are forgotten). */
   start(config: WhisperConfig, timeoutMs = 120_000): Promise<void> {
+    this.crashes = [];
+    this.loadFailures = 0;
+    return this.attempt(config, timeoutMs);
+  }
+
+  private attempt(config: WhisperConfig, timeoutMs = 120_000): Promise<void> {
     this.config = config;
     this.stopping = false;
+    this.retrying = false;
     this.startPromise = this.launch(timeoutMs);
+    this.emit('launch');
     return this.startPromise;
   }
 
@@ -180,6 +213,7 @@ export class WhisperServer extends EventEmitter {
     const c = this.config!;
     this.port = await freePort();
     this.ready = false;
+    this.gpuDevice = undefined;
     this.setStatus(`loading ${c.label}`);
     this.caps = await WhisperServer.capabilities(c.binary);
     const args = WhisperServer.args(c, this.port, this.caps);
@@ -189,7 +223,22 @@ export class WhisperServer extends EventEmitter {
     const env = c.extraPath?.length ? { ...process.env, [pathKey]: [...c.extraPath, process.env[pathKey] ?? ''].join(path.delimiter) } : process.env;
     const proc = spawn(c.binary, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env });
     this.proc = proc;
-    const onOutput = (d: Buffer) => { this.logTail = (this.logTail + d.toString('utf8')).slice(-12_000); };
+    let becameReady = false;
+    let partial = '';
+    const onOutput = (d: Buffer) => {
+      const text = d.toString('utf8');
+      this.logTail = (this.logTail + text).slice(-12_000);
+      if (this.gpuDevice !== undefined || !c.gpu) return;
+      const lines = (partial + text).split('\n');
+      partial = lines.pop()!.slice(-2000);
+      for (const line of lines) {
+        const gpu = gpuLine(line);
+        if (gpu === undefined) continue;
+        this.gpuDevice = gpu;
+        if (gpu === null) Log.voice.warn('whisper-server: its GPU build found no GPU and runs on the CPU (the graphics driver may need an update)');
+        break;
+      }
+    };
     proc.stdout?.on('data', onOutput);
     proc.stderr?.on('data', onOutput);
     proc.on('exit', (code, signal) => {
@@ -202,7 +251,16 @@ export class WhisperServer extends EventEmitter {
       const now = Date.now();
       this.crashes = this.crashes.filter((t) => now - t < 300_000);
       this.crashes.push(now);
-      if (this.crashes.length <= 3) setTimeout(() => { if (!this.stopping && this.config) void this.start(this.config).catch(() => {}); }, 1500);
+      this.loadFailures = becameReady ? 0 : this.loadFailures + 1;
+      // The same failure twice before it was ready, or four crashes in five minutes: this build does
+      // not work on this PC: the runtime moves to the next one (the CPU build after the GPU one).
+      if (this.loadFailures >= 2 || this.crashes.length > 3) {
+        this.retrying = this.listenerCount('gave-up') > 0;
+        this.emit('gave-up', becameReady ? `it stopped ${this.crashes.length} times in five minutes` : `it stopped twice while starting (exit ${code ?? signal})`, c.binary);
+        return;
+      }
+      this.retrying = true;
+      setTimeout(() => { if (!this.stopping && this.config) void this.attempt(this.config).catch(() => {}); }, 1500);
     });
     proc.on('error', (e) => Log.voice.error(`whisper-server failed to start: ${e.message}`));
 
@@ -225,8 +283,10 @@ export class WhisperServer extends EventEmitter {
           }
           if (this.proc !== proc) throw new WhisperError(`whisper-server stopped on its first request: ${this.logTail.slice(-600)}`);
           this.ready = true;
-          this.setStatus(`ready ${c.label}`);
-          Log.voice.info(`whisper-server ready (${c.label}) on port ${this.port}${this.requests ? `, first pass ${this.elapsedAverage.toFixed(2)} s` : ''}`);
+          becameReady = true;
+          this.loadFailures = 0;
+          this.setStatus(`ready ${this.label}`);
+          Log.voice.info(`whisper-server ready (${this.label}) on port ${this.port}${this.requests ? `, first pass ${this.elapsedAverage.toFixed(2)} s` : ''}`);
           return;
         }
       } catch { /* not listening yet */ }
@@ -236,17 +296,14 @@ export class WhisperServer extends EventEmitter {
     throw new WhisperError(`whisper-server did not become ready in ${Math.round(timeoutMs / 1000)} s`);
   }
 
-  async whenReady(timeoutMs = 15_000): Promise<boolean> {
-    if (this.ready) return true;
-    if (!this.startPromise) return false;
-    try {
-      await Promise.race([this.startPromise, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), timeoutMs))]);
-    } catch { return this.ready; }
-    return this.ready;
+  /** Ready, or once starting ends (following a restart after a crash, or a switch to the CPU build). */
+  whenReady(timeoutMs = 15_000): Promise<boolean> {
+    return readyOrNot(this, timeoutMs);
   }
 
   async stop(): Promise<void> {
     this.stopping = true;
+    this.retrying = false;
     const proc = this.proc;
     if (!proc) return;
     await new Promise<void>((resolve) => {

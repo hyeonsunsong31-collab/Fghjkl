@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { LlamaServer, type LlamaConfig } from '../llm/LlamaServer';
+import { LlamaServer, type Device, type LlamaConfig } from '../llm/LlamaServer';
 import { WhisperServer, type WhisperConfig } from '../voice/WhisperServer';
 import { binDir, modelsDir } from '../paths';
 import { Defaults } from '../support/Defaults';
@@ -57,13 +57,33 @@ export class ModelManager implements LocalRuntime {
   private llamaConfig?: LlamaConfig;
   private whisperConfig?: WhisperConfig;
   private started = false;
+  /** Engines that failed on this PC in this session (binary → why): discover() passes over them.
+   *  Each start of Kyora tries the best engine again (a driver update may have fixed it). */
+  private readonly failedEngines = new Map<string, string>();
+  /** The devices each llama.cpp GPU build sees (its --list-devices), asked once per session. */
+  private readonly deviceLists = new Map<string, Promise<Device[] | null>>();
+
+  constructor() {
+    this.llama.on('gave-up', (why: string, binary: string) => this.nextEngine('llama', why, binary));
+    this.whisper.on('gave-up', (why: string, binary: string) => this.nextEngine('whisper', why, binary));
+  }
+
+  /** Why an engine was passed over in this session, by binary (the self-check reports it). */
+  get engineFailures(): ReadonlyMap<string, string> { return this.failedEngines; }
 
   /** What is installed, as configurations (null where the server or its model is missing). */
   async discover(): Promise<{ llama: LlamaConfig | null; whisper: WhisperConfig | null }> {
     const nvidia = await hasNvidiaGPU();
     const backends: [string, string][] = nvidia ? [['cuda12', 'CUDA 12'], ['vulkan', 'Vulkan'], ['cpu', 'CPU']] : [['vulkan', 'Vulkan'], ['cpu', 'CPU']];
     let llama: LlamaConfig | null = null;
-    const llamaBackend = backends.find(([dir]) => exists(path.join(binDir, 'llama', dir, `llama-server${exe}`)));
+    let llamaBackend: [string, string] | undefined;
+    for (const backend of backends) {
+      const binary = path.join(binDir, 'llama', backend[0], `llama-server${exe}`);
+      if (!exists(binary) || this.failedEngines.has(binary)) continue;
+      if (backend[0] !== 'cpu' && !(await this.seesGPU(binary, backend))) continue;
+      llamaBackend = backend;
+      break;
+    }
     const eco = Defaults.bool('KyoraEcoModel');
     const models = files(path.join(modelsDir, eco ? 'llm-eco' : 'llm'), /\.gguf$/i).filter((f) => !/mmproj/i.test(path.basename(f)));
     const model = models[0] ?? files(path.join(modelsDir, eco ? 'llm' : 'llm-eco'), /\.gguf$/i).filter((f) => !/mmproj/i.test(path.basename(f)))[0];
@@ -91,7 +111,9 @@ export class ModelManager implements LocalRuntime {
     const whisperBackends: [string, boolean][] = nvidia ? [['cuda', true], ['cpu', false]] : [['cpu', false]];
     const engine = Defaults.string('JarvisRecogniser') ?? 'auto';
     const usable = whisperBackends.filter(([, gpu]) => engine === 'auto' || (engine === 'gpu') === gpu);
-    const whisperBackend = (usable.length ? usable : whisperBackends).find(([dir]) => exists(path.join(binDir, 'whisper', dir, `whisper-server${exe}`)));
+    const whisperBinary = (dir: string) => path.join(binDir, 'whisper', dir, `whisper-server${exe}`);
+    const runnable = (list: [string, boolean][]) => list.filter(([dir]) => exists(whisperBinary(dir)) && !this.failedEngines.has(whisperBinary(dir)));
+    const whisperBackend = (runnable(usable).length ? runnable(usable) : runnable(whisperBackends))[0];
     const speechModel = files(path.join(modelsDir, 'whisper'), /^ggml-.*\.bin$/i).filter((f) => !/silero/i.test(path.basename(f)))[0];
     if (whisperBackend && speechModel) {
       const [dir, gpu] = whisperBackend;
@@ -100,7 +122,7 @@ export class ModelManager implements LocalRuntime {
       const extraPath = gpu && !files(path.join(binDir, 'whisper', dir), /^cublas64_\d+\.dll$/i).length && files(cudaLibs, /^cublas64_\d+\.dll$/i).length ? [cudaLibs] : undefined;
       whisper = {
         extraPath,
-        binary: path.join(binDir, 'whisper', dir, `whisper-server${exe}`),
+        binary: whisperBinary(dir),
         model: speechModel,
         vadModel: files(path.join(modelsDir, 'whisper'), /^ggml-silero.*\.bin$/i)[0],
         threads: threads(),
@@ -111,6 +133,57 @@ export class ModelManager implements LocalRuntime {
     }
     this.backend = llama ? llamaBackend![1] : nvidia ? 'CUDA 12' : 'CPU';
     return { llama, whisper };
+  }
+
+  /** A llama.cpp GPU build that lists no GPU of its kind (CUDA without a working NVIDIA driver,
+   *  Vulkan without a Vulkan driver) would quietly run on the CPU: the next engine is tried instead. */
+  private async seesGPU(binary: string, [dir, name]: [string, string]): Promise<boolean> {
+    let list = this.deviceLists.get(binary);
+    if (!list) { list = LlamaServer.listDevices(binary); this.deviceLists.set(binary, list); }
+    const devices = await list;
+    if (!devices) return true; // this build can't say: it is tried
+    const kind = dir === 'vulkan' ? /^Vulkan\d/i : /^CUDA\d/i;
+    const gpu = devices.find((d) => kind.test(d.name));
+    if (gpu) return true;
+    const why = `its ${name} build finds no GPU (${devices.map((d) => d.name).join(', ') || 'no devices'})`;
+    this.failedEngines.set(binary, why);
+    Log.llm.warn(`llama.cpp: ${why}; trying the next engine`);
+    return false;
+  }
+
+  /** An engine keeps failing on this PC: continue on the next one (llama.cpp CUDA 12 → Vulkan → CPU,
+   *  whisper GPU → CPU) for the rest of this session. Runs between reloads, never beside one. */
+  private nextEngine(which: 'llama' | 'whisper', why: string, binary: string) {
+    this.reloading = (this.reloading ?? Promise.resolve()).then(() => this.nextEngineNow(which, why, binary))
+      .catch((e) => (which === 'llama' ? Log.llm : Log.voice).error(`Engine switch: ${e?.message ?? e}`));
+  }
+
+  private async nextEngineNow(which: 'llama' | 'whisper', why: string, binary: string) {
+    const server = which === 'llama' ? this.llama : this.whisper;
+    const log = which === 'llama' ? Log.llm : Log.voice;
+    const name = which === 'llama' ? 'llama-server' : 'whisper-server';
+    const current = server.currentConfig;
+    // Something else moved the server on meanwhile (a reload, the input check's switch).
+    if (!current || current.binary !== binary) return;
+    this.failedEngines.set(binary, why);
+    const found = await this.discover();
+    if (which === 'llama') {
+      const next = found.llama;
+      if (!next || next.binary === binary) { log.error(`${name} (${current.label}): ${why}, and there is no other engine to try`); server.retrying = false; return; }
+      log.warn(`${name} (${current.label}): ${why} — continuing with ${next.label}`);
+      await this.llama.stop();
+      this.llamaConfig = next;
+      this.llmModel = path.basename(next.model);
+      void this.llama.start(next).catch((e) => log.error(`${name}: ${e?.message ?? e}`));
+    } else {
+      const next = found.whisper;
+      if (!next || next.binary === binary) { log.error(`${name} (${current.label}): ${why}, and there is no other engine to try`); server.retrying = false; return; }
+      log.warn(`${name} (${current.label}): ${why} — continuing with ${next.label}`);
+      await this.whisper.stop();
+      this.whisperConfig = next;
+      this.recogniserModel = path.basename(next.model);
+      void this.whisper.start(next).catch((e) => log.error(`${name}: ${e?.message ?? e}`));
+    }
   }
 
   /** Start both servers with what is installed (each in the background; failures are reported by status). */
@@ -166,9 +239,12 @@ export class ModelManager implements LocalRuntime {
     }
   }
 
-  /** An engine folder is about to be replaced: stop the server that runs from it. */
+  /** An engine folder is about to be replaced: stop the server that runs from it (the new files get
+   *  a fresh chance: what failed or was seen from the old ones is forgotten). */
   async release(dir: string): Promise<void> {
     const inside = (file?: string) => !!file && path.resolve(file).toLowerCase().startsWith(path.resolve(dir).toLowerCase() + path.sep);
+    for (const binary of [...this.failedEngines.keys()]) if (inside(binary)) this.failedEngines.delete(binary);
+    for (const binary of [...this.deviceLists.keys()]) if (inside(binary)) this.deviceLists.delete(binary);
     if (inside(this.llamaConfig?.binary)) { await this.llama.stop(); this.llamaConfig = undefined; }
     if (inside(this.whisperConfig?.binary)) { await this.whisper.stop(); this.whisperConfig = undefined; }
   }
@@ -189,6 +265,8 @@ export class ModelManager implements LocalRuntime {
   /** The recogniser keeps failing on the GPU: continue on the CPU build (the input check's switch too). */
   async useRecogniserOn(device: 'gpu' | 'cpu'): Promise<boolean> {
     Defaults.set('JarvisRecogniser', device);
+    // Asked for by name: the GPU build gets another chance even if it failed earlier in this session.
+    if (device === 'gpu') for (const binary of [...this.failedEngines.keys()]) if (binary.startsWith(path.join(binDir, 'whisper'))) this.failedEngines.delete(binary);
     const found = await this.discover();
     if (!found.whisper) return false;
     this.whisperConfig = found.whisper;
