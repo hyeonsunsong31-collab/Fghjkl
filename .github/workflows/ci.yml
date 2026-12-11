@@ -148,6 +148,22 @@ jobs:
             OTHER_SWIFT_FLAGS='$(inherited) -continue-building-after-errors -Xfrontend -warn-long-expression-type-checking=100 -Xfrontend -warn-long-function-bodies=200' \
             build 2>&1 | tee device-build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" | sort -u | head -200 || true
           grep -q "BUILD SUCCEEDED" device-build.log
+      - name: Swift Playground-style compile (whole module at once) - memory, time, Swift 6 errors
+        if: always() && matrix.xcode == 'newest'
+        working-directory: Jarvis.swiftpm
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          find Sources -name "*.swift" | sort > ../wmo-files.txt
+          echo "files: $(wc -l < ../wmo-files.txt)  lines: $(cat $(cat ../wmo-files.txt) | wc -l)"
+          # One compiler process for the whole app, debug, with debug info (as an on-device build).
+          /usr/bin/time -l xcrun --sdk iphoneos swiftc -target arm64-apple-ios26.0 -sdk "$SDK" -swift-version 5 \
+            -wmo -Onone -g -parse-as-library -module-name AppModule -c $(cat ../wmo-files.txt) -o ../app-wmo.o > ../wmo.txt 2>&1 || true
+          grep -E " error: |maximum resident set size|real " ../wmo.txt | tail -12
+          # The same in Swift 6 language mode (type-check only): errors a stricter compiler would report.
+          xcrun --sdk iphoneos swiftc -target arm64-apple-ios26.0 -sdk "$SDK" -swift-version 6 \
+            -wmo -Onone -parse-as-library -module-name AppModule -typecheck $(cat ../wmo-files.txt) > ../swift6.txt 2>&1 || true
+          echo "Swift 6 mode errors: $(grep -c ' error: ' ../swift6.txt)"
+          grep ' error: ' ../swift6.txt | sed -E 's/^.*Sources\///' | awk -F: '{print $1}' | sort | uniq -c | sort -rn | head -40
       - name: Slowest expressions to type-check (risk on older compilers)
         if: always()
         working-directory: Jarvis.swiftpm
