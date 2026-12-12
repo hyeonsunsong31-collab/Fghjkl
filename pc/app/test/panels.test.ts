@@ -30,3 +30,23 @@ describe('show in folder', () => {
     expect(ownFile('Kyora/a\0b', documents, root)).toBeNull();
   });
 });
+
+describe('brain panel', async () => {
+  const { short, projector, yaw, pitch, systemColor } = await import('../src/renderer/panels/BrainPanel');
+  it('writes counts as the original did', () => {
+    expect(short(161_100_000_000)).toBe('161.1B');
+    expect(short(536_900_000)).toBe('536.9M');
+  });
+  it('projects with the original camera', () => {
+    const p = projector(0, 0, 400, 400)(0, 0, 0);
+    expect(p.x).toBe(200);
+    expect(p.y).toBe(200);
+    expect(p.depth).toBeCloseTo(1 / 2.6, 6);
+    // A point up the y axis lands above the centre; turning by π/2 brings +z to the right.
+    expect(projector(0, 0, 400, 400)(0, 0.5, 0).y).toBeLessThan(200);
+    expect(projector(Math.PI / 2, 0, 400, 400)(0, 0, 0.5).x).toBeGreaterThan(200);
+    expect(yaw(1, 100, 0)).toBeCloseTo(2, 6);
+    expect(pitch(0)).toBe(-0.25);
+    expect(systemColor('thalamus')).toEqual({ r: 1, g: 0.72, b: 0.25, a: 1 });
+  });
+});

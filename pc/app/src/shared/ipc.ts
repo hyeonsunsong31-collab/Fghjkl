@@ -50,6 +50,8 @@ export const IPC = {
   records: 'kyora:records',
   /** renderer → main (invoke): the settings panel's values, and changes to them (SettingsRequest → SettingsInfo). */
   settings: 'kyora:settings',
+  /** renderer → main (invoke): the brain panel's point cloud ('cloud') or the brain's numbers ('stats'). */
+  brain: 'kyora:brain',
 } as const;
 
 /** The HUD's layout: the work area inside the window (the taskbar's side is inset). */
@@ -103,6 +105,28 @@ export interface SettingsInfo {
   /** The last coding benchmark measured on this PC, if any. */
   coding: CodingRun | null;
   codingMessage: string;
+}
+
+/** The brain panel's cloud (brain.cloud): positions x, y, z per point, each point's system. */
+export interface BrainCloudInfo {
+  systems: { name: string; korean: string; neurons: string }[];
+  positions: Float32Array;
+  systemOf: Uint8Array;
+  count: number;
+  logicalSynapses: string;
+  totalNeurons: string;
+}
+
+/** The brain's numbers beside the cloud (brain.stats). */
+export interface BrainNumbers {
+  controlScore: number; decisionsMade: number; coreNeurons: number; coreSynapses: number; plasticity: number;
+  modulators: { dopamine: number; acetylcholine: number; noradrenaline: number; serotonin: number };
+}
+
+/** A lattice tick as the brain panel uses it. */
+export interface LatticeTick {
+  spikes: number; synapticEvents: number; activity: Record<string, number>; events: number; milliseconds: number;
+  hits?: number[]; spikePositions?: number[];
 }
 
 /** One measurement of the coding benchmark (Studio/CodingStats.swift). */
@@ -186,6 +210,8 @@ export interface KyoraBridge {
   records(request: { kind: 'export' }): Promise<string | null>;
   records(request: { kind: 'reveal'; path: string }): Promise<boolean>;
   settings(request: SettingsRequest): Promise<SettingsInfo>;
+  brain(request: { kind: 'cloud' }): Promise<BrainCloudInfo>;
+  brain(request: { kind: 'stats' }): Promise<BrainNumbers | null>;
   /** The screen-check marker (shown for a moment while Kyora attaches to the desktop). */
   onProbe(listener: (state: ProbeState) => void): () => void;
   overlay: {

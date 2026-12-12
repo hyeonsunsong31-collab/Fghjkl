@@ -125,6 +125,10 @@ final class LatticeLoop: @unchecked Sendable {
         var sample: [UInt64]
         var events: Int
         var milliseconds: Double
+        /// For the brain panel: the cloud points that fired (indices into `brain.cloud`) and the
+        /// anatomical positions (x, y, z) of the first 160 spikes, as BrainCloudCanvas draws them.
+        var hits: [Int]
+        var spikePositions: [Float]
     }
 
     let simulator: LatticeSimulator
@@ -177,8 +181,10 @@ final class LatticeLoop: @unchecked Sendable {
             if m.panelVisible {
                 var activity: [String: Int] = [:]
                 for (k, v) in stats.activity { activity[k.rawValue] = v }
+                let shown = BrainCloud.shown(stats.sample)
                 rpc?.notify("lattice.tick", TickDTO(spikes: stats.spikes, synapticEvents: stats.synapticEvents, activity: activity,
-                                                    sample: stats.sample, events: events, milliseconds: elapsed / 1_000_000))
+                                                    sample: stats.sample, events: events, milliseconds: elapsed / 1_000_000,
+                                                    hits: shown.hits, spikePositions: shown.positions))
             }
         }
     }
@@ -210,6 +216,19 @@ extension HostState {
         var modulators: NeuromodulatorState
         var arousal: ArousalState
         var episodes: Int
+        /// Learned weight changes (connectome.plasticity.count).
+        var plasticity: Int
+    }
+    /// The brain panel's point cloud and the numbers beside it.
+    struct CloudResult: Codable {
+        struct System: Codable { var name: String; var korean: String; var neurons: U64 }
+        var systems: [System]
+        /// x, y, z per point (model space), and each point's system (an index into `systems`).
+        var positions: Blob
+        var systemOf: Blob
+        var count: Int
+        var logicalSynapses: U64
+        var totalNeurons: U64
     }
     struct QuestionParams: Codable { var text: String; var language: DetectedLanguage }
     struct BudgetParams: Codable { var body: BodyState }
@@ -316,7 +335,20 @@ extension HostState {
             let b = try self.get(p.h, BrainSlot.self).brain
             return BrainStats(controlScore: b.controlScore, decisionsMade: b.decisionsMade, coreNeurons: b.coreNeuronCount,
                               coreSynapses: b.coreSynapseCount, totalNeurons: U64(Lattice3D.totalNeurons), modulators: b.modulators,
-                              arousal: b.brainstem.arousal, episodes: b.hippocampus.episodes.count)
+                              arousal: b.brainstem.arousal, episodes: b.hippocampus.episodes.count,
+                              plasticity: b.connectome.plasticity.count)
+        }
+        rpc.on("brain.cloud", .pure) { (_: Empty) -> CloudResult in
+            let census = Lattice3D.systemCensus()
+            let points = BrainCloud.points
+            var xyz: [Float] = []
+            xyz.reserveCapacity(points.count * 3)
+            for p in points { xyz.append(p.position.x); xyz.append(p.position.y); xyz.append(p.position.z) }
+            let order = BrainSystem.allCases
+            let systemOf: [UInt8] = points.map { UInt8(order.firstIndex(of: $0.system) ?? 0) }
+            return CloudResult(systems: order.map { CloudResult.System(name: $0.rawValue, korean: $0.koreanName, neurons: U64(census[$0] ?? 0)) },
+                               positions: Blob(floats: xyz), systemOf: Blob(systemOf), count: points.count,
+                               logicalSynapses: U64(ProceduralConnectome.logicalSynapseCount()), totalNeurons: U64(Lattice3D.totalNeurons))
         }
         rpc.on("brain.looksLikeQuestion", .pure) { (p: QuestionParams) in BoolResult(value: Brain.looksLikeQuestion(p.text, language: p.language)) }
         rpc.on("brain.budget", .pure) { (p: BudgetParams) in Hypothalamus().budget(for: p.body) }
@@ -346,5 +378,80 @@ extension HostState {
         rpc.on("output.claims", .pure) { (_: Empty) in
             ClaimsResult(english: OutputController.englishCompletionClaims, korean: OutputController.koreanCompletionClaims)
         }
+    }
+}
+
+// MARK: - The brain panel's point cloud (Hologram/BrainPanel.swift prepare() and anatomical())
+
+/// The points the brain panel draws: per region 380 (cortex), 900 (cerebellar granule cells) or 120
+/// (the rest of the cerebellum) or 70 (everything else) samples of the lattice from a SplitMix64
+/// seeded 2026, mapped onto a stylised anatomical shape. (The iPad walked its regions in a
+/// dictionary's order, which changes from launch to launch; here they go in their declared order.)
+enum BrainCloud {
+    struct Point { var position: SIMD3<Float>; var system: BrainSystem; var id: NeuronID }
+
+    static let points: [Point] = {
+        var rng = SplitMix64(seed: 2026)
+        var out: [Point] = []
+        for region in BrainRegion.allCases {
+            let n: Int
+            switch region.system {
+            case .cortex: n = 380
+            case .cerebellum: n = region == .cerebellumGranule ? 900 : 120
+            default: n = 70
+            }
+            for _ in 0..<n {
+                let c = Lattice3D.sample(in: region, u: rng.nextUnit(), v: rng.nextUnit(), w: rng.nextUnit(), hash: rng.next())
+                out.append(Point(position: anatomical(c, region: region), system: region.system, id: Lattice3D.id(c)))
+            }
+        }
+        return out
+    }()
+
+    static let index: [NeuronID: Int] = {
+        var map: [NeuronID: Int] = [:]
+        for (i, p) in points.enumerated() where map[p.id] == nil { map[p.id] = i }
+        return map
+    }()
+
+    /// Map lattice (index-space) coordinates onto a stylised anatomical shape.
+    static func anatomical(_ c: LatticeCoordinate, region: BrainRegion) -> SIMD3<Float> {
+        let (u, v, w) = Lattice3D.normalisedPosition(c, in: region)
+        let fu = Float(u), fv = Float(v), fw = Float(w)
+        switch region.system {
+        case .cortex:
+            // Shell of an ellipsoid; layer depth shrinks the radius slightly.
+            let theta = fw * Float.pi              // left ↔ right
+            let phi = fv * Float.pi * 0.95 + 0.1     // bottom ↔ top
+            let depth: Float = {
+                switch region {
+                case .cortexL1: return 1.0
+                case .cortexL23: return 0.97
+                case .cortexL4: return 0.94
+                case .cortexL5: return 0.91
+                default: return 0.88
+                }
+            }()
+            let ap = (fu - 0.5) * 0.25
+            return SIMD3(cos(theta) * sin(phi) * 0.82 * depth, cos(phi) * 0.62 * depth + 0.15, sin(theta) * sin(phi) * 1.0 * depth + ap) * SIMD3(1, 1, 1)
+        case .cerebellum:
+            let fold = sin(fv * 16 * Float.pi) * 0.04
+            return SIMD3((fw - 0.5) * 0.9, -0.48 + (fv - 0.5) * 0.25 + fold, -0.55 - (fu - 0.5) * 0.35)
+        default:
+            return SIMD3((fw - 0.5) * 0.42, -0.1 + (fv - 0.5) * 0.5, (fu - 0.5) * 0.4)
+        }
+    }
+
+    /// What a tick shows: the cloud points among the spikes, and where the first 160 spikes are.
+    static func shown(_ sample: [NeuronID]) -> (hits: [Int], positions: [Float]) {
+        var hits: [Int] = []
+        for id in sample { if let i = index[id] { hits.append(i) } }
+        var positions: [Float] = []
+        positions.reserveCapacity(min(160, sample.count) * 3)
+        for id in sample.prefix(160) {
+            let p = anatomical(Lattice3D.coordinate(id), region: Lattice3D.region(of: id))
+            positions.append(p.x); positions.append(p.y); positions.append(p.z)
+        }
+        return (hits, positions)
     }
 }

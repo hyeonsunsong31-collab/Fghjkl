@@ -178,6 +178,16 @@ export interface FileKindInfo { id: string; name: string; category: string; ext:
 /** attach.read: `needs` names what the app reads itself (pictures, PDFs, recordings, videos). */
 export interface AttachReadResult { kind: FileKindInfo; size: number; content: AttachmentContent | null; needs: 'image' | 'pdf' | 'audio' | 'video' | null }
 
+/** The brain panel's point cloud and the census beside it (brain.cloud). */
+export interface BrainCloud {
+  systems: { name: string; korean: string; neurons: string }[];
+  positions: Float32Array;
+  systemOf: Uint8Array;
+  count: number;
+  logicalSynapses: string;
+  totalNeurons: string;
+}
+
 export class CoreAPI {
   constructor(readonly core: KyoraCore) {}
 
@@ -219,6 +229,11 @@ export class CoreAPI {
   decay(h: string, factor: number) { return this.call('brain.decay', { h, factor }); }
   saveBrain(h: string, directory: string) { return this.call('brain.save', { h, directory }); }
   brainStats(h: string) { return this.call<any>('brain.stats', { h }); }
+  /** The brain panel's point cloud (BrainPanel.prepare): positions x, y, z per point and each point's system. */
+  async brainCloud(): Promise<BrainCloud> {
+    const r = await this.call<any>('brain.cloud');
+    return { ...r, positions: floats(r.positions), systemOf: new Uint8Array(r.systemOf) };
+  }
   async looksLikeQuestion(text: string, language: DetectedLanguage) { return (await this.call<{ value: boolean }>('brain.looksLikeQuestion', { text, language })).value; }
   budget(body: BodyState) { return this.call<ComputeBudget>('brain.budget', { body }); }
   setLatticeMode(h: string, mode: LatticeMode) { return this.call('lattice.setMode', { h, mode }); }

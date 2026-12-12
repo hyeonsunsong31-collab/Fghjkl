@@ -75,3 +75,19 @@ describe.skipIf(!available)('golden: TypeScript ports vs kyora-core', () => {
     }
   });
 });
+
+describe.skipIf(!available)('brain panel cloud', () => {
+  it('samples the original geometry', async () => {
+    const core = new KyoraCore(exe);
+    await core.start();
+    try {
+      const r: any = await core.call('brain.cloud', {});
+      // 5 cortex regions × 380, the granule layer 900 + 3 other cerebellar regions × 120, 22 others × 70.
+      expect(r.systems.map((s: any) => s.name)).toEqual(['cerebellum', 'cortex', 'thalamus', 'basalGanglia', 'hippocampus', 'amygdala', 'hypothalamus', 'brainstem']);
+      expect(r.count).toBe(5 * 380 + 900 + 3 * 120 + 22 * 70);
+      expect(r.positions.byteLength).toBe(r.count * 12);
+      expect(r.systemOf.byteLength).toBe(r.count);
+      expect(r.totalNeurons).toBe('206158430208');
+    } finally { await core.stop(); }
+  });
+});

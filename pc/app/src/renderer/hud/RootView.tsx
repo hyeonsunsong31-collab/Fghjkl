@@ -15,6 +15,7 @@ import { OnboardingPanel } from './Onboarding';
 import { HistoryPanel } from '../panels/HistoryPanel';
 import { HelpPanel } from '../panels/HelpPanel';
 import { SettingsPanel } from '../panels/SettingsPanel';
+import { BrainPanel } from '../panels/BrainPanel';
 import { StatusBar } from './StatusBar';
 import { TurnCards } from './TurnCards';
 
@@ -65,12 +66,13 @@ function PanelView({ panel }: { panel: string }) {
     case 'history': return <HistoryPanel />;
     case 'help': return <HelpPanel />;
     case 'settings': return <SettingsPanel />;
+    case 'brain': return <BrainPanel />;
     default: return <ComingPanel panel={panel} />;
   }
 }
 
 /** Panels whose content scrolls fill the height they may have (SwiftUI's ScrollView is greedy). */
-const FILLS_HEIGHT = new Set(['history', 'help', 'browser', 'settings', 'studio', 'video']);
+const FILLS_HEIGHT = new Set(['history', 'help', 'browser', 'settings', 'studio', 'video', 'brain']);
 
 /** Panels that arrive with the next update: said honestly. */
 function ComingPanel({ panel }: { panel: string }) {
