@@ -134,4 +134,9 @@ await session('panels', {}, [
   ['16-setup-guide', null, 1200, (page) => page.getByText(/setup guide|설정 가이드/).first().click()],
   ['17-brain', `k.c.showPanel('brain');`, 3000],
   ['18-input-check', `k.c.showPanel(null); k.c.showInputCheck = true;`, 2500],
+  ['19-kyora-keyboard', `k.c.showInputCheck = false;`, 1200, async (page) => {
+    await page.getByRole('button', { name: /쿄라 키보드|Kyora keyboard/ }).first().click();
+    await page.waitForTimeout(800);
+    for (const key of ['ㅎ', 'ㅏ', 'ㄴ', 'ㄱ', 'ㅡ', 'ㄹ']) { await page.locator(`[data-key="${key}"]`).first().click(); await page.waitForTimeout(120); }
+  }],
 ]);

@@ -10,12 +10,12 @@ import { execFile } from 'node:child_process';
 import { KyoraCore } from './core/KyoraCore';
 import { CoreAPI } from './core/CoreAPI';
 import { coreExe, installRoot, JarvisPaths, modelsDir, newInboxFolder, programRoot, repoRoot } from './paths';
-import { IPC, ACTIONS, type ActionName, type CoreInfo } from '../shared/ipc';
+import { IPC, ACTIONS, type ActionName, type CoreInfo, type KeyboardRequest } from '../shared/ipc';
 import type { DetectedLanguage } from '../shared/types';
 import { RecordKeeper } from './memory/RecordKeeper';
 import { serveRecords } from './memory/recordsIPC';
 import { serveSettings } from './support/settingsIPC';
-import { serveInputCheck } from './support/inputCheckIPC';
+import { keyboardMode, serveInputCheck } from './support/inputCheckIPC';
 import { FloatingWindows } from './windows/FloatingWindows';
 import { hasNvidiaGPU, ModelManager } from './runtime/ModelManager';
 import { FirstBoot, type Manifest } from './setup/FirstBoot';
@@ -234,6 +234,7 @@ async function start() {
     onPip: (on) => floating?.setPip(on),
   });
   const inputCheck = serveInputCheck(c, runtime, api);
+  serveKeyboard(api);
   c.on('state', (patch) => { if (patch.showInputCheck === true) inputCheck.opened(); });
   // The brain panel: the cloud is computed once by the core (the original's geometry) and kept.
   let cloud: ReturnType<typeof api.brainCloud> | undefined;
@@ -690,4 +691,31 @@ async function runDesktopCheck(c: JarvisController, desk: DesktopWindows, floati
 
 function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
   return Promise.race([p, new Promise<T>((_, reject) => setTimeout(() => reject(new Error(message)), ms))]);
+}
+
+/** The Kyora keyboard: each key goes through the original Hangul composer in kyora-core (one editor
+ *  for the HUD, kept between keys so syllables compose across them). */
+function serveKeyboard(api: CoreAPI) {
+  let editor: Promise<string> | undefined;
+  const handle = () => (editor ??= api.call<{ h: string }>('keyboard.create', {}).then((r) => r.h));
+  const rows = new Map<string, string[][]>();
+  ipcMain.handle(IPC.keyboard, async (_e, r: KeyboardRequest) => {
+    switch (r?.op) {
+      case 'type': return (await api.call<{ text: string }>('keyboard.type', { h: await handle(), key: String(r.key).slice(0, 2), text: String(r.text ?? '') })).text;
+      case 'paste': {
+        const pasted = clipboard.readText();
+        if (!pasted) return String(r.text ?? '');
+        return (await api.call<{ text: string }>('keyboard.insert', { h: await handle(), string: pasted, text: String(r.text ?? '') })).text;
+      }
+      case 'backspace': return (await api.call<{ text: string }>('keyboard.backspace', { h: await handle(), text: String(r.text ?? '') })).text;
+      case 'end': await api.call('keyboard.end', { h: await handle() }); return undefined;
+      case 'rows': {
+        const key = `${r.layout}:${r.shifted}`;
+        if (!rows.has(key)) rows.set(key, (await api.call<{ rows: string[][] }>('keyboard.rows', { layout: r.layout, shifted: !!r.shifted })).rows);
+        return rows.get(key);
+      }
+      case 'mode': return keyboardMode();
+      default: return null;
+    }
+  });
 }

@@ -8,6 +8,7 @@ import { HoloPanel, HUDLabel } from '../hud/Holo';
 import { Holo, css, glowFilter, mono, type RGBA, type Weight } from '../hud/holoTheme';
 import { Icon } from '../hud/icons';
 import { act, useKyora } from '../store';
+import { KeyboardRouter } from '../keyboard/KeyboardRouter';
 
 /** `PanelContainer(title:icon:close:)`: icon and HUD label, the close button (Esc), then the content. */
 export function PanelContainer({ title, icon, close, children, style }: {
@@ -84,9 +85,20 @@ export function HudTextField({ id, value, onChange, onSubmit, placeholder, look 
   const box = useRef<HTMLDivElement>(null);
   const change = useRef(onChange);
   const submit = useRef(onSubmit);
+  const text = useRef(value);
   change.current = onChange;
   submit.current = onSubmit;
+  text.current = value;
   const fieldLook: FieldLook = { ...look, mono: monospaced };
+  // The Kyora keyboard can type here too.
+  useEffect(() => {
+    KeyboardRouter.register(id, {
+      get: () => text.current,
+      set: (t) => { text.current = t; change.current(t); },
+      submit: (t) => submit.current?.(t),
+    });
+    return () => KeyboardRouter.register(id, null);
+  }, [id]);
 
   useEffect(() => window.kyora.onOverlayState((st) => {
     if (st.field !== id) return;
@@ -115,8 +127,11 @@ export function HudTextField({ id, value, onChange, onSubmit, placeholder, look 
   }, [overlay, id]);
 
   const openOverlay = () => {
-    const r = box.current?.getBoundingClientRect();
-    if (r) window.kyora.requestInput({ x: r.x, y: r.y, width: r.width, height: r.height, draft: value, field: id, placeholder, look: fieldLook });
+    void KeyboardRouter.refreshMode().then(() => {
+      if (KeyboardRouter.focus(id)) return;
+      const r = box.current?.getBoundingClientRect();
+      if (r) window.kyora.requestInput({ x: r.x, y: r.y, width: r.width, height: r.height, draft: text.current, field: id, placeholder, look: fieldLook });
+    });
   };
   const font: CSSProperties = monospaced ? { fontFamily: 'var(--font-mono)' } : { fontFamily: 'var(--font-sans)' };
   return (
@@ -132,6 +147,7 @@ export function HudTextField({ id, value, onChange, onSubmit, placeholder, look 
         tabIndex={wallpaper ? -1 : 0}
         spellCheck={false}
         onChange={(e) => onChange(e.target.value)}
+        onFocus={() => { if (!wallpaper) void KeyboardRouter.refreshMode().then(() => KeyboardRouter.focus(id)); }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); onSubmit?.(e.currentTarget.value); }
         }}

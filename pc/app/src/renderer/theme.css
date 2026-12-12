@@ -98,3 +98,7 @@ input::placeholder { color: rgba(255, 255, 255, 0.35); }
 }
 .holo-slider:focus-visible { outline: none; }
 .holo-slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(0, 229.5, 255, 0.5); }
+
+/* The Kyora keyboard comes up from the bottom (.transition(.move(edge: .bottom).combined(with: .opacity))). */
+@keyframes keyboard-enter { from { transform: translateY(30px); opacity: 0; } to { transform: none; opacity: 1; } }
+.keyboard-enter { animation: keyboard-enter .2s ease-out; }

@@ -6,6 +6,7 @@ import { act, useKyora, useKyoraShallow } from '../store';
 import { HoloIconToggle, HoloPanel, HUDLabel } from './Holo';
 import { Holo, css, glowFilter, mono, opacity, rounded, type RGBA } from './holoTheme';
 import { Icon } from './icons';
+import { KeyboardRouter, useKeyboard } from '../keyboard/KeyboardRouter';
 
 // MARK: Messages
 
@@ -191,6 +192,19 @@ function AttachmentChips() {
 
 // MARK: Input bar
 
+/** ⌨︎: Kyora's own keyboard on or off for the chat (the original's keyboardButton). */
+function KeyboardButton() {
+  const ko = useKyora((s) => s.currentLanguage === 'ko');
+  const k = useKeyboard();
+  const on = k.visible && k.targetID === 'chat';
+  return (
+    <button aria-label={ko ? '쿄라 키보드' : 'Kyora keyboard'} onMouseDown={(e) => e.preventDefault()} onClick={() => KeyboardRouter.toggle('chat')} style={{
+      width: 34, height: 42, flex: 'none', background: 'none', border: 0, padding: 0, cursor: 'pointer', display: 'grid', placeItems: 'center',
+      color: on ? css(Holo.cyan) : css(Holo.ice, 0.75),
+    }}><Icon name={on ? 'keyboard.fill' : 'keyboard'} size={17} /></button>
+  );
+}
+
 /** TALK: one tap and Kyora listens; held, push-to-talk (listens while held, acts on release). */
 function TalkButton() {
   const s = useKyoraShallow((x) => ({ ptt: x.pushToTalkActive, listening: x.voiceState.kind === 'listening', awake: x.phase !== 'asleep', muted: x.micMuted, ko: x.currentLanguage === 'ko' }));
@@ -285,7 +299,24 @@ function InputField({ draft, setDraft, send }: { draft: string; setDraft: (s: st
   const [overlay, setOverlay] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const placeholder = ko ? '쿄라에게 말하거나 입력하십시오…' : 'Speak or type to Kyora…';
-  useEffect(() => { if (!wallpaper) act('setTyping', focused); }, [focused, wallpaper]);
+  const keyboard = useKeyboard();
+  const ownKeyboard = keyboard.visible && keyboard.targetID === 'chat';
+  // Typing (the HUD makes room): the field has the focus, or Kyora's keyboard types into it.
+  useEffect(() => { if (!wallpaper || ownKeyboard) act('setTyping', focused || ownKeyboard); }, [focused, wallpaper, ownKeyboard]);
+  // What Kyora's own keyboard types into, and what its send key does.
+  const current = useRef(draft);
+  current.current = draft;
+  const actions = useRef({ setDraft, send });
+  actions.current = { setDraft, send };
+  // Registered once (a re-render must not take the keyboard away from the field).
+  useEffect(() => {
+    KeyboardRouter.register('chat', {
+      get: () => current.current,
+      set: (t) => { current.current = t; actions.current.setDraft(t); },
+      submit: (t) => actions.current.send(t),
+    });
+    return () => KeyboardRouter.register('chat', null);
+  }, []);
   // The overlay over the field: while it is open it draws the text; when it closes the draft comes back.
   useEffect(() => window.kyora.onOverlayState((st) => {
     if ((st.field ?? 'chat') !== 'chat') return;
@@ -307,10 +338,14 @@ function InputField({ draft, setDraft, send }: { draft: string; setDraft: (s: st
     const t = window.setInterval(report, 1000);
     return () => { o.disconnect(); window.clearInterval(t); };
   }, []);
-  // On the desktop the HUD cannot take the keyboard: the input overlay opens over the field.
+  // On the desktop the HUD cannot take the keyboard: the input overlay opens over the field (unless
+  // the Kyora keyboard was chosen for every field: then it comes up instead).
   const openOverlay = () => {
-    const r = box.current?.getBoundingClientRect();
-    if (r) window.kyora.requestInput({ x: r.x, y: r.y, width: r.width, height: r.height, draft });
+    void KeyboardRouter.refreshMode().then(() => {
+      if (KeyboardRouter.focus('chat')) return;
+      const r = box.current?.getBoundingClientRect();
+      if (r) window.kyora.requestInput({ x: r.x, y: r.y, width: r.width, height: r.height, draft: current.current });
+    });
   };
   const lit = focused || overlay;
   return (
@@ -323,7 +358,7 @@ function InputField({ draft, setDraft, send }: { draft: string; setDraft: (s: st
         placeholder={overlay ? '' : placeholder}
         readOnly={wallpaper}
         tabIndex={wallpaper ? -1 : 0}
-        onFocus={() => setFocused(true)}
+        onFocus={() => { setFocused(true); void KeyboardRouter.refreshMode().then(() => KeyboardRouter.focus('chat')); }}
         onBlur={() => setFocused(false)}
         onChange={(e) => { setDraft(e.target.value); act('noteTyping', e.target.value.trim() !== ''); }}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); send(e.currentTarget.value); } }}
@@ -369,6 +404,7 @@ export function ChatHologram({ compact = false }: { compact?: boolean }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <PlusMenu onPasteText={(t) => setDraft((d) => d + t)} />
             <InputField draft={draft} setDraft={setDraft} send={send} />
+            <KeyboardButton />
             <button aria-label="send" disabled={blank} onClick={() => send(draft)} style={{
               background: 'none', border: 0, padding: 0, cursor: blank ? 'default' : 'pointer', flex: 'none',
               color: empty ? css(Holo.ice, 0.3) : css(Holo.cyan), filter: empty ? undefined : glowFilter(Holo.cyan, 6),

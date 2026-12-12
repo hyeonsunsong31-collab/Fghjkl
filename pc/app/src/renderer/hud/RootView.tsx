@@ -17,6 +17,8 @@ import { HelpPanel } from '../panels/HelpPanel';
 import { SettingsPanel } from '../panels/SettingsPanel';
 import { BrainPanel } from '../panels/BrainPanel';
 import { InputCheck } from '../panels/InputCheck';
+import { KeyboardRouter, useKeyboard } from '../keyboard/KeyboardRouter';
+import { KyoraKeyboard, keyboardHeight } from '../keyboard/KyoraKeyboard';
 import { StatusBar } from './StatusBar';
 import { TurnCards } from './TurnCards';
 
@@ -118,8 +120,12 @@ function ProbeMarker() {
 export function RootView() {
   const { insets } = useHudLayout();
   const win = useWindowSize();
-  const width = Math.max(0, win.width - insets.left - insets.right);
-  const height = Math.max(0, win.height - insets.top - insets.bottom);
+  useKeyboard();
+  const fullWidth = Math.max(0, win.width - insets.left - insets.right);
+  // Kyora's own keyboard: everything sits above it.
+  const ownKeyboard = KeyboardRouter.visibleOnMainScreen ? keyboardHeight(Math.min(fullWidth, 1100)) + 6 : 0;
+  const width = fullWidth;
+  const height = Math.max(0, win.height - insets.top - insets.bottom - ownKeyboard);
   const wide = width > 760;
   const s = useKyoraShallow((x) => ({
     spaceOpen: x.spaceOpen, typing: x.typing, awake: x.phase !== 'asleep', ko: x.currentLanguage === 'ko', panel: x.activePanel,
@@ -154,7 +160,12 @@ export function RootView() {
     <div className="hud-root">
       <HexBackdrop />
       <Scanlines />
-      <div style={{ position: 'absolute', left: insets.left, top: insets.top, right: insets.right, bottom: insets.bottom }}>
+      {ownKeyboard > 0 && (
+        <div className="keyboard-enter" style={{ position: 'absolute', left: insets.left, right: insets.right, bottom: insets.bottom + 4, display: 'flex', justifyContent: 'center', padding: '0 6px', zIndex: 8 }}>
+          <div style={{ width: '100%', maxWidth: 1100 }}><KyoraKeyboard width={Math.min(fullWidth - 12, 1100)} /></div>
+        </div>
+      )}
+      <div style={{ position: 'absolute', left: insets.left, top: insets.top, right: insets.right, bottom: insets.bottom + ownKeyboard }}>
         <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', gap: 10, padding: `8px ${wide ? 18 : 10}px` }}>
           <div style={{ flexShrink: 0 }}><StatusBar /></div>
           {middle}

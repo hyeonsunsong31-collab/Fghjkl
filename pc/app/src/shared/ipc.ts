@@ -54,6 +54,8 @@ export const IPC = {
   brain: 'kyora:brain',
   /** renderer → main (invoke): the input check's live values and its actions (InputCheckRequest → InputCheckInfo). */
   inputCheck: 'kyora:input-check',
+  /** renderer → main (invoke): the Kyora keyboard's typing, through the original Hangul composer (KeyboardRequest). */
+  keyboard: 'kyora:keyboard',
   /** floating window → main: the pointer is over its button (it takes clicks) or not (they pass through). */
   floatHit: 'float:hit',
   /** floating window → main: it is being dragged ({ phase, dx, dy } from where the drag began). */
@@ -158,6 +160,15 @@ export type InputCheckRequest =
   | { kind: 'enable'; step: string }
   | { kind: 'keyboard'; mode: 'auto' | 'always' | 'off' };
 
+/** The Kyora keyboard's requests: a key into a text, a paste, a backspace, the end of a syllable, a layout's rows, the mode. */
+export type KeyboardRequest =
+  | { op: 'type'; key: string; text: string }
+  | { op: 'paste'; text: string }
+  | { op: 'backspace'; text: string }
+  | { op: 'end' }
+  | { op: 'rows'; layout: 'korean' | 'english' | 'symbols'; shifted: boolean }
+  | { op: 'mode' };
+
 /** One measurement of the coding benchmark (Studio/CodingStats.swift). */
 export interface CodingRun {
   date: number; engine: string; passed: number; total: number; firstTry: number;
@@ -242,6 +253,10 @@ export interface KyoraBridge {
   brain(request: { kind: 'cloud' }): Promise<BrainCloudInfo>;
   brain(request: { kind: 'stats' }): Promise<BrainNumbers | null>;
   inputCheck(request: InputCheckRequest): Promise<InputCheckInfo>;
+  keyboard(request: { op: 'type'; key: string; text: string } | { op: 'paste'; text: string } | { op: 'backspace'; text: string }): Promise<string>;
+  keyboard(request: { op: 'end' }): Promise<void>;
+  keyboard(request: { op: 'rows'; layout: 'korean' | 'english' | 'symbols'; shifted: boolean }): Promise<string[][]>;
+  keyboard(request: { op: 'mode' }): Promise<'auto' | 'always' | 'off'>;
   /** The floating windows (the wake button, the hologram tile). */
   float: {
     hit(inside: boolean): void;

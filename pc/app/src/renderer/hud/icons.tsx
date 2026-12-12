@@ -2,7 +2,7 @@
 // circle symbols (a cut-out glyph in a filled disc, as SF draws them).
 import type { CSSProperties, ReactNode } from 'react';
 import {
-  ArrowLeftRight, AudioLines, BadgeCheck, Box, Brain, Camera, Cog, Files, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleDashed, CircleHelp, ClipboardPaste, Copy,
+  ArrowBigUp, ArrowLeftRight, AudioLines, BadgeCheck, Box, Brain, Camera, Cog, CornerDownLeft, Delete, Files, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleDashed, CircleHelp, ClipboardPaste, Copy,
   Ear, Eye, EyeOff, File, FilePlus, Film, Globe, Hammer, History, Hourglass, Images, Keyboard, Lightbulb, ListChecks,
   MessageSquareText, Mic, MicOff, Monitor, MonitorX, Moon, Music, Paperclip, Pause, Play, Power, RotateCw, Settings, Share,
   SkipForward, Sparkles, SquareArrowOutUpRight, Stethoscope, Timer, TriangleAlert, Volume2, VolumeX, X, type LucideIcon,
@@ -20,7 +20,6 @@ const OUTLINE: Record<string, { icon: LucideIcon; fill?: boolean }> = {
   'speaker.wave.2.fill': { icon: Volume2, fill: true },
   'speaker.slash.fill': { icon: VolumeX, fill: true },
   'keyboard': { icon: Keyboard },
-  'keyboard.fill': { icon: Keyboard, fill: true },
   'hammer.fill': { icon: Hammer, fill: true },
   'film': { icon: Film },
   'cube.transparent': { icon: Box },
@@ -69,6 +68,10 @@ const OUTLINE: Record<string, { icon: LucideIcon; fill?: boolean }> = {
   'arrow.left.arrow.right': { icon: ArrowLeftRight },
   'doc.on.doc': { icon: Files },
   'gearshape': { icon: Cog },
+  'shift': { icon: ArrowBigUp },
+  'shift.fill': { icon: ArrowBigUp, fill: true },
+  'return': { icon: CornerDownLeft },
+  'delete.left': { icon: Delete },
   'checkmark.seal.fill': { icon: BadgeCheck },
   'exclamationmark.triangle': { icon: TriangleAlert },
 };
@@ -131,6 +134,36 @@ export function Icon({ name, size, weight = 'semibold', style }: { name: string;
           </mask>
         </defs>
         <path d="M8.1 1.6h7.8l5.5 5.5v7.8l-5.5 5.5H8.1l-5.5-5.5V7.1z" fill="currentColor" stroke="currentColor" strokeWidth={1.2} strokeLinejoin="round" mask={`url(#${id})`} />
+      </svg>
+    );
+  }
+  if (name === 'keyboard.fill') {
+    // SF's filled keyboard: a solid key bed with the keys cut out.
+    const id = `kyora-kbd-${++discCounter}`;
+    return (
+      <svg width={box} height={box} viewBox="0 0 24 24" style={{ display: 'block', flex: 'none', ...style }} aria-hidden>
+        <defs>
+          <mask id={id}>
+            <rect width="24" height="24" fill="#fff" />
+            <g fill="#000">
+              {[6, 9.3, 12.6, 15.9].map((x) => <rect key={`a${x}`} x={x - 0.9} y="8.1" width="1.8" height="1.8" rx="0.4" />)}
+              {[7.6, 10.9, 14.2].map((x) => <rect key={`b${x}`} x={x - 0.9} y="11.1" width="1.8" height="1.8" rx="0.4" />)}
+              <rect x="7.5" y="14.2" width="9" height="1.8" rx="0.6" />
+            </g>
+          </mask>
+        </defs>
+        <rect x="2" y="5" width="20" height="14" rx="2.6" fill="currentColor" mask={`url(#${id})`} />
+      </svg>
+    );
+  }
+  if (name === 'keyboard.chevron.compact.down') {
+    // A keyboard over a small chevron: put the keyboard away.
+    return (
+      <svg width={box} height={box} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={STROKE[weight] * 0.85}
+        strokeLinecap="round" strokeLinejoin="round" style={{ display: 'block', flex: 'none', ...style }} aria-hidden>
+        <rect x="3" y="3" width="18" height="12" rx="2" />
+        <path d="M7 7h.01M11 7h.01M15 7h.01M7 11h10" />
+        <path d="M9 18.5l3 2.5 3-2.5" />
       </svg>
     );
   }

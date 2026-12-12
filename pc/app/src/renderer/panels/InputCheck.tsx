@@ -11,6 +11,8 @@ import { Holo, css } from '../hud/holoTheme';
 import { Icon } from '../hud/icons';
 import { act, useKyora } from '../store';
 import { HudTextField, SegmentedPicker, TextButton } from './common';
+import { KeyboardRouter, useKeyboard } from '../keyboard/KeyboardRouter';
+import { KyoraKeyboard } from '../keyboard/KyoraKeyboard';
 
 const sans = (size: number, weight = 400) => ({ fontFamily: 'var(--font-sans)', fontSize: size, fontWeight: weight });
 const secondary = 'rgba(235,235,245,0.6)';
@@ -67,6 +69,7 @@ export function InputCheck() {
     setTest('');
     void ask({ kind: 'send', text });
   };
+  useKeyboard();
   const startup = info?.startup;
   const showStartup = !!startup && (startup.disabled.length > 0 || !!startup.previousFailure);
 
@@ -154,6 +157,8 @@ export function InputCheck() {
               ))}
             </Section>
           </div>
+          {/* The HUD's keyboard is behind this sheet: the sheet shows its own for its field. */}
+          {KeyboardRouter.visibleInSheet('input-check') && <div style={{ padding: 6 }}><KyoraKeyboard width={600} /></div>}
         </div>
       </HoloPanel>
     </div>,
