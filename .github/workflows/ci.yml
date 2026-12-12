@@ -229,6 +229,47 @@ jobs:
           name: device-build-xcode-${{ matrix.xcode }}
           path: Jarvis.swiftpm/device-build.log
 
+  compile-footprint:
+    # How much a whole-app compile costs on Swift Playground's compiler generation (Xcode 26.2),
+    # now and just before the video feature (the last version known to build on the iPad):
+    # the iPad compiles inside an app extension with far less memory than a Mac.
+    name: Compile footprint, now vs. before the video feature (Xcode 26.2)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Select Xcode 26.2
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.2.app
+          swift --version
+      - name: Measure time and peak memory of each compile
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          git worktree add "$RUNNER_TEMP/before" 5e93169 > /dev/null 2>&1 || true
+          measure() {
+            LABEL="$1"; DIR=$(cd "$2" && pwd); shift 2
+            find "$DIR" -name "*.swift" | sort > "$RUNNER_TEMP/files.txt"
+            LINES=$(cat $(cat "$RUNNER_TEMP/files.txt") | wc -l | tr -d ' ')
+            rm -rf "$RUNNER_TEMP/out" && mkdir -p "$RUNNER_TEMP/out" && cd "$RUNNER_TEMP/out"
+            /usr/bin/time -l xcrun --sdk iphoneos swiftc -target arm64-apple-ios26.0 -sdk "$SDK" -swift-version 5 \
+              -Onone -parse-as-library -module-name AppModule "$@" $(cat "$RUNNER_TEMP/files.txt") > "$RUNNER_TEMP/m.txt" 2>&1
+            CODE=$?
+            cd "$GITHUB_WORKSPACE"
+            PEAK=$(grep "maximum resident set size" "$RUNNER_TEMP/m.txt" | awk '{printf "%.2f GB", $1/1073741824}')
+            REAL=$(grep " real " "$RUNNER_TEMP/m.txt" | awk '{print $1 " s"}')
+            ERRS=$(grep -c " error: " "$RUNNER_TEMP/m.txt")
+            echo "$LABEL | $LINES lines | exit $CODE | $REAL | peak $PEAK | errors $ERRS"
+            grep " error: " "$RUNNER_TEMP/m.txt" | head -5
+          }
+          for V in now before; do
+            if [ "$V" = now ]; then D="Jarvis.swiftpm/Sources"; else D="$RUNNER_TEMP/before/Jarvis.swiftpm/Sources"; fi
+            measure "$V: whole module, type-check only" "$D" -wmo -typecheck
+            measure "$V: whole module, compile with debug info" "$D" -wmo -g -c -o app.o
+            measure "$V: per-file batches, 4 jobs, debug info" "$D" -g -c -enable-batch-mode -j 4
+            measure "$V: per-file batches, 1 job, debug info" "$D" -g -c -enable-batch-mode -j 1
+          done
+
   ios-app-build:
     name: Build Jarvis.swiftpm for iOS Simulator
     runs-on: macos-26
