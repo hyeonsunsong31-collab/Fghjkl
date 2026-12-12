@@ -85,3 +85,16 @@ input::placeholder { color: rgba(255, 255, 255, 0.35); }
 /* Side panels slide in from the leading edge with a fade. */
 @keyframes panel-enter { from { transform: translateX(-40px); opacity: 0; } to { transform: none; opacity: 1; } }
 .panel-enter { animation: panel-enter .35s cubic-bezier(.2, .9, .3, 1); }
+
+/* SwiftUI's Slider: a thin track filled in the tint up to the knob, and a white knob with a shadow. */
+.holo-slider { -webkit-appearance: none; appearance: none; height: 28px; background: transparent; cursor: pointer; margin: 0; }
+.holo-slider::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 2px;
+  background: linear-gradient(to right, var(--tint) 0 var(--fill), rgba(120, 120, 128, 0.32) var(--fill) 100%);
+}
+.holo-slider::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 28px; height: 28px; margin-top: -12px; border-radius: 50%;
+  background: #fff; box-shadow: 0 0.5px 4px rgba(0, 0, 0, 0.12), 0 6px 13px rgba(0, 0, 0, 0.12);
+}
+.holo-slider:focus-visible { outline: none; }
+.holo-slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(0, 229.5, 255, 0.5); }

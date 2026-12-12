@@ -14,6 +14,7 @@ import { IPC, ACTIONS, type ActionName, type CoreInfo } from '../shared/ipc';
 import type { DetectedLanguage } from '../shared/types';
 import { RecordKeeper } from './memory/RecordKeeper';
 import { serveRecords } from './memory/recordsIPC';
+import { serveSettings } from './support/settingsIPC';
 import { hasNvidiaGPU, ModelManager } from './runtime/ModelManager';
 import { FirstBoot, type Manifest } from './setup/FirstBoot';
 import { PerformanceProfile } from './support/PerformanceProfile';
@@ -161,9 +162,10 @@ async function start() {
     provider: () => (Defaults.string('KyoraKokoroDevice') === 'gpu' ? 'dml' : 'cpu'),
     runner: kokoroProcess ? () => kokoroProcess : undefined,
   });
+  const systemVoice = new SystemVoice();
   const speech = new SpeechOutputService({
     kokoro,
-    system: new SystemVoice(),
+    system: systemVoice,
     texture: (samples, rate) => api.voiceTexture(samples, rate),
   }, audio.speaker);
   const preferred: DetectedLanguage = app.getPreferredSystemLanguages().some((l) => l.toLowerCase().startsWith('ko'))
@@ -224,6 +226,7 @@ async function start() {
   c.on('messages', (op) => broadcast(IPC.messages, op));
   ipcMain.handle(IPC.state, () => c.snapshot());
   ipcMain.handle(IPC.act, (_e, request: { name: ActionName; args: unknown[] }) => act(c, request.name, request.args ?? []));
+  serveSettings({ c, runtime, kokoro, systemVoice, idle: () => !c.busy && (c.phase === 'listening' || c.phase === 'asleep') });
 
   StartupGuard.step('runtime');
   void runtime.start();

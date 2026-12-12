@@ -129,4 +129,7 @@ await session('panels', {}, [
   ['11-history-tasks', null, 1200, (page) => page.getByRole('tab').nth(1).click()],
   ['12-history-task-open', null, 1200, (page) => page.locator('[role=button]').first().click()],
   ['13-help', `k.c.showPanel('help');`, 1200],
+  ['14-settings', `k.c.showPanel('settings');`, 1800],
+  ['15-settings-scrolled', null, 1200, (page) => page.locator('.panel-enter .holo-scroll').first().evaluate((el) => { el.scrollTop = el.scrollHeight; })],
+  ['16-setup-guide', null, 1200, (page) => page.getByText(/setup guide|설정 가이드/).first().click()],
 ]);

@@ -14,6 +14,7 @@ import { Icon } from './icons';
 import { OnboardingPanel } from './Onboarding';
 import { HistoryPanel } from '../panels/HistoryPanel';
 import { HelpPanel } from '../panels/HelpPanel';
+import { SettingsPanel } from '../panels/SettingsPanel';
 import { StatusBar } from './StatusBar';
 import { TurnCards } from './TurnCards';
 
@@ -63,6 +64,7 @@ function PanelView({ panel }: { panel: string }) {
     case 'onboarding': return <OnboardingPanel />;
     case 'history': return <HistoryPanel />;
     case 'help': return <HelpPanel />;
+    case 'settings': return <SettingsPanel />;
     default: return <ComingPanel panel={panel} />;
   }
 }

@@ -2,9 +2,9 @@
 // circle symbols (a cut-out glyph in a filled disc, as SF draws them).
 import type { CSSProperties, ReactNode } from 'react';
 import {
-  AudioLines, Box, Camera, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleDashed, CircleHelp, ClipboardPaste, Copy,
+  AudioLines, BadgeCheck, Box, Camera, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleDashed, CircleHelp, ClipboardPaste, Copy,
   Ear, Eye, EyeOff, File, FilePlus, Film, Globe, Hammer, History, Hourglass, Images, Keyboard, Lightbulb, ListChecks,
-  MessageSquareText, Mic, MicOff, Monitor, MonitorX, Moon, Music, Paperclip, Pause, Play, Power, RotateCw, Share,
+  MessageSquareText, Mic, MicOff, Monitor, MonitorX, Moon, Music, Paperclip, Pause, Play, Power, RotateCw, Settings, Share,
   SkipForward, Sparkles, SquareArrowOutUpRight, Stethoscope, Timer, TriangleAlert, Volume2, VolumeX, X, type LucideIcon,
 } from 'lucide-react';
 
@@ -64,6 +64,9 @@ const OUTLINE: Record<string, { icon: LucideIcon; fill?: boolean }> = {
   'chevron.right': { icon: ChevronRight },
   'arrow.clockwise': { icon: RotateCw },
   'text.badge.star': { icon: Sparkles },
+  'gearshape.fill': { icon: Settings },
+  'checkmark.seal.fill': { icon: BadgeCheck },
+  'exclamationmark.triangle': { icon: TriangleAlert },
 };
 
 /** Filled discs with a cut-out glyph (24×24). */

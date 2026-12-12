@@ -161,3 +161,69 @@ export function MonoButton({ label, onClick, color = Holo.cyan, size = 11, weigh
 
 /** `RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.03))` behind a row. */
 export const rowStyle: CSSProperties = { padding: 8, borderRadius: 8, background: 'rgba(255,255,255,0.03)' };
+
+/** `Toggle(label, isOn:)`: the label, then an iOS switch (51×31) in the tint when on. */
+export function HoloToggle({ label, on, onChange, tint = Holo.cyan, size = 17 }: {
+  label: string; on: boolean; onChange: (on: boolean) => void; tint?: RGBA; size?: number;
+}) {
+  return (
+    <label style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer', minHeight: 31 }}>
+      <span style={{ flex: 1, fontFamily: 'var(--font-sans)', fontSize: size, color: '#fff', lineHeight: 1.25 }}>{label}</span>
+      <button role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} style={{
+        position: 'relative', width: 51, height: 31, flex: 'none', borderRadius: 16, border: 0, padding: 0, cursor: 'pointer',
+        background: on ? css(tint) : 'rgba(120,120,128,0.32)', transition: 'background .2s',
+      }}>
+        <span style={{
+          position: 'absolute', top: 2, left: on ? 22 : 2, width: 27, height: 27, borderRadius: 14, background: '#fff',
+          boxShadow: '0 3px 8px rgba(0,0,0,0.15), 0 3px 1px rgba(0,0,0,0.06)', transition: 'left .2s',
+        }} />
+      </button>
+    </label>
+  );
+}
+
+/** `Slider(value:in:step:)`: a 4 pt track filled in the tint and a white 28 pt knob. */
+export function HoloSlider({ value, min, max, step = 1, onChange, onCommit, tint = Holo.cyan, label }: {
+  value: number; min: number; max: number; step?: number; onChange: (v: number) => void; onCommit?: (v: number) => void; tint?: RGBA; label?: string;
+}) {
+  const f = (value - min) / (max - min || 1);
+  return (
+    <input type="range" className="holo-slider" aria-label={label} min={min} max={max} step={step} value={value}
+      onChange={(e) => onChange(Number(e.target.value))}
+      onPointerUp={(e) => onCommit?.(Number((e.target as HTMLInputElement).value))}
+      onKeyUp={(e) => onCommit?.(Number((e.target as HTMLInputElement).value))}
+      style={{ flex: 1, minWidth: 80, ['--fill' as string]: `${(f * 100).toFixed(2)}%`, ['--tint' as string]: css(tint) }} />
+  );
+}
+
+/** `ProgressView(value:)` tinted: a thin rounded bar. */
+export function HoloProgress({ value, tint = Holo.cyan }: { value: number; tint?: RGBA }) {
+  return (
+    <div style={{ height: 4, borderRadius: 2, background: 'rgba(120,120,128,0.32)', overflow: 'hidden' }}>
+      <div style={{ width: `${Math.max(0, Math.min(1, value)) * 100}%`, height: '100%', background: css(tint), borderRadius: 2, transition: 'width .25s' }} />
+    </div>
+  );
+}
+
+/** `.buttonStyle(.borderedProminent)` (filled in the tint) or `.bordered` (a light wash of it). */
+export function FilledButton({ label, onClick, tint = Holo.cyan, prominent = true, style }: {
+  label: string; onClick: () => void; tint?: RGBA; prominent?: boolean; style?: CSSProperties;
+}) {
+  return (
+    <button className="holo-button" onClick={onClick} style={{
+      alignSelf: 'flex-start', padding: '7px 14px', borderRadius: 8, border: 0, cursor: 'pointer',
+      fontFamily: 'var(--font-sans)', fontSize: 15, fontWeight: 600,
+      background: prominent ? css(tint) : css(tint, 0.15), color: prominent ? '#fff' : css(tint), ...style,
+    }}>{label}</button>
+  );
+}
+
+/** A plain `Button` in the app's tint (cyan text at body size). */
+export function TextButton({ label, onClick, tint = Holo.cyan, size = 17 }: { label: string; onClick: () => void; tint?: RGBA; size?: number }) {
+  return (
+    <button className="holo-button" onClick={onClick} style={{
+      alignSelf: 'flex-start', background: 'none', border: 0, padding: 0, cursor: 'pointer', textAlign: 'left',
+      fontFamily: 'var(--font-sans)', fontSize: size, color: css(tint),
+    }}>{label}</button>
+  );
+}

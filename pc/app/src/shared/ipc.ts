@@ -48,6 +48,8 @@ export const IPC = {
   fieldInput: 'hud:field-input',
   /** renderer → main (invoke): the records the history panel shows (RecordsRequest). */
   records: 'kyora:records',
+  /** renderer → main (invoke): the settings panel's values, and changes to them (SettingsRequest → SettingsInfo). */
+  settings: 'kyora:settings',
 } as const;
 
 /** The HUD's layout: the work area inside the window (the taskbar's side is inset). */
@@ -73,6 +75,50 @@ export type RecordsRequest =
   | { kind: 'export' }
   | { kind: 'reveal'; path: string };
 export interface RecordsList { messages: MessageRecord[]; runs: RunRecord[]; artifacts: ArtifactRecord[]; stats: RecordStats }
+
+/** What the settings panel shows beyond the controller's state. */
+export interface SettingsInfo {
+  /** Return to standby this many minutes after a conversation (0: never). */
+  idleMinutes: number;
+  /** The floating hologram outside the HUD (the iPad's picture in picture). */
+  pipEnabled: boolean;
+  /** Echo cancellation on the microphone (the original's voice processing). */
+  echoCancellation: boolean;
+  /** Kyora starts when Windows does (it is installed: false in a development run). */
+  startsWithWindows: boolean;
+  installed: boolean;
+  /** The smaller language model (Qwen3.5-4B) instead of the 9B. */
+  ecoModel: boolean;
+  /** The Windows voices Kyora would use ("Microsoft Heami"; null: none installed). */
+  koreanVoice: string | null;
+  englishFallbackVoice: string | null;
+  kokoroInstalled: boolean;
+  /** Whom Kyora answers: the learned voice and the corrections so far. */
+  addresseeVoice: string;
+  corrections: number;
+  languageModel: { model: string | null; backend: string; status: string; ready: boolean; tokensPerSecond: number };
+  recogniser: { model: string | null; label: string; status: string; ready: boolean };
+  deepThinkInstalled: boolean;
+  deepThinkStatus: string;
+  /** The last coding benchmark measured on this PC, if any. */
+  coding: CodingRun | null;
+  codingMessage: string;
+}
+
+/** One measurement of the coding benchmark (Studio/CodingStats.swift). */
+export interface CodingRun {
+  date: number; engine: string; passed: number; total: number; firstTry: number;
+  tiers: { tier: 'easy' | 'medium' | 'hard'; passed: number; total: number }[];
+}
+
+export type SettingsRequest =
+  | { kind: 'get' }
+  | { kind: 'set'; key: 'idleMinutes'; value: number }
+  | { kind: 'set'; key: 'pipEnabled' | 'echoCancellation' | 'startsWithWindows' | 'ecoModel' | 'deepThink'; value: boolean }
+  | { kind: 'restartListening' }
+  | { kind: 'measureCoding' }
+  | { kind: 'voiceSample'; voice: string }
+  | { kind: 'open'; target: 'microphone' | 'camera' | 'voices' };
 /** The screen check's squares: where (fractions of the HUD) and how big (CSS pixels). */
 export interface ProbeState { on: boolean; spots?: { x: number; y: number }[]; size?: number }
 
@@ -139,6 +185,7 @@ export interface KyoraBridge {
   records(request: { kind: 'explanations'; runID: string }): Promise<Explanation[]>;
   records(request: { kind: 'export' }): Promise<string | null>;
   records(request: { kind: 'reveal'; path: string }): Promise<boolean>;
+  settings(request: SettingsRequest): Promise<SettingsInfo>;
   /** The screen-check marker (shown for a moment while Kyora attaches to the desktop). */
   onProbe(listener: (state: ProbeState) => void): () => void;
   overlay: {
