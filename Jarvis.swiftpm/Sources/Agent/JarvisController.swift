@@ -1504,7 +1504,7 @@ final class JarvisController {
     /// has a memory limit per expression).
     private func keyboardTestSteps() async {
         try? await Task.sleep(nanoseconds: 6_000_000_000)
-        guard let self, let field = Self.findTextField() else {
+        guard let field = Self.findTextField() else {
             Log.agent.error("Keyboard test: no text field")
             return
         }
