@@ -44,18 +44,51 @@ extension View {
     func holoGlow(_ color: Color = Holo.cyan, radius: CGFloat = 8) -> some View { modifier(HoloGlow(color: color, radius: radius)) }
 
     func holoPanel(corner: CGFloat = 14, tint: Color = Holo.cyan) -> some View {
-        self
-            .background(
-                ZStack {
-                    RoundedRectangle(cornerRadius: corner, style: .continuous).fill(.ultraThinMaterial).opacity(0.55)
-                    RoundedRectangle(cornerRadius: corner, style: .continuous).fill(Holo.panel)
-                    RoundedRectangle(cornerRadius: corner, style: .continuous)
-                        .fill(LinearGradient(colors: [tint.opacity(0.12), .clear, tint.opacity(0.05)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                }
-            )
+        modifier(HoloPanelStyle(corner: corner, tint: tint))
+    }
+
+    /// The view as an `AnyView`. Swift Playground compiles the whole app at once on the iPad, inside
+    /// a memory limit; SwiftUI types nest with every modifier and container, and the compiler spells
+    /// out (and carries) each nested type in full. The parts of big screens end in `erased()`, so
+    /// the screens that hold them stay small types.
+    func erased() -> AnyView { AnyView(self) }
+}
+
+/// The panel look: glass, tint and corner brackets (a modifier: a short type wherever it is used).
+struct HoloPanelStyle: ViewModifier {
+    let corner: CGFloat
+    let tint: Color
+
+    func body(content: Content) -> some View {
+        content
+            .background(fill)
             // Decoration only: never in the way of taps on the controls inside the panel.
-            .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous).strokeBorder(tint.opacity(0.45), lineWidth: 1).allowsHitTesting(false))
-            .overlay(CornerBrackets(length: 14).stroke(tint, style: StrokeStyle(lineWidth: 2, lineCap: .round)).padding(-3).allowsHitTesting(false))
+            .overlay(edge)
+            .overlay(brackets)
+    }
+
+    private var fill: some View {
+        let shape: RoundedRectangle = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        let wash: LinearGradient = LinearGradient(colors: [tint.opacity(0.12), .clear, tint.opacity(0.05)],
+                                                  startPoint: .topLeading, endPoint: .bottomTrailing)
+        return ZStack {
+            shape.fill(.ultraThinMaterial).opacity(0.55)
+            shape.fill(Holo.panel)
+            shape.fill(wash)
+        }
+    }
+
+    private var edge: some View {
+        RoundedRectangle(cornerRadius: corner, style: .continuous)
+            .strokeBorder(tint.opacity(0.45), lineWidth: 1)
+            .allowsHitTesting(false)
+    }
+
+    private var brackets: some View {
+        CornerBrackets(length: 14)
+            .stroke(tint, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+            .padding(-3)
+            .allowsHitTesting(false)
     }
 }
 

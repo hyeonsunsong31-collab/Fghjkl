@@ -30,6 +30,7 @@ struct ChatHologram: View {
             .padding(12)
             .holoPanel()
             .overlay(frame.strokeBorder(edge, lineWidth: 2).allowsHitTesting(false))
+            .erased()
     }
 
     private var chatStack: some View {
@@ -53,6 +54,7 @@ struct ChatHologram: View {
             .frame(maxHeight: 220)
             .onChange(of: jarvis.messages.last?.text) { _, _ in scrollToEnd(proxy) }
         }
+        .erased()
     }
 
     private var messageRows: some View {
@@ -110,6 +112,7 @@ struct ChatHologram: View {
             plusLabel(ko)
         }
         .accessibilityLabel(hint)
+        .erased()
     }
 
     private func menuButton(_ title: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
@@ -227,6 +230,7 @@ struct ChatHologram: View {
             // On a phone the 3D and studio buttons live in the + menu.
             if sizeClass != .compact { panelToggles }
         }
+        .erased()
     }
 
     @ViewBuilder
@@ -270,6 +274,7 @@ struct ChatHologram: View {
             .onChange(of: draft) { (_: String, text: String) -> Void in
                 draftChanged(text)
             }
+            .erased()
             .layoutPriority(1)
     }
 
@@ -331,6 +336,7 @@ struct ChatHologram: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(jarvis.currentLanguage == .korean ? "쿄라 키보드" : "Kyora keyboard")
+        .erased()
     }
 
     private var sendButton: some View {
@@ -347,6 +353,7 @@ struct ChatHologram: View {
         .buttonStyle(.plain)
         .disabled(blank)
         .keyboardShortcut(.return, modifiers: .command)
+        .erased()
     }
 
     /// Send what was typed (the field's own text, so a binding update still in flight cannot
@@ -375,6 +382,7 @@ struct ChatHologram: View {
                 .tint(Holo.red)
         }
         .padding(.horizontal, 4)
+        .erased()
         .transition(.opacity)
     }
 }
@@ -606,6 +614,7 @@ struct InputStatusLine: View {
         } action: { (frame: CGRect) -> Void in
             InputDiagnostics.shared.statusFrame = frame
         }
+        .erased()
     }
 
     @ViewBuilder
@@ -682,6 +691,7 @@ struct TalkButton: View {
         .frame(width: 52, height: 44)
         .background(shape.fill(fill))
         .overlay(shape.strokeBorder(edge))
+        .erased()
     }
 
     private var pressGesture: some Gesture {
