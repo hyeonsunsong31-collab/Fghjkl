@@ -22,10 +22,13 @@ export function EmergencyWakeButton() {
   );
 }
 
-/** Bottom right, above the chat's input rows; out of the way while typing. */
+/** Bottom right, above the chat's input rows; out of the way while typing. While the HUD sits in the
+ *  desktop the button floats over every app in a window of its own, at this very place (FloatingWindows),
+ *  so the HUD leaves it to that one. */
 export function EmergencyWakeLayer({ bottom }: { bottom: number }) {
   const typing = useKyora((s) => s.typing);
-  if (typing) return null;
+  const floating = useKyora((s) => s.desktopMode === 'wallpaper' || s.desktopMode === 'bottom' || s.desktopMode === 'focus');
+  if (typing || floating) return null;
   return (
     <div style={{ position: 'absolute', right: 14, bottom, zIndex: 6 }}>
       <EmergencyWakeButton />

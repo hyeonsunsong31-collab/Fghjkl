@@ -33,6 +33,11 @@ export class DesktopWindows {
   private overlay?: BrowserWindow;
   mode: DesktopMode = 'starting';
   private zoom = 1;
+  /** The HUD's scale (CSS px to screen px): the floating windows draw at the same size. */
+  get scale(): number { return this.zoom; }
+  get workArea(): Rectangle { return (this.display ?? screen.getPrimaryDisplay()).workArea; }
+  /** Windows beside the HUD that also receive the controller's state (the floating ones). */
+  extraWindows: () => BrowserWindow[] = () => [];
   private display!: Display;
   /** Where each of the HUD's text fields is ('chat' reports its place as the layout moves it). */
   private inputRects = new Map<string, Rectangle>();
@@ -69,7 +74,10 @@ export class DesktopWindows {
   }
 
   /** All windows that receive the controller's state. */
-  get all(): BrowserWindow[] { return [this.hud, this.overlay].filter((w): w is BrowserWindow => !!w && !w.isDestroyed()); }
+  get all(): BrowserWindow[] { return [this.hud, this.overlay, ...this.extraWindows()].filter((w): w is BrowserWindow => !!w && !w.isDestroyed()); }
+
+  /** The pages' common settings (the floating windows use them too). */
+  get pageOptions() { return { preload: this.options.preload, page: this.options.page, webPreferences: this.webPreferences() }; }
 
   private setMode(mode: DesktopMode) {
     this.mode = mode;

@@ -16,6 +16,7 @@ import { RecordKeeper } from './memory/RecordKeeper';
 import { serveRecords } from './memory/recordsIPC';
 import { serveSettings } from './support/settingsIPC';
 import { serveInputCheck } from './support/inputCheckIPC';
+import { FloatingWindows } from './windows/FloatingWindows';
 import { hasNvidiaGPU, ModelManager } from './runtime/ModelManager';
 import { FirstBoot, type Manifest } from './setup/FirstBoot';
 import { PerformanceProfile } from './support/PerformanceProfile';
@@ -227,7 +228,11 @@ async function start() {
   c.on('messages', (op) => broadcast(IPC.messages, op));
   ipcMain.handle(IPC.state, () => c.snapshot());
   ipcMain.handle(IPC.act, (_e, request: { name: ActionName; args: unknown[] }) => act(c, request.name, request.args ?? []));
-  serveSettings({ c, runtime, kokoro, systemVoice, idle: () => !c.busy && (c.phase === 'listening' || c.phase === 'asleep') });
+  let floating: FloatingWindows | undefined;
+  serveSettings({
+    c, runtime, kokoro, systemVoice, idle: () => !c.busy && (c.phase === 'listening' || c.phase === 'asleep'),
+    onPip: (on) => floating?.setPip(on),
+  });
   const inputCheck = serveInputCheck(c, runtime, api);
   c.on('state', (patch) => { if (patch.showInputCheck === true) inputCheck.opened(); });
   // The brain panel: the cloud is computed once by the core (the original's geometry) and kept.
@@ -257,6 +262,8 @@ async function start() {
   if (process.env.KYORA_TEST_HOOKS === '1') (globalThis as any).__kyora = { c, desk, records };
   await desk.createHud();
   if (!smoke && !talkCheck) installShell(c, desk);
+  // The wake button and the hologram tile over other apps (only while the HUD is in the desktop).
+  if (!smoke && !talkCheck) floating = new FloatingWindows(c, desk);
   app.on('before-quit', () => { desk.quitting = true; });
   app.on('window-all-closed', () => { /* Kyora lives in the tray */ });
 
@@ -292,7 +299,7 @@ async function start() {
       setTimeout(() => { void runFirstBoot(firstBoot); }, 3000);
     }
     if (smoke) await runSmoke(c, api, ready, view);
-    if (desktopCheck) await runDesktopCheck(c, desk);
+    if (desktopCheck) await runDesktopCheck(c, desk, floating);
     if (talkCheck) await runTalkCheck(c, runtime, kokoro);
   }
   if (smoke) setTimeout(() => { console.error('smoke: renderer never reported ready'); app.exit(2); }, 60_000);
@@ -467,6 +474,7 @@ async function act(c: JarvisController, name: ActionName, args: unknown[]): Prom
     case 'musicPlayPause': return c.music.isPlaying ? c.music.pause() : c.music.resume();
     case 'musicNext': return c.music.next();
     case 'startSetup': return c.startSetup();
+    case 'bringToFront': await desktop?.focusMode(true); return true;
     default: {
       const method = (c as any)[name];
       if (typeof method !== 'function') throw new Error(`action ${name} is not available`);
@@ -624,11 +632,14 @@ async function runTalkCheck(c: JarvisController, runtime: ModelManager, kokoro: 
 
 /** --desktop-check: report how the HUD sits in the desktop, save a screenshot, print where the core is
  *  on the screen (the CI clicks there) and whether the click reached it, then exit. */
-async function runDesktopCheck(c: JarvisController, desk: DesktopWindows) {
+async function runDesktopCheck(c: JarvisController, desk: DesktopWindows, floating?: FloatingWindows) {
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   let clicked = false;
+  let orbClicked = false;
   const tapped = c.coreTapped.bind(c);
   c.coreTapped = () => { clicked = true; tapped(); };
+  const woke = c.emergencyWake.bind(c);
+  c.emergencyWake = (...a: Parameters<typeof c.emergencyWake>) => { orbClicked = true; return woke(...a); };
   await sleep(3000);
   // CI minimised its windows before starting Kyora; if something still covered the desktop while
   // attaching, look again now.
@@ -659,10 +670,18 @@ async function runDesktopCheck(c: JarvisController, desk: DesktopWindows) {
     const dip = { x: Math.round(b.x + rect.x * z), y: Math.round(b.y + rect.y * z) };
     clickAt = process.platform === 'win32' ? screen.dipToScreenPoint(dip) : dip;
   }
-  console.log(JSON.stringify({ desktopReady: true, desktop: desk.mode, verified: desk.verified, clickAt, info, shot }));
-  for (let waited = 0; waited < 40 && !clicked; waited++) await sleep(500);
+  // The wake button that floats over other apps: its centre, for a real click as well.
+  let orbAt: { x: number; y: number } | null = null;
+  for (let waited = 0; waited < 20 && !(floating?.orb && floating.orb.isVisible()); waited++) await sleep(250);
+  if (floating?.orb && !floating.orb.isDestroyed() && floating.orb.isVisible()) {
+    const o = floating.orb.getBounds();
+    const dip = { x: Math.round(o.x + o.width / 2), y: Math.round(o.y + o.height / 2) };
+    orbAt = process.platform === 'win32' ? screen.dipToScreenPoint(dip) : dip;
+  }
+  console.log(JSON.stringify({ desktopReady: true, desktop: desk.mode, verified: desk.verified, clickAt, orbAt, info, shot }));
+  for (let waited = 0; waited < 40 && !(clicked && (orbClicked || !orbAt)); waited++) await sleep(500);
   StartupGuard.endedCleanly();
-  console.log(JSON.stringify({ desktop: desk.mode, verified: desk.verified, clicked }));
+  console.log(JSON.stringify({ desktop: desk.mode, verified: desk.verified, clicked, orbClicked }));
   // Leaving on purpose: closing the HUD now is not Explorer taking it away.
   desk.quitting = true;
   await flushLogs().catch(() => undefined);

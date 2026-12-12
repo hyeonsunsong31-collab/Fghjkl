@@ -54,6 +54,12 @@ export const IPC = {
   brain: 'kyora:brain',
   /** renderer → main (invoke): the input check's live values and its actions (InputCheckRequest → InputCheckInfo). */
   inputCheck: 'kyora:input-check',
+  /** floating window → main: the pointer is over its button (it takes clicks) or not (they pass through). */
+  floatHit: 'float:hit',
+  /** floating window → main: it is being dragged ({ phase, dx, dy } from where the drag began). */
+  floatDrag: 'float:drag',
+  /** floating hologram → main: its × was clicked (away until the next wake). */
+  floatClose: 'float:close',
 } as const;
 
 /** The HUD's layout: the work area inside the window (the taskbar's side is inset). */
@@ -196,7 +202,7 @@ export const ACTIONS = [
   'choose', 'answerConfirmation', 'cancelCurrentTurn', 'attach', 'removeAttachment', 'claimIgnoredSpeech',
   'setAddresseeMode', 'setAttention', 'resetAddresseeLearning', 'completeOnboarding', 'resumeInterruptedWorkflow',
   'enableStartupStep', 'closeInputCheck', 'openInputCheck', 'openLink', 'openPrivacySettings', 'pasteClipboard',
-  'attachCameraPhoto', 'musicPlayPause', 'musicNext', 'checkPermissions', 'startSetup',
+  'attachCameraPhoto', 'musicPlayPause', 'musicNext', 'checkPermissions', 'startSetup', 'bringToFront',
 ] as const;
 export type ActionName = typeof ACTIONS[number];
 
@@ -236,6 +242,12 @@ export interface KyoraBridge {
   brain(request: { kind: 'cloud' }): Promise<BrainCloudInfo>;
   brain(request: { kind: 'stats' }): Promise<BrainNumbers | null>;
   inputCheck(request: InputCheckRequest): Promise<InputCheckInfo>;
+  /** The floating windows (the wake button, the hologram tile). */
+  float: {
+    hit(inside: boolean): void;
+    drag(phase: 'start' | 'move' | 'end', dx: number, dy: number): void;
+    close(): void;
+  };
   /** The screen-check marker (shown for a moment while Kyora attaches to the desktop). */
   onProbe(listener: (state: ProbeState) => void): () => void;
   overlay: {

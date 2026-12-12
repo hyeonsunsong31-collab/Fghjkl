@@ -228,10 +228,12 @@ jobs:
           $err = Join-Path $env:RUNNER_TEMP 'desktop-check-err.txt'
           $p = Start-Process -FilePath $electron -ArgumentList 'out', '--desktop-check' -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
           $target = $null
+          $orb = $null
           for ($i = 0; $i -lt 150 -and -not $target; $i++) {
             Start-Sleep -Seconds 1
             if ($p.HasExited) { break }
             $text = if (Test-Path $out) { Get-Content $out -Raw } else { '' }
+            if ($text -match '"orbAt":\{"x":(-?\d+),"y":(-?\d+)\}') { $orb = @([int]$Matches[1], [int]$Matches[2]) }
             if ($text -match '"clickAt":\{"x":(-?\d+),"y":(-?\d+)\}') { $target = @([int]$Matches[1], [int]$Matches[2]) }
             elseif ($text -match '"desktopReady":true') { break }
           }
@@ -252,6 +254,16 @@ jobs:
             Start-Sleep -Milliseconds 80
             [KyoraMouse]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
             Write-Host "Clicked the bare desktop at $($target[0]), $($target[1])"
+            if ($orb) {
+              # The wake button floats above every window: a click on its disc must reach it.
+              Start-Sleep -Milliseconds 1500
+              [KyoraMouse]::SetCursorPos($orb[0], $orb[1]) | Out-Null
+              Start-Sleep -Milliseconds 400
+              [KyoraMouse]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+              Start-Sleep -Milliseconds 80
+              [KyoraMouse]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+              Write-Host "Clicked the floating wake button at $($orb[0]), $($orb[1])"
+            }
           }
           if (-not $p.WaitForExit(90000)) { $p.Kill(); throw 'Kyora did not finish the desktop check' }
           $text = Get-Content $out -Raw
@@ -261,6 +273,7 @@ jobs:
           if ($text -notmatch '"desktop":"wallpaper"') { throw 'The HUD did not attach behind the desktop icons' }
           if ($text -notmatch '"verified":true,"clicked"') { throw 'The HUD attached, but a look at the screen did not find it there' }
           if ($text -notmatch '"clicked":true') { Write-Host '::warning::A click on the bare desktop did not reach the core' }
+          if ($text -notmatch '"orbClicked":true') { Write-Host '::warning::A click on the floating wake button did not reach it' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
