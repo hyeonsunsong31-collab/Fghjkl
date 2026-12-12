@@ -18,22 +18,7 @@ struct StudioPanel: View {
     private var korean: Bool { jarvis.currentLanguage == .korean }
 
     var body: some View {
-        PanelContainer(title: korean ? "스튜디오" : "Studio", icon: "hammer", close: { jarvis.showPanel(nil) }) {
-            WorkspaceBar(studio: studio, korean: korean)
-            Picker("", selection: $tab) {
-                Text(korean ? "요청" : "Requests").tag(0)
-                Text(korean ? "터미널" : "Terminal").tag(1)
-                Text(korean ? "파일" : "Files").tag(2)
-                Text(korean ? "미리보기" : "Preview").tag(3)
-            }
-            .pickerStyle(.segmented)
-            switch tab {
-            case 0: requests
-            case 1: StudioTerminal(studio: studio)
-            case 2: StudioFiles(studio: studio, korean: korean, openPreview: { tab = 3 })
-            default: preview
-            }
-        }
+        panel
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
             guard case .success(let urls) = result, let url = urls.first else { return }
             Task { await studio.importFile(url) }
@@ -48,6 +33,32 @@ struct StudioPanel: View {
                 }
             }
         }
+    }
+
+    // Short types (erased parts): Swift Playground compiles the whole app at once on the iPad.
+    private var panel: some View {
+        PanelContainer(title: korean ? "스튜디오" : "Studio", icon: "hammer", close: { jarvis.showPanel(nil) }) {
+            WorkspaceBar(studio: studio, korean: korean)
+            tabPicker
+            switch tab {
+            case 0: requests.erased()
+            case 1: StudioTerminal(studio: studio)
+            case 2: StudioFiles(studio: studio, korean: korean, openPreview: { tab = 3 })
+            default: preview.erased()
+            }
+        }
+        .erased()
+    }
+
+    private var tabPicker: some View {
+        Picker("", selection: $tab) {
+            Text(korean ? "요청" : "Requests").tag(0)
+            Text(korean ? "터미널" : "Terminal").tag(1)
+            Text(korean ? "파일" : "Files").tag(2)
+            Text(korean ? "미리보기" : "Preview").tag(3)
+        }
+        .pickerStyle(.segmented)
+        .erased()
     }
 
     // MARK: Requests
@@ -83,6 +94,7 @@ struct StudioPanel: View {
             .onChange(of: requestText) { (_: String, value: String) -> Void in
                 sendOnReturn(value)
             }
+        .erased()
     }
 
     private func sendOnReturn(_ value: String) {
@@ -125,6 +137,7 @@ struct StudioPanel: View {
         }
         .font(Holo.mono(11))
         .foregroundStyle(Holo.cyan)
+        .erased()
     }
 
     private var importButton: some View {
@@ -239,6 +252,7 @@ private struct WorkspaceBar: View {
         }
         .foregroundStyle(Holo.cyan)
         .onAppear { nameFocused = true }
+        .erased()
     }
 
     private func finishRename(_ name: String) {
@@ -284,6 +298,7 @@ private struct WorkspaceBar: View {
         .buttonStyle(.plain)
         .foregroundStyle(tint)
         .contextMenu { chipMenu(ws) }
+        .erased()
     }
 
     private func chipLabel(_ ws: Workspace, selected: Bool) -> some View {
@@ -368,6 +383,7 @@ private struct RequestList: View {
         }
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.04)))
+        .erased()
     }
 
     private func rowTitle(_ r: WorkRequest) -> some View {
@@ -490,6 +506,7 @@ private struct StudioTerminal: View {
                     scrollToLast(proxy)
                 }
         }
+        .erased()
     }
 
     private var transcriptScroll: some View {
@@ -529,6 +546,7 @@ private struct StudioTerminal: View {
             .autocorrectionDisabled()
             .onSubmit { () -> Void in runCommand(command) }
             .jarvisKeyboard(id: "terminal", text: $command, focused: $commandFocused, submit: { (line: String) -> Void in runCommand(line) })
+        .erased()
     }
 
     private func runCommand(_ typed: String) {

@@ -51,6 +51,7 @@ struct VisionWindow: View {
         }
         .padding(10)
         .holoPanel()
+        .erased()
     }
 
     // MARK: Screen
@@ -80,6 +81,7 @@ struct VisionWindow: View {
         }
         .padding(10)
         .holoPanel()
+        .erased()
     }
 
     private func otherAppsHint(_ share: ScreenShareService) -> String {

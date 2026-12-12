@@ -307,6 +307,7 @@ struct JarvisKeyboardView: View {
             bottomRow(height: h)
         }
         .padding(8)
+        .erased()
     }
 
     private func thirdRow(height h: CGFloat) -> some View {
@@ -315,6 +316,7 @@ struct JarvisKeyboardView: View {
             letterKeys(2, height: h)
             backspaceKey(height: h)
         }
+        .erased()
     }
 
     private func backspaceKey(height h: CGFloat) -> some View {
@@ -347,6 +349,7 @@ struct JarvisKeyboardView: View {
             .accessibilityLabel(ko ? "키보드 숨기기" : "Hide keyboard")
         }
         .frame(height: 30)
+        .erased()
     }
 
     private func letterRow(_ index: Int, height: CGFloat) -> some View {
@@ -427,6 +430,7 @@ struct JarvisKeyboardView: View {
             .frame(width: height * 2.2)
             .keyFrame("send")
         }
+        .erased()
     }
 }
 

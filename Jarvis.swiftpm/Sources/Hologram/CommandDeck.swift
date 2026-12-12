@@ -107,6 +107,7 @@ struct CommandDeck: View {
             }
             Spacer()
         }
+        .erased()
     }
 
     private func tab(_ title: String, index i: Int) -> some View {
@@ -134,6 +135,7 @@ struct CommandDeck: View {
                 }
             }
         }
+        .erased()
     }
 
     private func deckButton(_ item: Item) -> some View {

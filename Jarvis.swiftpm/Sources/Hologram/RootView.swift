@@ -83,6 +83,7 @@ struct RootView: View {
             // Side panels.
             panelLayer(l)
         }
+        .erased()
     }
 
     @ViewBuilder
@@ -102,13 +103,14 @@ struct RootView: View {
             contextAction(action, id)
         }
         .ignoresSafeArea()
-        .transition(.opacity)
         .onAppear { () -> Void in
             spaceAppeared(size)
         }
         .onChange(of: size) { (_: CGSize, newSize: CGSize) -> Void in
             jarvis.scene.framingInsets = Self.hudInsets(newSize)
         }
+        .erased()
+        .transition(.opacity)
     }
 
     private func spaceAppeared(_ size: CGSize) {
@@ -128,6 +130,7 @@ struct RootView: View {
         .onChange(of: l.overlap) { (_: CGFloat, value: CGFloat) -> Void in
             KeyboardWatcher.shared.noteOverlap(value)
         }
+        .erased()
     }
 
     @ViewBuilder
@@ -203,6 +206,7 @@ struct RootView: View {
             .padding(.top, 56)
             .padding(.trailing, beside + edge)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            .erased()
             .transition(.opacity)
             .zIndex(4)
     }
@@ -224,6 +228,7 @@ struct RootView: View {
             .frame(maxWidth: maxWidth, maxHeight: maxHeight)
             .padding(l.wide ? 24 : 10)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: place)
+            .erased()
             .transition(move)
             .zIndex(5)
     }
@@ -241,6 +246,7 @@ struct RootView: View {
             .frame(maxWidth: 1100)
             .frame(height: l.ownKeyboard)
             .padding(.horizontal, 6)
+            .erased()
             .transition(move)
     }
 
@@ -261,6 +267,7 @@ struct RootView: View {
         bottomRow(wide: wide, height: height)
             .overlay(alignment: .topTrailing) { narrowPlayer(wide: wide) }
             .overlay(alignment: .bottomLeading) { narrowDeck(wide: wide) }
+        .erased()
     }
 
     private func bottomRow(wide: Bool, height: CGFloat) -> some View {

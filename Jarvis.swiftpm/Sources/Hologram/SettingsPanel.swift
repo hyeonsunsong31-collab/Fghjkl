@@ -26,6 +26,7 @@ struct SettingsPanel: View {
                 .foregroundStyle(.white)
             }
         }
+        .erased()
         .onAppear { idleMinutes = Double(jarvis.records.setting("idleMinutes") ?? "0") ?? 0 }
         .sheet(isPresented: $showGuide) { SetupGuideView().environment(jarvis) }
     }
@@ -333,6 +334,7 @@ struct SettingsPanel: View {
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.03)))
+        .erased()
     }
 }
 
@@ -351,6 +353,7 @@ struct SetupGuideView: View {
                 wallpaperSection
                 bridgeSection
             }
+            .erased()
             .navigationTitle(ko ? "설정 가이드" : "Setup guide")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(ko ? "닫기" : "Done") { dismiss() } } }
         }
@@ -413,7 +416,7 @@ struct OnboardingPanel: View {
             ArcCore(phase: .listening, level: 0.3, size: 140)
             Text("K.Y.O.R.A").font(Holo.display(30, .bold)).foregroundStyle(Holo.cyan).holoGlow()
             Text(tagline).font(Holo.mono(12)).foregroundStyle(Holo.ice.opacity(0.8))
-            stepContent
+            stepContent.erased()
         }
         .padding(28)
         .frame(maxWidth: 560)

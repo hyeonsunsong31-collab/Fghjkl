@@ -22,18 +22,20 @@ struct VideoPanel: View {
     var body: some View {
         PanelContainer(title: korean ? "영상 스튜디오" : "Video Studio", icon: "film", close: { jarvis.showPanel(nil) }) {
             ScrollView {
+                // Erased parts: short types for Swift Playground's whole-app compile on the iPad.
                 VStack(alignment: .leading, spacing: 12) {
-                    requestRow
-                    styleRow
-                    sourceRow
-                    if studio.isWorking { progressCard }
-                    resultCard
-                    storyboardList
-                    historyRow
+                    requestRow.erased()
+                    styleRow.erased()
+                    sourceRow.erased()
+                    if studio.isWorking { progressCard.erased() }
+                    resultCard.erased()
+                    storyboardList.erased()
+                    historyRow.erased()
                 }
                 .padding(.bottom, 8)
             }
         }
+        .erased()
         .onAppear { refreshPlayer() }
         .onChange(of: studio.current?.fileName ?? "") { _, _ in refreshPlayer() }
     }

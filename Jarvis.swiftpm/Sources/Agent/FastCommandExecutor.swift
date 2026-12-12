@@ -48,22 +48,42 @@ final class FastCommandExecutor {
         return CommandOutcome(success: true, detail: reply, spokenOverride: reply)
     }
 
+    /// Built-in commands. The ones that finish at once run in one plain function; the ones that wait
+    /// (music, the web, vision, the device, designs) are split into small async functions by kind.
+    /// One async function holding every command made the compiler generate about 10 MB of code for
+    /// this file (each suspension point copies the whole function's state), too much for Swift
+    /// Playground's whole-app compile on the iPad.
     func execute(_ command: Command, language: DetectedLanguage, runID: String?) async -> CommandOutcome {
+        if let done = immediate(command, language: language, runID: runID) { return done }
+        switch Self.kind(command.intent) {
+        case .assistant: return await assistantCommand(command, language: language, runID: runID)
+        case .media: return await mediaCommand(command, language: language, runID: runID)
+        case .vision: return await visionCommand(command, language: language, runID: runID)
+        case .device: return await deviceCommand(command, language: language, runID: runID)
+        }
+    }
+
+    private enum Kind { case assistant, media, vision, device }
+
+    private static func kind(_ intent: CommandIntent) -> Kind {
+        switch intent {
+        case .playMusic, .pauseMusic, .resumeMusic, .stopMusic, .nextTrack, .openBrowser, .webSearch, .openURL: return .media
+        case .cameraOn, .switchCamera, .screenShareOn, .describeScene, .selfCheck: return .vision
+        case .openApp, .setTimer, .setAlarm, .runShortcut, .systemSetting, .call, .message: return .device
+        default: return .assistant
+        }
+    }
+
+    /// The commands that finish without waiting (nil for the others).
+    private func immediate(_ command: Command, language: DetectedLanguage, runID: String?) -> CommandOutcome? {
         let p = command.parameters
         let ko = language == .korean
         switch command.intent {
-        // MARK: Assistant
         case .wake:
             c.wake(source: .text, speak: false)
             return CommandOutcome(success: true)
         case .sleep:
             c.sleep()
-            return CommandOutcome(success: true)
-        case .stopSpeaking:
-            c.speech.stop()
-            // "Stop" / "그만" while a song plays and Kyora was not talking means the music.
-            let bargeIn: Bool = Date().timeIntervalSince(c.lastSpeechInterruption) < 2
-            if !bargeIn && c.music.isPlaying { _ = await c.music.pause() }
             return CommandOutcome(success: true)
         case .muteMic:
             c.setMicMuted(true)
@@ -89,9 +109,6 @@ final class FastCommandExecutor {
         case .openSettings:
             c.showPanel(.settings)
             return CommandOutcome(success: true)
-        case .resumeTask:
-            let resumed = await c.resumeInterruptedWorkflow()
-            return CommandOutcome(success: resumed, detail: resumed ? "" : (ko ? "재개할 작업이 없습니다." : "There is no interrupted task to resume."))
         case .cancelTask:
             c.cancelCurrentTurn()
             c.pendingConfirmation = nil
@@ -122,21 +139,11 @@ final class FastCommandExecutor {
             default: c.setLanguageMode(.auto)
             }
             return CommandOutcome(success: true)
-
-        // MARK: 3D space
         case .open3D:
             c.setSpaceOpen(true)
             return CommandOutcome(success: true)
         case .close3D:
             c.setSpaceOpen(false)
-            return CommandOutcome(success: true)
-        case .handTrackingOn:
-            c.setSpaceOpen(true)
-            await c.setHandTracking(true)
-            let ok = c.hands.isRunning
-            return CommandOutcome(success: ok, detail: ok ? "" : c.hands.status)
-        case .handTrackingOff:
-            await c.setHandTracking(false)
             return CommandOutcome(success: true)
         case .createObject:
             c.setSpaceOpen(true)
@@ -145,10 +152,6 @@ final class FastCommandExecutor {
             let size = Float(p["size"] ?? "1") ?? 1
             let made = c.scene.create(shape: shape, color: p["color"], count: count, sizeFactor: size, text: p["content"])
             return CommandOutcome(success: !made.isEmpty)
-        case .generateModel:
-            return await design(p["request"] ?? p["description"] ?? "sculpture", description: p["description"], language: language)
-        case .refineModel:
-            return await refine(p["request"] ?? command.text, language: language)
         case .setRenderStyle:
             c.setSpaceOpen(true)
             c.scene.setRenderStyle(p["style"] == "hologram" ? .hologram : .solid)
@@ -187,6 +190,82 @@ final class FastCommandExecutor {
             let files = c.scene.export()
             for f in files { RecordKeeper.shared.registerArtifact(at: f, runID: runID, description: "3D model export (\(f.pathExtension))") }
             return CommandOutcome(success: !files.isEmpty, detail: files.map(\.lastPathComponent).joined(separator: ", "), artifacts: files)
+        case .resetCamera:
+            c.scene.resetCamera()
+            return CommandOutcome(success: true)
+        case .openStudio:
+            c.showPanel(.studio)
+            return CommandOutcome(success: true)
+        case .cameraOff:
+            c.vision.stop()
+            return CommandOutcome(success: true)
+        case .screenShareOff:
+            c.screenShare.stop()
+            return CommandOutcome(success: true)
+        case .makeVideo:
+            c.showPanel(.video)
+            let reply: String = VideoStudio.shared.make(p["request"] ?? command.text, korean: ko)
+            return CommandOutcome(success: true, detail: reply, spokenOverride: reply)
+        case .refineVideo:
+            c.showPanel(.video)
+            let reply: String = VideoStudio.shared.refine(p["request"] ?? command.text, korean: ko)
+            return CommandOutcome(success: true, detail: reply, spokenOverride: reply)
+        case .openVideoStudio:
+            c.showPanel(.video)
+            return CommandOutcome(success: true)
+        case .buildProgram:
+            c.showPanel(.studio)
+            StudioController.shared.request(p["request"] ?? command.text, korean: ko)
+            return CommandOutcome(success: true)
+        case .flashlightOn, .flashlightOff:
+            let (ok, detail) = DeviceControls.setTorch(command.intent == .flashlightOn)
+            return CommandOutcome(success: ok, detail: detail)
+        case .setBrightness:
+            let value = DeviceControls.setBrightness(level: Double(p["level"] ?? ""), delta: Double(p["delta"] ?? ""))
+            return CommandOutcome(success: true, detail: "\(Int(value * 100))%")
+        case .setVolume:
+            let value = DeviceControls.setVolume(level: Double(p["level"] ?? ""), delta: Double(p["delta"] ?? ""))
+            return CommandOutcome(success: true, detail: "\(Int(value * 100))%")
+        case .batteryStatus:
+            let d = DeviceControls.batteryDescription(language)
+            return CommandOutcome(success: true, detail: d, spokenOverride: d)
+        case .timeQuery:
+            let d = DeviceControls.timeDescription(language)
+            return CommandOutcome(success: true, detail: d, spokenOverride: d)
+        case .dateQuery:
+            let d = DeviceControls.dateDescription(language)
+            return CommandOutcome(success: true, detail: d, spokenOverride: d)
+        default:
+            return nil
+        }
+    }
+
+    /// Assistant, 3D space and designs that wait.
+    private func assistantCommand(_ command: Command, language: DetectedLanguage, runID: String?) async -> CommandOutcome {
+        let p = command.parameters
+        let ko = language == .korean
+        switch command.intent {
+        case .stopSpeaking:
+            c.speech.stop()
+            // "Stop" / "그만" while a song plays and Kyora was not talking means the music.
+            let bargeIn: Bool = Date().timeIntervalSince(c.lastSpeechInterruption) < 2
+            if !bargeIn && c.music.isPlaying { _ = await c.music.pause() }
+            return CommandOutcome(success: true)
+        case .resumeTask:
+            let resumed = await c.resumeInterruptedWorkflow()
+            return CommandOutcome(success: resumed, detail: resumed ? "" : (ko ? "재개할 작업이 없습니다." : "There is no interrupted task to resume."))
+        case .handTrackingOn:
+            c.setSpaceOpen(true)
+            await c.setHandTracking(true)
+            let ok = c.hands.isRunning
+            return CommandOutcome(success: ok, detail: ok ? "" : c.hands.status)
+        case .handTrackingOff:
+            await c.setHandTracking(false)
+            return CommandOutcome(success: true)
+        case .generateModel:
+            return await design(p["request"] ?? p["description"] ?? "sculpture", description: p["description"], language: language)
+        case .refineModel:
+            return await refine(p["request"] ?? command.text, language: language)
         case .saveWallpaper:
             c.setSpaceOpen(true)
             try? await Task.sleep(nanoseconds: 400_000_000)
@@ -199,11 +278,16 @@ final class FastCommandExecutor {
             } catch {
                 return CommandOutcome(success: false, detail: error.localizedDescription)
             }
-        case .resetCamera:
-            c.scene.resetCamera()
-            return CommandOutcome(success: true)
+        default:
+            return CommandOutcome(success: false)
+        }
+    }
 
-        // MARK: Music & web
+    /// Music and the web.
+    private func mediaCommand(_ command: Command, language: DetectedLanguage, runID: String?) async -> CommandOutcome {
+        let p = command.parameters
+        let ko = language == .korean
+        switch command.intent {
         case .playMusic:
             let q = p["query"]
             let lower = (q ?? "").lowercased()
@@ -224,53 +308,6 @@ final class FastCommandExecutor {
         case .nextTrack:
             let (ok, detail) = await c.music.next()
             return CommandOutcome(success: ok, detail: ok ? "" : detail)
-        case .openStudio:
-            c.showPanel(.studio)
-            return CommandOutcome(success: true)
-        // MARK: Vision
-        case .cameraOn:
-            let ok = await c.vision.start()
-            return ok ? CommandOutcome(success: true) : CommandOutcome(success: false, detail: c.vision.whyNotOn(korean: ko))
-        case .cameraOff:
-            c.vision.stop()
-            return CommandOutcome(success: true)
-        case .switchCamera:
-            let (ok, message) = await c.vision.switchCamera(p["position"], handTracking: c.handTrackingEnabled, korean: ko)
-            return CommandOutcome(success: ok, detail: message, spokenOverride: ok ? message : nil)
-        case .screenShareOn:
-            let snapshotsOnly: Bool = UserDefaults.standard.bool(forKey: "JarvisScreenTest")
-            let message = await c.screenShare.start(korean: ko, replayKit: !snapshotsOnly)
-            return CommandOutcome(success: true, detail: message, spokenOverride: message)
-        case .screenShareOff:
-            c.screenShare.stop()
-            return CommandOutcome(success: true)
-        case .describeScene:
-            return await describeScene(p, korean: ko)
-        case .selfCheck:
-            let report = await SelfCheck.run(c, korean: ko)
-            // The full list is shown; only the summary is spoken.
-            c.appendMessage(.assistant, report.text, language: language)
-            c.records.logMessage(role: "assistant", text: report.text, language: language, runID: runID)
-            // "Input check" / "입력 점검" / "마이크 점검": the live input check opens too.
-            let asked: String = command.text.lowercased()
-            let inputWords: [String] = ["input", "microphone", " mic", "입력", "마이크"]
-            if inputWords.contains(where: { asked.contains($0) }) { c.showInputCheck = true }
-            return CommandOutcome(success: true, detail: report.text, spokenOverride: report.spoken)
-        case .makeVideo:
-            c.showPanel(.video)
-            let reply: String = VideoStudio.shared.make(p["request"] ?? command.text, korean: ko)
-            return CommandOutcome(success: true, detail: reply, spokenOverride: reply)
-        case .refineVideo:
-            c.showPanel(.video)
-            let reply: String = VideoStudio.shared.refine(p["request"] ?? command.text, korean: ko)
-            return CommandOutcome(success: true, detail: reply, spokenOverride: reply)
-        case .openVideoStudio:
-            c.showPanel(.video)
-            return CommandOutcome(success: true)
-        case .buildProgram:
-            c.showPanel(.studio)
-            StudioController.shared.request(p["request"] ?? command.text, korean: ko)
-            return CommandOutcome(success: true)
         case .openBrowser:
             c.showPanel(.browser)
             if c.web.currentURL == nil, let home = URL(string: "https://duckduckgo.com") { await c.web.load(home) }
@@ -286,8 +323,48 @@ final class FastCommandExecutor {
             c.showPanel(.browser)
             if let s = p["url"], let url = URL(string: s) { await c.web.load(url) }
             return CommandOutcome(success: true)
+        default:
+            return CommandOutcome(success: false)
+        }
+    }
 
-        // MARK: Device
+    /// Camera, screen and self-check.
+    private func visionCommand(_ command: Command, language: DetectedLanguage, runID: String?) async -> CommandOutcome {
+        let p = command.parameters
+        let ko = language == .korean
+        switch command.intent {
+        case .cameraOn:
+            let ok = await c.vision.start()
+            return ok ? CommandOutcome(success: true) : CommandOutcome(success: false, detail: c.vision.whyNotOn(korean: ko))
+        case .switchCamera:
+            let (ok, message) = await c.vision.switchCamera(p["position"], handTracking: c.handTrackingEnabled, korean: ko)
+            return CommandOutcome(success: ok, detail: message, spokenOverride: ok ? message : nil)
+        case .screenShareOn:
+            let snapshotsOnly: Bool = UserDefaults.standard.bool(forKey: "JarvisScreenTest")
+            let message = await c.screenShare.start(korean: ko, replayKit: !snapshotsOnly)
+            return CommandOutcome(success: true, detail: message, spokenOverride: message)
+        case .describeScene:
+            return await describeScene(p, korean: ko)
+        case .selfCheck:
+            let report = await SelfCheck.run(c, korean: ko)
+            // The full list is shown; only the summary is spoken.
+            c.appendMessage(.assistant, report.text, language: language)
+            c.records.logMessage(role: "assistant", text: report.text, language: language, runID: runID)
+            // "Input check" / "입력 점검" / "마이크 점검": the live input check opens too.
+            let asked: String = command.text.lowercased()
+            let inputWords: [String] = ["input", "microphone", " mic", "입력", "마이크"]
+            if inputWords.contains(where: { asked.contains($0) }) { c.showInputCheck = true }
+            return CommandOutcome(success: true, detail: report.text, spokenOverride: report.spoken)
+        default:
+            return CommandOutcome(success: false)
+        }
+    }
+
+    /// Apps, timers, shortcuts, calls and messages.
+    private func deviceCommand(_ command: Command, language: DetectedLanguage, runID: String?) async -> CommandOutcome {
+        let p = command.parameters
+        let ko = language == .korean
+        switch command.intent {
         case .openApp:
             switch await AppCatalog.open(p["app"] ?? "", korean: ko) {
             case .opened(let name):
@@ -303,24 +380,6 @@ final class FastCommandExecutor {
                 c.offerLink(URLOpener.lastRefused, title: ko ? "탭하여 열기" : "Tap to open")
                 return CommandOutcome(success: false, detail: message)
             }
-        case .flashlightOn, .flashlightOff:
-            let (ok, detail) = DeviceControls.setTorch(command.intent == .flashlightOn)
-            return CommandOutcome(success: ok, detail: detail)
-        case .setBrightness:
-            let value = DeviceControls.setBrightness(level: Double(p["level"] ?? ""), delta: Double(p["delta"] ?? ""))
-            return CommandOutcome(success: true, detail: "\(Int(value * 100))%")
-        case .setVolume:
-            let value = DeviceControls.setVolume(level: Double(p["level"] ?? ""), delta: Double(p["delta"] ?? ""))
-            return CommandOutcome(success: true, detail: "\(Int(value * 100))%")
-        case .batteryStatus:
-            let d = DeviceControls.batteryDescription(language)
-            return CommandOutcome(success: true, detail: d, spokenOverride: d)
-        case .timeQuery:
-            let d = DeviceControls.timeDescription(language)
-            return CommandOutcome(success: true, detail: d, spokenOverride: d)
-        case .dateQuery:
-            let d = DeviceControls.dateDescription(language)
-            return CommandOutcome(success: true, detail: d, spokenOverride: d)
         case .setTimer:
             guard let s = Int(p["seconds"] ?? ""), s > 0 else {
                 return CommandOutcome(success: false, detail: ko ? "몇 분으로 맞출지 말씀해 주십시오." : "How long should the timer run, sir?")
@@ -347,6 +406,8 @@ final class FastCommandExecutor {
             let (ok, detail) = await c.personal.message(p["contact"], body: p["body"])
             if !ok { c.offerLink(URLOpener.lastRefused, title: ko ? "탭하여 메시지 열기" : "Tap to open Messages") }
             return CommandOutcome(success: ok, detail: ok ? "" : detail)
+        default:
+            return CommandOutcome(success: false)
         }
     }
 

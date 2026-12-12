@@ -45,6 +45,7 @@ struct TurnCards: View {
                 optionButtons(options)
             }
         }
+        .erased()
     }
 
     private func optionButtons(_ options: [SuggestedOption]) -> some View {
@@ -93,6 +94,7 @@ struct TurnCards: View {
         }
         .padding(10)
         .holoPanel(corner: 10, tint: Holo.amber)
+        .erased()
     }
 
     private func applyButton(_ utterance: String, language: DetectedLanguage) -> some View {

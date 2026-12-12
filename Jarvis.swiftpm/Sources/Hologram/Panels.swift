@@ -76,6 +76,7 @@ struct HistoryPanel: View {
             .textFieldStyle(.roundedBorder)
             .onSubmit(reload)
             .jarvisKeyboard(id: "history-search", text: $search, focused: $searchFocused, submit: { _ in reload() })
+        .erased()
     }
 
     // Small named parts: Swift Playground type-checks each expression under a tight memory limit.
@@ -83,6 +84,7 @@ struct HistoryPanel: View {
         LazyVStack(alignment: .leading, spacing: 8) {
             records
         }
+        .erased()
     }
 
     @ViewBuilder
@@ -134,6 +136,7 @@ struct HistoryPanel: View {
             Spacer()
             Text(ko ? "파일 앱 › Kyora 폴더에도 저장됩니다" : "Also saved in Files › Kyora").font(Holo.mono(9)).foregroundStyle(Holo.ice.opacity(0.5))
         }
+        .erased()
     }
 
     private var exportButton: some View {
@@ -340,6 +343,7 @@ struct HelpPanel: View {
                 lineButton(line)
             }
         }
+        .erased()
     }
 
     private func lineButton(_ line: String) -> some View {
@@ -390,6 +394,7 @@ struct BrowserPanel: View {
             navButton("arrow.clockwise") { jarvis.web.reload() }
             summariseButton
         }
+        .erased()
     }
 
     private func navButton(_ icon: String, _ action: @escaping () -> Void) -> some View {
@@ -407,6 +412,7 @@ struct BrowserPanel: View {
             .autocorrectionDisabled()
             .onSubmit(go)
             .jarvisKeyboard(id: "browser-address", text: $address, focused: $addressFocused, submit: { (_: String) -> Void in go() })
+        .erased()
     }
 
     private var summariseButton: some View {

@@ -26,6 +26,7 @@ struct AttachmentChips: View {
             .background(Capsule().fill(Holo.green.opacity(0.12)))
             .overlay(Capsule().strokeBorder(Holo.green.opacity(0.5)).allowsHitTesting(false))
             .frame(maxWidth: 240)
+        .erased()
     }
 
     private func chipContent(_ item: ChatAttachment) -> some View {

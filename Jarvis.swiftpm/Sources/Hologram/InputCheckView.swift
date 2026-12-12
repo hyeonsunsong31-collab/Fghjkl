@@ -25,6 +25,7 @@ struct InputCheckView: View {
                     actionSection
                     eventSection
                 }
+                .erased()
                 .navigationTitle(ko ? "입력 점검" : "Input check")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

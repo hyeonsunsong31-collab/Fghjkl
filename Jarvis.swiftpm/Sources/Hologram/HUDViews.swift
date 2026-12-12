@@ -31,6 +31,7 @@ struct StatusBar: View {
             HUDLabel(text: "CTRL \(Int(jarvis.brain.controlScore * 100))%", color: Holo.green).fixedSize()
             clock
         }
+        .erased()
     }
 
     private var medium: some View {
@@ -40,6 +41,7 @@ struct StatusBar: View {
             Spacer(minLength: 6)
             clock
         }
+        .erased()
     }
 
     private var compact: some View {
@@ -47,6 +49,7 @@ struct StatusBar: View {
             identity
             Spacer(minLength: 0)
         }
+        .erased()
     }
 
     /// Status light, name and the running build (to tell an old copy of the project from the latest).

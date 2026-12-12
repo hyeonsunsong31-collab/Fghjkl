@@ -44,6 +44,7 @@ struct BrainPanel: View {
                              pitch: Self.pitch(drag: drag),
                              time: context.date.timeIntervalSinceReferenceDate)
         }
+        .erased()
     }
 
     static func yaw(base: Double, drag: CGSize, time: TimeInterval) -> Float {
@@ -67,6 +68,7 @@ struct BrainPanel: View {
             modulatorRows
             latticeLine
         }
+        .erased()
     }
 
     private var countRows: some View {
