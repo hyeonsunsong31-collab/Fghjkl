@@ -868,7 +868,8 @@ final class PixelRenderer {
             case .dot, .flake, .spark:
                 let r: Double = Swift.max(size * 0.5, 0.5)
                 if r < 1 { img.plot(Int(x), Int(y), c.bytes) } else { img.fillDisc(x, y, r, c) }
-                if p.shape == .spark && (abs(tail.0) + abs(tail.1)) > 1 {
+                let tailLength: Double = abs(tail.0) + abs(tail.1)
+                if p.shape == .spark && tailLength > 1 {
                     img.line(Int(x), Int(y), Int(x + tail.0), Int(y + tail.1), c.withAlpha(c.a * 0.6))
                 }
             case .streak:

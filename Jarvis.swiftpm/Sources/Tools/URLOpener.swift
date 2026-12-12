@@ -51,8 +51,11 @@ enum URLOpener {
     }
 
     private static var activeScene: UIWindowScene? {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        return scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        let scenes: [UIWindowScene] = UIApplication.shared.connectedScenes.compactMap { (s: UIScene) -> UIWindowScene? in s as? UIWindowScene }
+        for scene in scenes {
+            if case .foregroundActive = scene.activationState { return scene }
+        }
+        return scenes.first
     }
 
     private static func log(_ url: URL, _ route: String, _ ok: Bool, pending: Bool = false) -> Bool {

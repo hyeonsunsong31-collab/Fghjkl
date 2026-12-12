@@ -164,14 +164,20 @@ struct ChatHologram: View {
         let tint: Color = lit ? Holo.green : Holo.cyan
         let caption: String = ko ? "첨부" : "ADD"
         let shape: RoundedRectangle = RoundedRectangle(cornerRadius: 9)
-        return VStack(spacing: 2) {
+        let back: Color = Color.white.opacity(0.03)
+        let edge: Color = Holo.cyan.opacity(0.3)
+        return plusIcon(caption)
+            .foregroundStyle(tint)
+            .frame(width: 44, height: 42)
+            .background(shape.fill(back))
+            .overlay(shape.strokeBorder(edge).allowsHitTesting(false))
+    }
+
+    private func plusIcon(_ caption: String) -> some View {
+        VStack(spacing: 2) {
             Image(systemName: "plus.circle.fill").font(.system(size: 19, weight: .semibold))
             Text(caption).font(Holo.mono(7, .bold))
         }
-        .foregroundStyle(tint)
-        .frame(width: 44, height: 42)
-        .background(shape.fill(Color.white.opacity(0.03)))
-        .overlay(shape.strokeBorder(Holo.cyan.opacity(0.3)).allowsHitTesting(false))
     }
 
     private func pickFiles() { pickingFiles = true }
@@ -189,15 +195,9 @@ struct ChatHologram: View {
 
     private func toggleSpace() { jarvis.setSpaceOpen(!jarvis.spaceOpen) }
 
-    private func toggleStudio() {
-        let open: Bool = jarvis.activePanel == .studio
-        jarvis.showPanel(open ? nil : .studio)
-    }
+    private func toggleStudio() { jarvis.togglePanel(.studio) }
 
-    private func toggleVideo() {
-        let open: Bool = jarvis.activePanel == .video
-        jarvis.showPanel(open ? nil : .video)
-    }
+    private func toggleVideo() { jarvis.togglePanel(.video) }
 
     /// Two rows, so the text field always has room: the field with send and TALK on top, the
     /// toggles below (folded away while typing). In one row with every button, a narrow window
@@ -232,8 +232,8 @@ struct ChatHologram: View {
     @ViewBuilder
     private var panelToggles: some View {
         HoloIconToggle(icon: "cube.transparent", active: jarvis.spaceOpen, tint: Holo.amber, label: "3D", action: toggleSpace)
-        HoloIconToggle(icon: "hammer.fill", active: jarvis.activePanel == .studio, tint: Holo.green, label: "STUDIO", action: toggleStudio)
-        HoloIconToggle(icon: "film", active: jarvis.activePanel == .video, tint: Holo.cyan, label: "VIDEO", action: toggleVideo)
+        HoloIconToggle(icon: "hammer.fill", active: jarvis.isPanelOpen(.studio), tint: Holo.green, label: "STUDIO", action: toggleStudio)
+        HoloIconToggle(icon: "film", active: jarvis.isPanelOpen(.video), tint: Holo.cyan, label: "VIDEO", action: toggleVideo)
     }
 
     private var micToggle: some View {

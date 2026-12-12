@@ -114,8 +114,11 @@ final class SceneController {
         let extent: Float = 4.0
         let step: Float = 0.1
         let fadeLevels = 8
-        let materials = (0..<fadeLevels).map { level in
-            HoloMaterials.line(HoloPalette.grid, opacity: 0.35 * (1 - Float(level) / Float(fadeLevels)))
+        // A loop, not a closure (Swift Playground's type-checker memory limit).
+        var materials: [RealityKit.Material] = []
+        for level in 0..<fadeLevels {
+            let fade: Float = 1 - Float(level) / Float(fadeLevels)
+            materials.append(HoloMaterials.line(HoloPalette.grid, opacity: 0.35 * fade))
         }
         let thin = MeshResource.generateBox(size: SIMD3(extent * 2, 0.0015, 0.0015))
         let thinZ = MeshResource.generateBox(size: SIMD3(0.0015, 0.0015, extent * 2))
@@ -170,14 +173,18 @@ final class SceneController {
         var lo = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
         var hi = SIMD3<Float>(repeating: -.greatestFiniteMagnitude)
         for o in objs {
-            let half = o.size * o.scale / 2
+            let half: SIMD3<Float> = o.size * o.scale / 2
             // Composite models stand on their origin; primitives are centred on it.
-            let centre = o.isComposite ? SIMD3<Float>(o.position.x, o.position.y + half.y, o.position.z) : o.position
+            var centre: SIMD3<Float> = o.position
+            if o.isComposite { centre.y += half.y }
             lo = simd_min(lo, centre - half)
             hi = simd_max(hi, centre + half)
         }
-        let centre = (lo + hi) / 2
-        let radius = max(0.2, simd_length(hi - lo) / 2)
+        // Typed steps (Swift Playground's type-checker memory limit).
+        let sum: SIMD3<Float> = lo + hi
+        let centre: SIMD3<Float> = sum / 2
+        let span: Float = simd_length(hi - lo)
+        let radius: Float = max(0.2, span / 2)
 
         // Visible (uncovered) part of the view, as fractions and an offset in NDC.
         var bounds = arView?.bounds ?? .zero
@@ -196,10 +203,13 @@ final class SceneController {
         // Shift the aim point so the group's centre projects onto the visible area's centre.
         let d = max(0.35, min(6, distance))
         let e = max(-0.2, min(1.45, elevation))
-        let forward = -SIMD3<Float>(cos(e) * sin(azimuth), sin(e), cos(e) * cos(azimuth))
-        let right = SIMD3<Float>(cos(azimuth), 0, -sin(azimuth))
-        let up = simd_cross(right, forward)
-        target = centre - right * (cx * d * tanH) + up * (cy * d * tanV)
+        let ce: Float = cos(e)
+        let forward: SIMD3<Float> = -SIMD3<Float>(ce * sin(azimuth), sin(e), ce * cos(azimuth))
+        let right: SIMD3<Float> = SIMD3<Float>(cos(azimuth), 0, -sin(azimuth))
+        let up: SIMD3<Float> = simd_cross(right, forward)
+        let sideways: SIMD3<Float> = right * (cx * d * tanH)
+        let lift: SIMD3<Float> = up * (cy * d * tanV)
+        target = centre - sideways + lift
         updateCamera(animated: animated && arView != nil)
     }
 

@@ -296,11 +296,20 @@ enum SelfCheck {
     // MARK: Report
 
     static func report(_ items: [Item], korean ko: Bool) -> Report {
-        let fixed = items.filter { $0.level == .fixed }.count
-        let problems = items.filter { $0.level == .problem }.count
-        let warnings = items.filter { $0.level == .warning }.count
+        // One loop with a switch (Swift Playground's type-checker memory limit).
+        var fixed: Int = 0
+        var problems: Int = 0
+        var warnings: Int = 0
+        for item in items {
+            switch item.level {
+            case .fixed: fixed += 1
+            case .problem: problems += 1
+            case .warning: warnings += 1
+            case .ok: break
+            }
+        }
         var lines: [String] = [ko ? "자가 진단 결과:" : "Self-check:"]
-        for item in items.sorted(by: { $0.level.rawValue > $1.level.rawValue }) {
+        for item in items.sorted(by: { (a: Item, b: Item) -> Bool in a.level.rawValue > b.level.rawValue }) {
             lines.append("\(item.mark) \(item.text)")
         }
         let spoken: String

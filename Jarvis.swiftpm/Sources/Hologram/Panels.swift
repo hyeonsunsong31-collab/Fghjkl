@@ -210,20 +210,28 @@ private struct HistoryRunRow: View {
 
     var body: some View {
         Button(action: toggle) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Image(systemName: statusIcon).foregroundStyle(statusColor)
-                    Text(run.title).font(.system(size: 13, weight: .medium, design: .rounded)).foregroundStyle(.white).lineLimit(1)
-                    Spacer()
-                    Text(run.action).font(Holo.mono(9)).foregroundStyle(Holo.ice.opacity(0.6))
-                }
-                Text(timing).font(Holo.mono(10)).foregroundStyle(Holo.ice.opacity(0.6))
-                if expanded { details }
-            }
-            .padding(8)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.03)))
+            card
         }
         .buttonStyle(.plain)
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            titleRow
+            Text(timing).font(Holo.mono(10)).foregroundStyle(Holo.ice.opacity(0.6))
+            if expanded { details }
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.03)))
+    }
+
+    private var titleRow: some View {
+        HStack {
+            Image(systemName: statusIcon).foregroundStyle(statusColor)
+            Text(run.title).font(.system(size: 13, weight: .medium, design: .rounded)).foregroundStyle(.white).lineLimit(1)
+            Spacer()
+            Text(run.action).font(Holo.mono(9)).foregroundStyle(Holo.ice.opacity(0.6))
+        }
     }
 
     @ViewBuilder private var details: some View {
@@ -359,29 +367,63 @@ struct BrowserPanel: View {
     @State private var address = ""
     @FocusState private var addressFocused: Bool
 
+    // Small named parts: Swift Playground type-checks each expression under a tight memory limit.
     var body: some View {
-        PanelContainer(title: jarvis.web.title.isEmpty ? "Browser" : jarvis.web.title, icon: "globe", close: { jarvis.showPanel(nil) }) {
-            HStack(spacing: 8) {
-                Button { jarvis.web.goBack() } label: { Image(systemName: "chevron.left") }.buttonStyle(.plain).foregroundStyle(Holo.cyan)
-                Button { jarvis.web.goForward() } label: { Image(systemName: "chevron.right") }.buttonStyle(.plain).foregroundStyle(Holo.cyan)
-                TextField("https:// · search", text: $address)
-                    .textFieldStyle(.roundedBorder)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .onSubmit(go)
-                    .jarvisKeyboard(id: "browser-address", text: $address, focused: $addressFocused, submit: { _ in go() })
-                Button { jarvis.web.reload() } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.plain).foregroundStyle(Holo.cyan)
-                Button { jarvis.submit(jarvis.currentLanguage == .korean ? "이 페이지 요약해줘" : "Summarise this page", modality: .button) } label: {
-                    Image(systemName: "text.badge.star")
-                }
-                .buttonStyle(.plain).foregroundStyle(Holo.amber)
-            }
+        let title: String = jarvis.web.title.isEmpty ? "Browser" : jarvis.web.title
+        return PanelContainer(title: title, icon: "globe", close: closePanel) {
+            toolbar
             if jarvis.web.isLoading { ProgressView(value: jarvis.web.progress).tint(Holo.cyan) }
-            AgentBrowserView(agent: jarvis.web)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Holo.cyan.opacity(0.3)))
+            page
         }
-        .onAppear { address = jarvis.web.currentURL?.absoluteString ?? "" }
+        .onAppear { () -> Void in
+            address = jarvis.web.currentURL?.absoluteString ?? ""
+        }
+    }
+
+    private func closePanel() { jarvis.showPanel(nil) }
+
+    private var toolbar: some View {
+        HStack(spacing: 8) {
+            navButton("chevron.left") { jarvis.web.goBack() }
+            navButton("chevron.right") { jarvis.web.goForward() }
+            addressField
+            navButton("arrow.clockwise") { jarvis.web.reload() }
+            summariseButton
+        }
+    }
+
+    private func navButton(_ icon: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Holo.cyan)
+    }
+
+    private var addressField: some View {
+        TextField("https:// · search", text: $address)
+            .textFieldStyle(.roundedBorder)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .onSubmit(go)
+            .jarvisKeyboard(id: "browser-address", text: $address, focused: $addressFocused, submit: { (_: String) -> Void in go() })
+    }
+
+    private var summariseButton: some View {
+        let request: String = jarvis.currentLanguage == .korean ? "이 페이지 요약해줘" : "Summarise this page"
+        return Button { () -> Void in
+            jarvis.submit(request, modality: .button)
+        } label: {
+            Image(systemName: "text.badge.star")
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Holo.amber)
+    }
+
+    private var page: some View {
+        AgentBrowserView(agent: jarvis.web)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Holo.cyan.opacity(0.3)))
     }
 
     private func go() {

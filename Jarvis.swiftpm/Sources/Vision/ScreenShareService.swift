@@ -165,6 +165,13 @@ final class ScreenShareService: NSObject, PHPhotoLibraryChangeObserver {
 
     // MARK: Kyora's own screen
 
+    /// A video frame of the screen goes to the analyser; audio and errors are skipped.
+    private nonisolated static func offerFrame(_ buffer: CMSampleBuffer, type: RPSampleBufferType, error: Error?, to analyzer: ScreenAnalyzer) {
+        if error != nil { return }
+        guard case .video = type else { return }
+        analyzer.offer(buffer)
+    }
+
     private func startReplayKit() async -> Bool {
         let recorder = RPScreenRecorder.shared()
         guard recorder.isAvailable else { return false }
@@ -172,8 +179,7 @@ final class ScreenShareService: NSObject, PHPhotoLibraryChangeObserver {
         let analyzer = self.analyzer
         return await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
             recorder.startCapture(handler: { @Sendable (buffer: CMSampleBuffer, type: RPSampleBufferType, error: Error?) in
-                guard error == nil, type == .video else { return }
-                analyzer.offer(buffer)
+                ScreenShareService.offerFrame(buffer, type: type, error: error, to: analyzer)
             }, completionHandler: { @Sendable (error: Error?) in
                 if let error {
                     Log.agent.error("Screen share: ReplayKit refused (\(error.localizedDescription, privacy: .public))")

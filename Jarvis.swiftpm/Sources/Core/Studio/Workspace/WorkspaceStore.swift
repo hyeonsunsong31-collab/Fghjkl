@@ -52,7 +52,7 @@ struct Workspace: Codable, Identifiable, Equatable {
     var special: String?
 
     var pending: [WorkRequest] {
-        requests.filter { (r: WorkRequest) -> Bool in r.status == .queued || r.status == .running }
+        requests.filter { (r: WorkRequest) -> Bool in r.isPending }
     }
     var latestVersion: Int { versions.last?.number ?? 0 }
 }
@@ -271,5 +271,24 @@ final class WorkspaceStore {
         }
         try fs.write("/" + clean, data)
         return ["/" + clean]
+    }
+}
+
+extension WorkRequest {
+    /// Still to do: waiting or running. (A switch: comparing enums with `==` and dot-members is
+    /// slow to type-check under Swift Playground's memory limit.)
+    var isPending: Bool {
+        switch status {
+        case .queued, .running: return true
+        default: return false
+        }
+    }
+
+    /// Done or failed.
+    var isFinished: Bool {
+        switch status {
+        case .done, .failed: return true
+        default: return false
+        }
     }
 }

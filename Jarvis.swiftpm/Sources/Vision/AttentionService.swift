@@ -8,7 +8,8 @@ import os
 /// seconds; frames are dropped at once.
 final class AttentionService: @unchecked Sendable {
     private let lock = NSLock()
-    private var samples: [(time: Double, state: AddresseeDetector.Attention)] = []
+    private typealias Sample = (time: Double, state: AddresseeDetector.Attention)
+    private var samples: [Sample] = []
     private var frame = 0
     private var busy = false
     private(set) var running = false
@@ -43,12 +44,21 @@ final class AttentionService: @unchecked Sendable {
         let from: Double = start.timeIntervalSinceReferenceDate - 0.5
         let to: Double = end.timeIntervalSinceReferenceDate + 0.3
         lock.lock()
-        let window = samples.filter { $0.time >= from && $0.time <= to }
+        let window: [Sample] = samples.filter { (s: Sample) -> Bool in s.time >= from && s.time <= to }
         lock.unlock()
         guard !window.isEmpty else { return .unknown }
-        let looking = window.filter { $0.state == .lookingAtScreen }.count
+        // One loop with a switch (Swift Playground's type-checker memory limit).
+        var looking: Int = 0
+        var away: Bool = false
+        for s in window {
+            switch s.state {
+            case .lookingAtScreen: looking += 1
+            case .lookingAway: away = true
+            default: break
+            }
+        }
         if Double(looking) >= Double(window.count) * 0.4 { return .lookingAtScreen }
-        if window.contains(where: { $0.state == .lookingAway }) { return .lookingAway }
+        if away { return .lookingAway }
         return .noFace
     }
 
@@ -65,7 +75,7 @@ final class AttentionService: @unchecked Sendable {
         try? handler.perform([request])
         let faces: [VNFaceObservation] = request.results ?? []
         var state: AddresseeDetector.Attention = .noFace
-        if let face = faces.max(by: { $0.boundingBox.width * $0.boundingBox.height < $1.boundingBox.width * $1.boundingBox.height }) {
+        if let face = faces.max(by: Self.smallerFace) {
             let yaw: Double = abs(face.yaw?.doubleValue ?? 0)
             let pitch: Double = abs(face.pitch?.doubleValue ?? 0)
             // Facing the screen and close enough to be using the iPad.
@@ -76,7 +86,13 @@ final class AttentionService: @unchecked Sendable {
         let now: Double = Date().timeIntervalSinceReferenceDate
         lock.lock()
         samples.append((now, state))
-        samples.removeAll { now - $0.time > 15 }
+        samples.removeAll { (s: Sample) -> Bool in now - s.time > 15 }
         lock.unlock()
+    }
+
+    private static func smallerFace(_ a: VNFaceObservation, _ b: VNFaceObservation) -> Bool {
+        let areaA: CGFloat = a.boundingBox.width * a.boundingBox.height
+        let areaB: CGFloat = b.boundingBox.width * b.boundingBox.height
+        return areaA < areaB
     }
 }

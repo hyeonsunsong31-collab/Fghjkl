@@ -43,7 +43,7 @@ extension JarvisController {
         Log.agent.info("Vision test: camera reply='\(String(reply2.prefix(200)), privacy: .public)'")
         // 5) The self-check: everything Kyora depends on, repaired where possible.
         let spoken = await self.ask("run a self check")
-        let report: String = self.messages.last(where: { $0.role == .assistant && $0.text.hasPrefix("Self-check:") })?.text ?? ""
+        let report: String = lastReport(after: 0)
         let lines: Int = report.split(separator: "\n").count
         Log.agent.info("Vision test: self-check lines=\(lines, privacy: .public) spoken='\(String(spoken.prefix(160)), privacy: .public)'")
     }
@@ -91,10 +91,23 @@ extension JarvisController {
         // and 42 s in another.
         for _ in 0..<450 {
             try? await Task.sleep(nanoseconds: 200_000_000)
-            let replies = messages.dropFirst(before).filter { $0.role == .assistant && !$0.isStreaming && !$0.text.isEmpty }
+            let replies: [ChatMessage] = messages.dropFirst(before).filter { (m: ChatMessage) -> Bool in Self.isFinishedReply(m) }
             if let last = replies.last, !busy { return last.text }
         }
-        return messages.dropFirst(before).last(where: { $0.role == .assistant })?.text ?? ""
+        let last: ChatMessage? = messages.dropFirst(before).last(where: { (m: ChatMessage) -> Bool in m.role == .assistant })
+        return last?.text ?? ""
+    }
+
+    private static func isFinishedReply(_ m: ChatMessage) -> Bool {
+        m.role == .assistant && !m.isStreaming && !m.text.isEmpty
+    }
+
+    /// The latest self-check report among the messages after the first `start`.
+    private func lastReport(after start: Int) -> String {
+        for m in messages.dropFirst(start).reversed() where m.role == .assistant {
+            if m.text.hasPrefix("Self-check:") { return m.text }
+        }
+        return ""
     }
 
     private func waitForReading() async {

@@ -63,11 +63,11 @@ struct CommandDeck: View {
         system.append(Item(icon: "music.note", en: "MUSIC", ko: "음악", active: j.music.isPlaying, action: say("play some music", "음악 틀어줘")))
         system.append(Item(icon: "pause.fill", en: "PAUSE", ko: "일시정지", action: say("pause", "일시정지")))
         system.append(Item(icon: "forward.fill", en: "NEXT", ko: "다음 곡", action: say("next song", "다음 곡")))
-        system.append(Item(icon: "hammer.fill", en: "STUDIO", ko: "스튜디오", active: j.activePanel == .studio, action: { j.showPanel(j.activePanel == .studio ? nil : .studio) }))
-        system.append(Item(icon: "film", en: "VIDEO", ko: "영상", active: j.activePanel == .video, action: { j.showPanel(j.activePanel == .video ? nil : .video) }))
-        system.append(Item(icon: "globe", en: "BROWSER", ko: "브라우저", active: j.activePanel == .browser, action: { j.showPanel(j.activePanel == .browser ? nil : .browser) }))
-        system.append(Item(icon: "clock.arrow.circlepath", en: "HISTORY", ko: "기록", active: j.activePanel == .history, action: { j.showPanel(j.activePanel == .history ? nil : .history) }))
-        system.append(Item(icon: "brain.head.profile", en: "NEURAL", ko: "신경망", active: j.activePanel == .brain, action: { j.showPanel(j.activePanel == .brain ? nil : .brain) }))
+        system.append(Item(icon: "hammer.fill", en: "STUDIO", ko: "스튜디오", active: j.isPanelOpen(.studio), action: { j.togglePanel(.studio) }))
+        system.append(Item(icon: "film", en: "VIDEO", ko: "영상", active: j.isPanelOpen(.video), action: { j.togglePanel(.video) }))
+        system.append(Item(icon: "globe", en: "BROWSER", ko: "브라우저", active: j.isPanelOpen(.browser), action: { j.togglePanel(.browser) }))
+        system.append(Item(icon: "clock.arrow.circlepath", en: "HISTORY", ko: "기록", active: j.isPanelOpen(.history), action: { j.togglePanel(.history) }))
+        system.append(Item(icon: "brain.head.profile", en: "NEURAL", ko: "신경망", active: j.isPanelOpen(.brain), action: { j.togglePanel(.brain) }))
         system.append(Item(icon: "bolt.horizontal.circle.fill", en: "DEEP THINK", ko: "심층 사고", active: j.deepThinkEnabled, tint: Holo.amber,
                  action: say(j.deepThinkEnabled ? "deep think off" : "deep think on", j.deepThinkEnabled ? "심층 사고 꺼" : "심층 사고 켜")))
         system.append(Item(icon: j.micMuted ? "mic.slash.fill" : "mic.fill", en: "MIC", ko: "마이크", active: !j.micMuted) { j.setMicMuted(!j.micMuted) })
@@ -89,29 +89,55 @@ struct CommandDeck: View {
         return [(ko ? "모델링" : "MODELLING", modelling), (ko ? "시스템" : "SYSTEM", system)]
     }
 
+    // Small named parts: Swift Playground type-checks each expression under a tight memory limit.
     var body: some View {
-        let all = pages
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                ForEach(all.indices, id: \.self) { i in
-                    Button { withAnimation { page = i } } label: {
-                        HUDLabel(text: all[i].0, color: page == i ? Holo.cyan : Holo.ice.opacity(0.5), size: 10)
-                            .padding(.vertical, 4).padding(.horizontal, 8)
-                            .background(Capsule().fill(page == i ? Holo.cyan.opacity(0.15) : .clear))
-                    }
-                    .buttonStyle(.plain)
-                }
-                Spacer()
-            }
-            ScrollView(.vertical, showsIndicators: false) {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 66, maximum: 84), spacing: 8)], spacing: 8) {
-                    ForEach(all[min(page, all.count - 1)].1) { item in
-                        HoloButton(icon: item.icon, label: ko ? item.ko : item.en, active: item.active, tint: item.tint, compact: true, action: item.action)
-                    }
-                }
-            }
+        let all: [(String, [Item])] = pages
+        return VStack(alignment: .leading, spacing: 8) {
+            tabs(all)
+            grid(all)
         }
         .padding(10)
         .holoPanel()
+    }
+
+    private func tabs(_ all: [(String, [Item])]) -> some View {
+        HStack {
+            ForEach(all.indices, id: \.self) { (i: Int) in
+                tab(all[i].0, index: i)
+            }
+            Spacer()
+        }
+    }
+
+    private func tab(_ title: String, index i: Int) -> some View {
+        let on: Bool = page == i
+        let colour: Color = on ? Holo.cyan : Holo.ice.opacity(0.5)
+        let fill: Color = on ? Holo.cyan.opacity(0.15) : Color.clear
+        return Button { () -> Void in
+            withAnimation { page = i }
+        } label: {
+            HUDLabel(text: title, color: colour, size: 10)
+                .padding(.vertical, 4)
+                .padding(.horizontal, 8)
+                .background(Capsule().fill(fill))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func grid(_ all: [(String, [Item])]) -> some View {
+        let items: [Item] = all[min(page, all.count - 1)].1
+        let columns: [GridItem] = [GridItem(.adaptive(minimum: 66, maximum: 84), spacing: 8)]
+        return ScrollView(.vertical, showsIndicators: false) {
+            LazyVGrid(columns: columns, spacing: 8) {
+                ForEach(items) { (item: Item) in
+                    deckButton(item)
+                }
+            }
+        }
+    }
+
+    private func deckButton(_ item: Item) -> some View {
+        let label: String = ko ? item.ko : item.en
+        return HoloButton(icon: item.icon, label: label, active: item.active, tint: item.tint, compact: true, action: item.action)
     }
 }

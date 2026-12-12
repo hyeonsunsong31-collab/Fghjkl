@@ -353,12 +353,18 @@ enum DesignReport {
         head += name
         var text = "\(head)\(Hangul.objectParticle(for: name)) 설계했습니다."
         if let last = details.last {
-            text += " " + details.joined(separator: ", ") + Hangul.objectParticle(for: last) + " 반영해 총 \(o.spec.parts.count)개 부품으로 만들었습니다."
+            let listed: String = details.joined(separator: ", ")
+            let particle: String = Hangul.objectParticle(for: last)
+            text += " " + listed + particle + " 반영해 총 \(o.spec.parts.count)개 부품으로 만들었습니다."
         } else {
             text += " 총 \(o.spec.parts.count)개 부품입니다."
         }
         if !o.unhandled.isEmpty {
-            text += " 다만 " + o.unhandled.map(koreanName).joined(separator: ", ") + "\(Hangul.objectParticle(for: koreanName(o.unhandled.last ?? ""))) 추가할 부품이 없어 넣지 못했습니다."
+            // Typed steps (Swift Playground's type-checker memory limit).
+            let names: String = o.unhandled.map(koreanName).joined(separator: ", ")
+            let lastName: String = koreanName(o.unhandled.last ?? "")
+            let particle: String = Hangul.objectParticle(for: lastName)
+            text += " 다만 " + names + particle + " 추가할 부품이 없어 넣지 못했습니다."
         }
         return text
     }

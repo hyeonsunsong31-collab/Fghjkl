@@ -44,7 +44,13 @@ enum EnglishNormalizer {
 
     /// Digits read one by one (for long numbers / codes).
     static func digits(_ s: String) -> String {
-        s.compactMap { $0.wholeNumberValue }.map { $0 == 0 ? "oh" : ones[$0] }.joined(separator: " ")
+        // A loop, not a chain of closures (Swift Playground's type-checker memory limit).
+        var words: [String] = []
+        for ch in s {
+            guard let d = ch.wholeNumberValue else { continue }
+            words.append(d == 0 ? "oh" : ones[d])
+        }
+        return words.joined(separator: " ")
     }
 
     static func number(_ token: String) -> String {

@@ -118,7 +118,8 @@ struct JarvisApp: App {
 
     private func handle(_ url: URL, jarvis: JarvisController) {
         // kyora:// (and the older jarvis:// links in shortcuts made before the rename).
-        guard url.scheme == "kyora" || url.scheme == "jarvis" else { return }
+        let scheme: String = url.scheme ?? ""
+        guard scheme == "kyora" || scheme == "jarvis" else { return }
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         switch url.host {
         case "wake":

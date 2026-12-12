@@ -276,12 +276,21 @@ struct CommandGrammar {
 
     // MARK: Rules
 
+    /// Design and video requests (long and detailed by nature). A switch: comparing enums with
+    /// `==` and dot-members is slow to type-check under Swift Playground's memory limit.
+    static func isDetailed(_ intent: CommandIntent) -> Bool {
+        switch intent {
+        case .generateModel, .refineModel, .makeVideo, .refineVideo: return true
+        default: return false
+        }
+    }
+
     func parseClause(_ c: Clause) -> Command? {
         guard !c.tokens.isEmpty else { return nil }
         var best: Command?
         func consider(_ intent: CommandIntent, _ base: Float, _ params: [String: String] = [:]) {
             // Design and video requests are meant to be long and detailed: no penalty for extra words.
-            let detailed: Bool = intent == .generateModel || intent == .refineModel || intent == .makeVideo || intent == .refineVideo
+            let detailed: Bool = Self.isDetailed(intent)
             let conf = detailed ? base : base * coverage(c)
             if conf > (best?.confidence ?? 0) {
                 best = Command(intent: intent, parameters: params, confidence: conf, text: c.original)

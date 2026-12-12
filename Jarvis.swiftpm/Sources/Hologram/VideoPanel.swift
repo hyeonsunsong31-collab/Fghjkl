@@ -80,18 +80,29 @@ struct VideoPanel: View {
     }
 
     private func styleChip(_ s: VideoBrief.Style) -> some View {
-        let active: Bool = (style ?? studio.brief?.style) == s
+        let active: Bool = isActiveStyle(s)
         let name: String = korean ? s.koreanName : s.englishName
-        return Button {
-            style = s
-            // With a video made, a new look remakes it.
-            if studio.hasVideo && !studio.isWorking && requestText.trimmingCharacters(in: .whitespaces).isEmpty {
-                studio.restyle(s)
-            }
+        return Button { () -> Void in
+            pickStyle(s)
         } label: {
             chipLabel(name, active: active)
         }
         .buttonStyle(.plain)
+    }
+
+    private func isActiveStyle(_ s: VideoBrief.Style) -> Bool {
+        let current: VideoBrief.Style? = style ?? studio.brief?.style
+        guard let c = current else { return false }
+        return c == s
+    }
+
+    private func pickStyle(_ s: VideoBrief.Style) {
+        style = s
+        // With a video made, a new look remakes it.
+        let typedNothing: Bool = requestText.trimmingCharacters(in: .whitespaces).isEmpty
+        if studio.hasVideo && !studio.isWorking && typedNothing {
+            studio.restyle(s)
+        }
     }
 
     private func chipLabel(_ name: String, active: Bool) -> some View {
@@ -202,7 +213,12 @@ struct VideoPanel: View {
     /// The finished video (none while one is being made).
     private var finishedResult: VideoResult? { studio.isWorking ? nil : studio.current }
 
-    private var stopped: Bool { studio.phase == .failed || studio.phase == .cancelled }
+    private var stopped: Bool {
+        switch studio.phase {
+        case .failed, .cancelled: return true
+        default: return false
+        }
+    }
 
     private var idle: Bool { studio.current == nil && !studio.isWorking }
 

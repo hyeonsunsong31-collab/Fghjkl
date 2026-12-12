@@ -643,16 +643,26 @@ final class JarvisController {
     func waitForAttachments(_ files: [ChatAttachment], timeout: Double = 40) async -> [ChatAttachment] {
         let started = Date()
         while Date().timeIntervalSince(started) < timeout {
-            if files.allSatisfy({ $0.content != nil || readContents[$0.id] != nil || unreadable.contains($0.id) }) { break }
+            if files.allSatisfy({ (f: ChatAttachment) -> Bool in isSettled(f) }) { break }
             try? await Task.sleep(nanoseconds: 200_000_000)
         }
-        return files.map { f in
+        // A loop, not a multi-statement closure (Swift Playground's type-checker memory limit).
+        var out: [ChatAttachment] = []
+        for f in files {
             var copy = f
             if let local = localCopies[f.id] { copy.url = local }
             if copy.content == nil, let c = readContents[f.id] { copy.content = c }
             copy.state = copy.content == nil ? .failed("not read") : .ready
-            return copy
+            out.append(copy)
         }
+        return out
+    }
+
+    /// The file has been read (or found unreadable).
+    private func isSettled(_ f: ChatAttachment) -> Bool {
+        if f.content != nil { return true }
+        if readContents[f.id] != nil { return true }
+        return unreadable.contains(f.id)
     }
 
     /// Keep the files of the last turns for follow-up questions.
@@ -938,10 +948,19 @@ final class JarvisController {
 
     // MARK: Input
 
+    /// Typed and spoken messages take the files in the input bar with them.
+    private static func carriesFiles(_ modality: InputModality) -> Bool {
+        switch modality {
+        case .text, .voice: return true
+        default: return false
+        }
+    }
+
     func submit(_ text: String, modality: InputModality, language: DetectedLanguage? = nil, confidence: Double? = nil) {
         var clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Files in the input bar travel with the next typed or spoken message.
-        let files: [ChatAttachment] = modality == .text || modality == .voice ? attachments : []
+        var files: [ChatAttachment] = []
+        if Self.carriesFiles(modality) { files = attachments }
         guard !clean.isEmpty || !files.isEmpty else { return }
         if clean.isEmpty { clean = AttachmentRouting.defaultRequest(korean: currentLanguage == .korean, count: files.count) }
         if !files.isEmpty { attachments = [] }
@@ -1268,6 +1287,34 @@ final class JarvisController {
 
     /// The HUD's animations rest while typing and while a video is made (the GPU is busy).
     var hudPaused: Bool { typing || VideoStudio.shared.isWorking }
+
+    /// Whether this side panel is the one showing (a method: an optional enum compared with
+    /// `==` and a dot-member is slow to type-check under Swift Playground's limit).
+    func isPanelOpen(_ panel: Panel) -> Bool {
+        guard let open = activePanel else { return false }
+        return open == panel
+    }
+
+    /// Opens the panel, or closes it when it is already showing.
+    func togglePanel(_ panel: Panel) {
+        showPanel(isPanelOpen(panel) ? nil : panel)
+    }
+
+    /// Whether a message after the first `start` ones has this role and passes `test`.
+    func hasMessage(after start: Int, role: ChatMessage.Role, _ test: (String) -> Bool) -> Bool {
+        for m in messages.dropFirst(start) where m.role == role {
+            if test(m.text) { return true }
+        }
+        return false
+    }
+
+    /// The text of the first message after the first `start` ones with this role.
+    func messageText(after start: Int, role: ChatMessage.Role) -> String? {
+        for m in messages.dropFirst(start) where m.role == role { return m.text }
+        return nil
+    }
+
+    static func anyText(_ text: String) -> Bool { true }
 
     func showPanel(_ panel: Panel?) {
         withAnimation(.spring(duration: 0.35)) { activePanel = panel }
@@ -1688,7 +1735,7 @@ final class JarvisController {
         let before = self.messages.count
         self.speechInput.simulateHeard("I was talking to you", language: .english)
         try? await Task.sleep(nanoseconds: 2_000_000_000)
-        let replayed: Bool = self.messages.dropFirst(before).contains { $0.role == .user && $0.text == "I'm home" }
+        let replayed: Bool = hasMessage(after: before, role: .user) { (t: String) -> Bool in t == "I'm home" }
         Log.agent.info("Addressee test: correction replayed=\(replayed, privacy: .public)")
         await self.waitUntilQuiet(16)
         let remembered = await self.testHeard("I'm home")
@@ -1700,7 +1747,9 @@ final class JarvisController {
         let n0 = self.messages.count
         self.speechInput.simulateHeard("I wasn't talking to you", language: .english)
         try? await Task.sleep(nanoseconds: 1_500_000_000)
-        let stopped: Bool = self.messages.dropFirst(n0).contains { $0.role == .assistant && ($0.text.contains("stay out of it") || $0.text.contains("끼어들지")) }
+        let stopped: Bool = hasMessage(after: n0, role: .assistant) { (t: String) -> Bool in
+            t.contains("stay out of it") || t.contains("끼어들지")
+        }
         Log.agent.info("Addressee test: not-for-me handled=\(stopped, privacy: .public) (request delivered=\(request, privacy: .public))")
         let corrections: Int = self.addressee.correctionCount
         // Later CI phases start from the default model.
@@ -1725,7 +1774,7 @@ final class JarvisController {
         let language: DetectedLanguage = Hangul.hangulRatio(text) > 0.2 ? .korean : .english
         speechInput.simulateHeard(text, language: language)
         try? await Task.sleep(nanoseconds: 1_500_000_000)
-        return messages.dropFirst(before).contains { $0.role == .user && $0.text == text }
+        return hasMessage(after: before, role: .user) { (t: String) -> Bool in t == text }
     }
 
     /// CI: real speech recognition. A sentence spoken by the system voice is fed to the
@@ -1759,12 +1808,13 @@ final class JarvisController {
         let feedSecs = String(format: "%.1f", Date().timeIntervalSince(fed))
         Log.agent.info("Audio test: fed the speech in \(feedSecs, privacy: .public)s")
         var waited = 0
-        while waited < 120 && !self.messages.dropFirst(before).contains(where: { $0.role == .user }) {
+        while waited < 120 && !hasMessage(after: before, role: .user, Self.anyText) {
             try? await Task.sleep(nanoseconds: 100_000_000)
             waited += 1
         }
-        let heard: String = self.messages.dropFirst(before).first(where: { $0.role == .user })?.text ?? ""
-        let key: String = text.split(separator: " ").last.map { String($0).lowercased() } ?? text
+        let heard: String = messageText(after: before, role: .user) ?? ""
+        let lastWord: Substring? = text.split(separator: " ").last
+        let key: String = lastWord.map { (w: Substring) -> String in String(w).lowercased() } ?? text
         let delivered: Bool = heard.lowercased().contains(key)
         Log.agent.info("Audio test: recognised '\(heard, privacy: .public)' delivered=\(delivered, privacy: .public)")
     }
@@ -1811,7 +1861,10 @@ final class JarvisController {
     private static func waitForRequest(_ studio: StudioController, _ id: String, index: Int) async -> WorkRequest? {
         for _ in 0..<600 {
             let requests: [WorkRequest] = studio.store.workspace(id)?.requests ?? []
-            if requests.count > index, requests[index].status == .done || requests[index].status == .failed { return requests[index] }
+            if requests.count > index {
+                let r: WorkRequest = requests[index]
+                if r.isFinished { return r }
+            }
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
         let requests: [WorkRequest] = studio.store.workspace(id)?.requests ?? []
@@ -1883,20 +1936,27 @@ final class JarvisController {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 250_000_000)
                 guard let self else { return }
-                // Typing or speaking: the lattice waits (the screen and the voice come first).
-                if self.typing || self.speech.isSpeaking { continue }
-                let budget = self.brain.hypothalamus.budget(for: DeviceState.body())
-                let showing: Bool = self.activePanel == .brain
-                let events = showing ? min(budget.latticeEventsPerTick, 60_000) : min(budget.latticeEventsPerTick, 4_000)
-                guard events > 0 else { continue }
-                let stats: LatticeTickStats = await withCheckedContinuation { (c: CheckedContinuation<LatticeTickStats, Never>) in
-                    queue.async { c.resume(returning: lattice.step(eventBudget: events, synapsesPerSpike: 48)) }
-                }
-                if showing && self.activePanel == .brain {
-                    self.latticeStats = stats
-                    self.latticeSample = stats.sample
-                }
+                await self.latticeTick(lattice, queue)
             }
+        }
+    }
+
+    /// One step of the lattice (a method, not part of the Task closure: Swift Playground's type
+    /// checker has a memory limit per expression).
+    private func latticeTick(_ lattice: LatticeSimulator, _ queue: DispatchQueue) async {
+        // Typing or speaking: the lattice waits (the screen and the voice come first).
+        if typing || speech.isSpeaking { return }
+        let budget = brain.hypothalamus.budget(for: DeviceState.body())
+        let showing: Bool = isPanelOpen(.brain)
+        let cap: Int = showing ? 60_000 : 4_000
+        let events: Int = min(budget.latticeEventsPerTick, cap)
+        guard events > 0 else { return }
+        let stats: LatticeTickStats = await withCheckedContinuation { (c: CheckedContinuation<LatticeTickStats, Never>) in
+            queue.async { c.resume(returning: lattice.step(eventBudget: events, synapsesPerSpike: 48)) }
+        }
+        if showing && isPanelOpen(.brain) {
+            latticeStats = stats
+            latticeSample = stats.sample
         }
     }
 

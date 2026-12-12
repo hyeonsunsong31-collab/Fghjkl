@@ -57,35 +57,73 @@ struct BrainPanel: View {
         return Float(-0.25 + tilt)
     }
 
+    // Small named parts: Swift Playground type-checks each expression under a tight memory limit.
     private var stats: some View {
         VStack(alignment: .leading, spacing: 8) {
-            statRow(ko ? "총 퍼셉트론" : "Total perceptrons", Lattice3D.totalNeurons.formatted())
-            statRow(ko ? "논리 시냅스" : "Logical synapses", String(format: "%.2e", Double(synapses)))
-            statRow(ko ? "상시 계산 코어" : "Dense core", "\(jarvis.brain.coreNeuronCount.formatted()) · \(jarvis.brain.coreSynapseCount.formatted()) syn")
-            statRow(ko ? "학습된 Δw" : "Learned Δw", jarvis.brain.connectome.plasticity.count.formatted())
-            statRow(ko ? "출력 제어 점수" : "Output control", "\(Int(jarvis.brain.controlScore * 100))%")
-            statRow(ko ? "결정 수" : "Decisions", jarvis.brain.decisionsMade.formatted())
+            countRows
             Divider().overlay(Holo.cyan.opacity(0.3))
-            ForEach(BrainSystem.allCases, id: \.self) { s in
-                HStack {
-                    Circle().fill(Self.color(s)).frame(width: 7, height: 7)
-                    Text(ko ? s.koreanName : s.rawValue).font(Holo.mono(10)).foregroundStyle(.white.opacity(0.85))
-                    Spacer()
-                    Text(Self.short(census[s] ?? 0)).font(Holo.mono(10)).foregroundStyle(Holo.ice.opacity(0.7))
-                    if let a = jarvis.latticeStats?.activity[s] { Text("⚡︎\(a)").font(Holo.mono(9)).foregroundStyle(Holo.amber) }
-                }
-            }
+            systemRows
             Divider().overlay(Holo.cyan.opacity(0.3))
-            let m = jarvis.brain.modulators
-            modulator("DA", (m.dopamine + 1) / 2, Holo.green)
+            modulatorRows
+            latticeLine
+        }
+    }
+
+    private var countRows: some View {
+        let total: String = Lattice3D.totalNeurons.formatted()
+        let logical: String = String(format: "%.2e", Double(synapses))
+        let core: String = "\(jarvis.brain.coreNeuronCount.formatted()) · \(jarvis.brain.coreSynapseCount.formatted()) syn"
+        let learned: String = jarvis.brain.connectome.plasticity.count.formatted()
+        let control: String = "\(Int(jarvis.brain.controlScore * 100))%"
+        let decisions: String = jarvis.brain.decisionsMade.formatted()
+        return VStack(alignment: .leading, spacing: 8) {
+            statRow(ko ? "총 퍼셉트론" : "Total perceptrons", total)
+            statRow(ko ? "논리 시냅스" : "Logical synapses", logical)
+            statRow(ko ? "상시 계산 코어" : "Dense core", core)
+            statRow(ko ? "학습된 Δw" : "Learned Δw", learned)
+            statRow(ko ? "출력 제어 점수" : "Output control", control)
+            statRow(ko ? "결정 수" : "Decisions", decisions)
+        }
+    }
+
+    private var systemRows: some View {
+        ForEach(BrainSystem.allCases, id: \.self) { (s: BrainSystem) in
+            systemRow(s)
+        }
+    }
+
+    private func systemRow(_ s: BrainSystem) -> some View {
+        let name: String = ko ? s.koreanName : s.rawValue
+        let count: String = Self.short(census[s] ?? 0)
+        return HStack {
+            Circle().fill(Self.color(s)).frame(width: 7, height: 7)
+            Text(name).font(Holo.mono(10)).foregroundStyle(.white.opacity(0.85))
+            Spacer()
+            Text(count).font(Holo.mono(10)).foregroundStyle(Holo.ice.opacity(0.7))
+            if let a = jarvis.latticeStats?.activity[s] { Text("⚡︎\(a)").font(Holo.mono(9)).foregroundStyle(Holo.amber) }
+        }
+    }
+
+    private var modulatorRows: some View {
+        let m = jarvis.brain.modulators
+        let dopamine: Float = (m.dopamine + 1) / 2
+        return VStack(alignment: .leading, spacing: 8) {
+            modulator("DA", dopamine, Holo.green)
             modulator("ACh", m.acetylcholine, Holo.cyan)
             modulator("NE", m.noradrenaline, Holo.amber)
             modulator("5-HT", m.serotonin, Color.purple)
-            if let s = jarvis.latticeStats {
-                Text(ko ? "격자 틱: 스파이크 \(s.spikes) · 시냅스 이벤트 \(s.synapticEvents)" : "Lattice tick: \(s.spikes) spikes · \(s.synapticEvents) events")
-                    .font(Holo.mono(9)).foregroundStyle(Holo.ice.opacity(0.7))
-            }
         }
+    }
+
+    @ViewBuilder
+    private var latticeLine: some View {
+        if let s = jarvis.latticeStats {
+            Text(latticeText(s)).font(Holo.mono(9)).foregroundStyle(Holo.ice.opacity(0.7))
+        }
+    }
+
+    private func latticeText(_ s: LatticeTickStats) -> String {
+        ko ? "격자 틱: 스파이크 \(s.spikes) · 시냅스 이벤트 \(s.synapticEvents)" : "Lattice tick: \(s.spikes) spikes · \(s.synapticEvents) events"
     }
 
     private func statRow(_ title: String, _ value: String) -> some View {

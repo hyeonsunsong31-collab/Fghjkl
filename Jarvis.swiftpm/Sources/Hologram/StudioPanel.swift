@@ -52,57 +52,121 @@ struct StudioPanel: View {
 
     // MARK: Requests
 
+    // Small named parts: Swift Playground type-checks each expression under a tight memory limit.
     private var requests: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                TextField(requestPlaceholder, text: $requestText, axis: .vertical)
-                    .lineLimit(1...4)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityIdentifier("studio-request")
-                    .onSubmit { send(requestText) }
-                    // Kyora's own keyboard types here when the system keyboard does not appear.
-                    .jarvisKeyboard(id: "studio", text: $requestText, focused: $requestFocused, submit: { text in send(text) })
-                    // A multi-line field takes Return as a new line: here Return sends the request.
-                    .onChange(of: requestText) { _, value in
-                        if value.contains("\n") { send(value.replacingOccurrences(of: "\n", with: " ")) }
-                    }
-                Button {
-                    requestFocused = true
-                    KeyboardRouter.shared.toggle(for: KeyboardTarget(id: "studio", text: $requestText, submit: { text in send(text) }))
-                } label: {
-                    Image(systemName: "keyboard").foregroundStyle(Holo.ice.opacity(0.8))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(korean ? "쿄라 키보드" : "Kyora keyboard")
-                Button { send(requestText) } label: {
-                    Image(systemName: "paperplane.fill").foregroundStyle(Holo.cyan)
-                }
-                .buttonStyle(.plain)
-                .disabled(requestText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            HStack(spacing: 8) {
-                Button { importing = true } label: { Label(korean ? "파일 가져오기" : "Import file", systemImage: "square.and.arrow.down") }
-                Menu {
-                    ForEach(["zip", "exe", "app", "html", "sh"], id: \.self) { format in
-                        Button(".\(format)") { Task { await studio.deliver(as: format) } }
-                    }
-                } label: {
-                    Label(korean ? "파일로 내보내기" : "Export as", systemImage: "shippingbox")
-                }
-                if studio.busy { ProgressView().controlSize(.small) }
-                Spacer(minLength: 0)
-            }
-            .font(Holo.mono(11))
-            .foregroundStyle(Holo.cyan)
-            if let delivery = studio.delivery {
-                ShareLink(item: delivery.url) {
-                    Label((korean ? "저장 / 보내기: " : "Save / send: ") + delivery.title, systemImage: "square.and.arrow.up")
-                }
-                .font(Holo.mono(11))
-                .foregroundStyle(Holo.amber)
-            }
+            requestRow
+            actionRow
+            deliveryLink
             if let link = studio.shareLink { LinkCard(link: link, korean: korean) }
             RequestList(workspace: studio.active, korean: korean)
+        }
+    }
+
+    private var requestRow: some View {
+        HStack(spacing: 8) {
+            requestField
+            keyboardButton
+            sendButton
+        }
+    }
+
+    private var requestField: some View {
+        TextField(requestPlaceholder, text: $requestText, axis: .vertical)
+            .lineLimit(1...4)
+            .textFieldStyle(.roundedBorder)
+            .accessibilityIdentifier("studio-request")
+            .onSubmit { () -> Void in send(requestText) }
+            // Kyora's own keyboard types here when the system keyboard does not appear.
+            .jarvisKeyboard(id: "studio", text: $requestText, focused: $requestFocused, submit: { (text: String) -> Void in send(text) })
+            // A multi-line field takes Return as a new line: here Return sends the request.
+            .onChange(of: requestText) { (_: String, value: String) -> Void in
+                sendOnReturn(value)
+            }
+    }
+
+    private func sendOnReturn(_ value: String) {
+        if value.contains("\n") { send(value.replacingOccurrences(of: "\n", with: " ")) }
+    }
+
+    private var keyboardButton: some View {
+        Button { () -> Void in
+            showKeyboard()
+        } label: {
+            Image(systemName: "keyboard").foregroundStyle(Holo.ice.opacity(0.8))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(korean ? "쿄라 키보드" : "Kyora keyboard")
+    }
+
+    private func showKeyboard() {
+        requestFocused = true
+        let target: KeyboardTarget = KeyboardTarget(id: "studio", text: $requestText, submit: { (text: String) -> Void in send(text) })
+        KeyboardRouter.shared.toggle(for: target)
+    }
+
+    private var sendButton: some View {
+        let blank: Bool = requestText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return Button { () -> Void in
+            send(requestText)
+        } label: {
+            Image(systemName: "paperplane.fill").foregroundStyle(Holo.cyan)
+        }
+        .buttonStyle(.plain)
+        .disabled(blank)
+    }
+
+    private var actionRow: some View {
+        HStack(spacing: 8) {
+            importButton
+            exportMenu
+            if studio.busy { ProgressView().controlSize(.small) }
+            Spacer(minLength: 0)
+        }
+        .font(Holo.mono(11))
+        .foregroundStyle(Holo.cyan)
+    }
+
+    private var importButton: some View {
+        Button { () -> Void in
+            importing = true
+        } label: {
+            Label(korean ? "파일 가져오기" : "Import file", systemImage: "square.and.arrow.down")
+        }
+    }
+
+    private var exportMenu: some View {
+        Menu {
+            ForEach(["zip", "exe", "app", "html", "sh"], id: \.self) { (format: String) in
+                exportItem(format)
+            }
+        } label: {
+            Label(korean ? "파일로 내보내기" : "Export as", systemImage: "shippingbox")
+        }
+    }
+
+    private func exportItem(_ format: String) -> some View {
+        Button(".\(format)") { () -> Void in
+            deliver(format)
+        }
+    }
+
+    private func deliver(_ format: String) {
+        let controller: StudioController = studio
+        Task { @MainActor in
+            await controller.deliver(as: format)
+        }
+    }
+
+    @ViewBuilder
+    private var deliveryLink: some View {
+        if let delivery = studio.delivery {
+            let title: String = (korean ? "저장 / 보내기: " : "Save / send: ") + delivery.title
+            ShareLink(item: delivery.url) {
+                Label(title, systemImage: "square.and.arrow.up")
+            }
+            .font(Holo.mono(11))
+            .foregroundStyle(Holo.amber)
         }
     }
 
@@ -421,17 +485,23 @@ private struct StudioTerminal: View {
     // Small pieces keep the type checker fast (Swift Playground compiles on the iPad).
     private var transcript: some View {
         ScrollViewReader { (proxy: ScrollViewProxy) in
-            ScrollView {
-                transcriptLines.padding(8)
-            }
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.45)))
-            .onChange(of: studio.lines.count) { scrollToLast(proxy) }
+            transcriptScroll
+                .onChange(of: studio.lines.count) { () -> Void in
+                    scrollToLast(proxy)
+                }
         }
+    }
+
+    private var transcriptScroll: some View {
+        ScrollView {
+            transcriptLines.padding(8)
+        }
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.45)))
     }
 
     private var transcriptLines: some View {
         LazyVStack(alignment: .leading, spacing: 2) {
-            ForEach(studio.lines) { line in
+            ForEach(studio.lines) { (line: StudioController.TerminalLine) in
                 TerminalLineView(line: line).id(line.id)
             }
         }
@@ -445,16 +515,20 @@ private struct StudioTerminal: View {
     private var prompt: some View {
         HStack(spacing: 6) {
             Text("$").font(Holo.mono(12, .bold)).foregroundStyle(Holo.green)
-            TextField("help · ls · inspect game.gba · convert settings.ini json · pack exe", text: $command)
-                .font(Holo.mono(12))
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .onSubmit { runCommand(command) }
-                .jarvisKeyboard(id: "terminal", text: $command, focused: $commandFocused, submit: { line in runCommand(line) })
+            commandField
             if studio.busy { ProgressView().controlSize(.small) }
         }
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.05)))
+    }
+
+    private var commandField: some View {
+        TextField("help · ls · inspect game.gba · convert settings.ini json · pack exe", text: $command)
+            .font(Holo.mono(12))
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .onSubmit { () -> Void in runCommand(command) }
+            .jarvisKeyboard(id: "terminal", text: $command, focused: $commandFocused, submit: { (line: String) -> Void in runCommand(line) })
     }
 
     private func runCommand(_ typed: String) {

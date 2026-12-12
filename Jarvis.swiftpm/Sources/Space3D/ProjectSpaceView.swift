@@ -117,7 +117,10 @@ struct ProjectSpaceView: UIViewRepresentable {
         }
 
         @objc func handleScroll(_ g: UIPanGestureRecognizer) {
-            guard g.state == .changed || g.state == .began else { return }
+            switch g.state {
+            case .changed, .began: break
+            default: return
+            }
             let t = g.translation(in: g.view)
             g.setTranslation(.zero, in: g.view)
             let factor = Float(exp(Double(-t.y) * 0.004))

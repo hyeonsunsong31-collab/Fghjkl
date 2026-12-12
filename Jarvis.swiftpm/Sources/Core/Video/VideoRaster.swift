@@ -375,7 +375,10 @@ struct PixelImage: Equatable {
         var i = 0
         while i < rgba.count {
             if rgba[i + 3] > 0 {
-                let key: UInt32 = UInt32(rgba[i]) << 16 | UInt32(rgba[i + 1]) << 8 | UInt32(rgba[i + 2])
+                let r: UInt32 = UInt32(rgba[i]) << 16
+                let g: UInt32 = UInt32(rgba[i + 1]) << 8
+                let b: UInt32 = UInt32(rgba[i + 2])
+                let key: UInt32 = r | g | b
                 seen.insert(key)
             }
             i += 4

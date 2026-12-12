@@ -102,7 +102,8 @@ final class VideoStudio {
         guard brief != nil else { return false }
         if panelOpen || isWorking { return true }
         guard let t = lastActivity else { return false }
-        return Date().timeIntervalSince(t) < 30 * 60
+        let limit: TimeInterval = 30 * 60
+        return Date().timeIntervalSince(t) < limit
     }
 
     init() {
@@ -318,7 +319,10 @@ final class VideoStudio {
     /// Saves a video to the photo library. Returns a sentence to show.
     func saveToPhotos(_ r: VideoResult) async -> String {
         let status: PHAuthorizationStatus = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-        guard status == .authorized || status == .limited else {
+        switch status {
+        case .authorized, .limited:
+            break
+        default:
             return korean ? "사진 보관함 접근이 허용되지 않았습니다. 설정에서 허용해 주십시오." : "Photo library access was not allowed, sir. You can allow it in Settings."
         }
         let url: URL = r.url

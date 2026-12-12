@@ -104,7 +104,10 @@ enum CodeEditApplier {
         var found: Int?
         var i = 0
         while i + needle.count <= squeezed.count {
-            if squeezed[i] == needle[0] && Array(squeezed[i..<(i + needle.count)]) == needle { found = i; break }
+            if squeezed[i] == needle[0] {
+                let window: [Character] = Array(squeezed[i..<(i + needle.count)])
+                if window == needle { found = i; break }
+            }
             i += 1
         }
         guard let start = found else { return nil }

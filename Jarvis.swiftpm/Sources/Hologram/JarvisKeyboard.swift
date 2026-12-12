@@ -205,10 +205,24 @@ final class KeyboardRouter {
 
     func toggleShift() { shifted.toggle() }
 
+    /// Korean letters showing, or symbols over Korean letters. (A switch: comparing enums with
+    /// `==` and dot-members is slow to type-check under Swift Playground's memory limit.)
+    private static func isKorean(_ layout: KeyboardLayouts.Layout, letters: KeyboardLayouts.Layout) -> Bool {
+        switch layout {
+        case .korean:
+            return true
+        case .symbols:
+            if case .korean = letters { return true }
+            return false
+        default:
+            return false
+        }
+    }
+
     /// 한 ⇄ A
     func toggleLanguage() {
         editor.endComposition()
-        let koreanNow: Bool = layout == .korean || (layout == .symbols && letters == .korean)
+        let koreanNow: Bool = Self.isKorean(layout, letters: letters)
         let next: KeyboardLayouts.Layout = koreanNow ? .english : .korean
         setLayout(next)
     }

@@ -67,6 +67,14 @@ struct DesignBrief: Codable, Equatable {
 
     // MARK: Parsing
 
+    /// "나무" is a material only when it is not the object itself, and a word inside the
+    /// subject's own name is not a material.
+    private static func isMaterialWord(_ m: Match, lex: Lexed, subject: String?, subjectSpan: Span?) -> Bool {
+        if m.span.text(lex) == "나무" && subject == "tree" { return false }
+        if let s = subjectSpan, m.span.overlaps(s) { return false }
+        return true
+    }
+
     static func parse(_ text: String, description: String? = nil) -> DesignBrief {
         var brief = DesignBrief()
         brief.request = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -90,9 +98,9 @@ struct DesignBrief: Codable, Equatable {
         var componentSpans = lex.matches(DesignVocabulary.components)
         if let s = subjectSpan { componentSpans.removeAll { $0.span.overlaps(s) } }
         let colorSpans = lex.matches(DesignVocabulary.colors)
-        let materialSpans = lex.matches(DesignVocabulary.materials).filter { m in
-            // "나무" is a material only when it is not the object itself.
-            !(m.span.text(lex) == "나무" && brief.subject == "tree") && !(subjectSpan.map { m.span.overlaps($0) } ?? false)
+        let subject: String? = brief.subject
+        let materialSpans: [Match] = lex.matches(DesignVocabulary.materials).filter { (m: Match) -> Bool in
+            Self.isMaterialWord(m, lex: lex, subject: subject, subjectSpan: subjectSpan)
         }
         let styleSpans = lex.matches(DesignVocabulary.styles)
         let context = Context(lex: lex, components: componentSpans, subject: subjectSpan,

@@ -156,18 +156,23 @@ struct InputCheckView: View {
     }
 
     private var eventSection: some View {
-        Section {
-            ForEach(InputDiagnostics.shared.events.suffix(40).reversed()) { event in
-                HStack(alignment: .top, spacing: 8) {
-                    Text(InputDiagnostics.shared.stamp(event.time))
-                        .foregroundStyle(.secondary)
-                    Text(event.text)
-                }
-                .font(.system(size: 12, design: .monospaced))
+        let events: [InputDiagnostics.Event] = Array(InputDiagnostics.shared.events.suffix(40).reversed())
+        return Section {
+            ForEach(events) { (event: InputDiagnostics.Event) in
+                eventRow(event)
             }
         } header: {
             Text(ko ? "최근 입력 기록" : "Latest input events")
         }
+    }
+
+    private func eventRow(_ event: InputDiagnostics.Event) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text(InputDiagnostics.shared.stamp(event.time))
+                .foregroundStyle(.secondary)
+            Text(event.text)
+        }
+        .font(.system(size: 12, design: .monospaced))
     }
 
     private func row(_ title: String, _ value: String) -> some View {
