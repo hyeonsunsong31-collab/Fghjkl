@@ -31,6 +31,13 @@ const bridge: KyoraBridge = {
   browser: (request) => ipcRenderer.invoke(IPC.browser, request),
   browserRect: (rect) => ipcRenderer.send(IPC.browserRect, rect),
   onBrowserState: (listener) => subscribe(IPC.browserState, listener),
+  space: {
+    onShow: (listener) => subscribe(IPC.spaceShow, listener),
+    onCommand: (listener) => subscribe(IPC.spaceCommand, listener),
+    mesh: (shape, size, param) => ipcRenderer.invoke(IPC.spaceMesh, { shape, size, param }),
+    act: (act) => ipcRenderer.invoke(IPC.spaceAct, act),
+    report: (report) => ipcRenderer.send(IPC.spaceReport, report),
+  },
   float: {
     hit: (inside) => ipcRenderer.send(IPC.floatHit, { inside }),
     drag: (phase, dx, dy) => ipcRenderer.send(IPC.floatDrag, { phase, dx, dy }),

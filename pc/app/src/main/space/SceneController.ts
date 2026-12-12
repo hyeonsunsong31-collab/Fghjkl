@@ -15,7 +15,7 @@ import type { RecordKeeper } from '../memory/RecordKeeper';
 import { Log } from '../support/log';
 import type { HandGestureEvent } from './HandTrackingService';
 
-export type RenderStyle = 'hologram' | 'solid';
+export type RenderStyle = 'auto' | 'hologram' | 'solid';
 /** A model designed or revised by the language model: how many parts it has and what to say. */
 export interface DesignOutcome { parts: number; report: string }
 
@@ -48,7 +48,9 @@ const EMPTY: SceneDocumentJSON = { name: 'Project', objects: [], selectedID: nul
 export class SceneController {
   /** The projection, once its window runs. */
   view: SceneView | null = null;
-  renderStyle: RenderStyle = 'hologram';
+  renderStyle: RenderStyle = 'auto';
+  /** The style changed (the HUD's deck shows the other one). */
+  onStyle?: (style: RenderStyle) => void;
   document: SceneDocumentJSON = EMPTY;
   private h: string | null = null;
   private opening?: Promise<void>;
@@ -72,6 +74,8 @@ export class SceneController {
       const r = await this.core!.call<{ h: string; document: SceneDocumentJSON; loaded: boolean }>('scene.open', { file: this.projectFile });
       this.h = r.h;
       this.document = r.document;
+      const saved = this.records?.setting('renderStyle');
+      if (saved === 'hologram' || saved === 'solid' || saved === 'auto') { this.renderStyle = saved; this.onStyle?.(saved); }
       if (r.loaded) Log.space.info(`3D project: ${r.document.objects.length} objects restored`);
     })().catch((e) => { Log.space.error(`3D project: ${e?.message ?? e}`); });
     return this.opening;
@@ -125,6 +129,7 @@ export class SceneController {
     this.renderStyle = style;
     this.records?.setSetting('renderStyle', style);
     this.view?.setRenderStyle(style);
+    this.onStyle?.(style);
   }
 
   async clone(params: Record<string, string>, count: number): Promise<string[]> {
@@ -250,7 +255,7 @@ export class SceneController {
     this.records?.registerArtifact(file, runID, '3D space wallpaper');
     try {
       const { DesktopHelper } = await import('../platform/DesktopHelper');
-      if (DesktopHelper.available) await DesktopHelper.call('wallpaper.set', { file }, 15_000);
+      if (DesktopHelper.available) await DesktopHelper.call('wallpaper.set', { path: file }, 15_000);
     } catch (e: any) {
       return new Error(e?.message ?? String(e));
     }

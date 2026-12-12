@@ -81,6 +81,9 @@ interface Observed {
   desktopMode: string;
   controlScore: number;
   setup: SetupState | null;
+  spacePinned: boolean;
+  renderStyle: 'auto' | 'hologram' | 'solid';
+  spaceShown: boolean;
 }
 
 const OBSERVED_DEFAULTS: Observed = {
@@ -90,6 +93,7 @@ const OBSERVED_DEFAULTS: Observed = {
   interruptedWorkflow: null, englishVoice: 'bf_emma', busy: false, typing: false, composing: false, voiceState: { kind: 'off' },
   lastHeard: '', voiceNote: '', pushToTalkActive: false, recentlyIgnored: null, addresseeMode: 'smart', attentionEnabled: false,
   showInputCheck: false, llmStatus: 'stopped', desktopMode: 'starting', controlScore: 0.5, setup: null,
+  spacePinned: false, renderStyle: 'auto', spaceShown: false,
 };
 
 export type { MessageOp };
@@ -819,7 +823,14 @@ export class JarvisController extends EventEmitter {
     const turn = new AbortController();
     this.currentTurn = turn;
     try {
-      await this.orchestrator.handle(clean, modality, language, confidence, true, files, turn.signal);
+      // Commands only the PC has (pinning the 3D space in the desktop): answered at once.
+      const pc = files.length ? null : await this.pcCommands?.(clean, shown);
+      if (pc) {
+        this.appendMessage('assistant', pc, shown);
+        this.speech.speak(pc, shown);
+      } else {
+        await this.orchestrator.handle(clean, modality, language, confidence, true, files, turn.signal);
+      }
     } catch (e: any) {
       if (!turn.signal.aborted) {
         Log.agent.error(`Turn failed: ${e?.stack ?? e}`);
@@ -838,6 +849,9 @@ export class JarvisController extends EventEmitter {
     const next = this.queuedVoice.shift();
     if (next) this.submit(next.text, 'voice', next.language, next.confidence);
   }
+
+  /** Commands that exist only on the PC (the iPad had nothing like them): the reply, or null. */
+  pcCommands?: (text: string, language: DetectedLanguage) => Promise<string | null>;
 
   /** Speech from the microphone: through the voice gate, then like any other input. */
   private async handleHeard(text: string, language: DetectedLanguage, confidence: number) {

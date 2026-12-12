@@ -1,6 +1,7 @@
 // IPC contract between the main process and the renderers (HUD, overlays, projection).
 // Channel names are shared so both sides stay in step.
 import type { ArtifactRecord, ControllerState, ChatMessage, Explanation, MessageRecord, RecordStats, RunRecord } from './types';
+import type { MeshBuffers, SceneDocumentJSON, Vec3 } from './space';
 
 export const IPC = {
   /** renderer → main (invoke): the core host's build and protocol info. */
@@ -62,6 +63,16 @@ export const IPC = {
   browserState: 'browser:state',
   /** renderer → main (invoke): the Kyora keyboard's typing, through the original Hangul composer (KeyboardRequest). */
   keyboard: 'kyora:keyboard',
+  /** main → the 3D space's page: the scene document to show (SpaceShow). */
+  spaceShow: 'space:show',
+  /** main → the 3D space's page: reset the camera, change the style, take a snapshot, enter or leave (SpaceCommand). */
+  spaceCommand: 'space:command',
+  /** the 3D space's page → main (invoke): a mesh from the core's MeshGenerator. */
+  spaceMesh: 'space:mesh',
+  /** the 3D space's page → main (invoke): a manipulation (SpaceAct). */
+  spaceAct: 'space:act',
+  /** the 3D space's page → main: the camera's azimuth, a snapshot, where it takes the pointer (SpaceReport). */
+  spaceReport: 'space:report',
   /** floating window → main: the pointer is over its button (it takes clicks) or not (they pass through). */
   floatHit: 'float:hit',
   /** floating window → main: it is being dragged ({ phase, dx, dy } from where the drag began). */
@@ -165,6 +176,43 @@ export type InputCheckRequest =
   | { kind: 'privacy' }
   | { kind: 'enable'; step: string }
   | { kind: 'keyboard'; mode: 'auto' | 'always' | 'off' };
+
+/** The 3D space: what to show, and how. */
+export interface SpaceShow {
+  document: SceneDocumentJSON;
+  style: 'auto' | 'hologram' | 'solid';
+  /** Objects to rebuild ('*' for all), objects that just appeared (each in a burst of particles), frame them all. */
+  rebuild?: string[];
+  spawned?: string[];
+  frame?: boolean;
+}
+export type SpaceCommand =
+  | { op: 'resetCamera' }
+  | { op: 'style'; style: 'auto' | 'hologram' | 'solid' }
+  | { op: 'snapshot'; id: number }
+  /** The projection rises out of the wallpaper's core (from where it is on the screen, CSS px of this page), or sinks back into it. */
+  | { op: 'enter'; from?: { x: number; y: number } }
+  | { op: 'exit'; to?: { x: number; y: number } }
+  /** Where the space is shown: floating above other apps, or pinned in the desktop's HUD. */
+  | { op: 'mode'; mode: 'overlay' | 'pinned' };
+export type SpaceAct =
+  | { op: 'select'; id: string | null }
+  | { op: 'begin' }
+  | { op: 'drag'; id: string; position: Vec3 }
+  | { op: 'end' }
+  | { op: 'scaleBy'; id: string; factor: number }
+  | { op: 'rotateBy'; id: string; degrees: number }
+  | { op: 'context'; id: string; action: string }
+  | { op: 'close' };
+export type SpaceReport =
+  | { azimuth: number }
+  | { snapshot: number; dataURL: string | null }
+  /** Where the page takes the pointer: a coarse grid of cells (1 = take), row by row. */
+  | { mask: { cols: number; rows: number; cells: string } }
+  | { entered: boolean }
+  | { exited: boolean }
+  /** The space's page is up and can be shown things. */
+  | { ready: true };
 
 /** The browser panel (BrowserPanel): the agent's page. */
 export interface BrowserState { url: string; title: string; loading: boolean; progress: number }
@@ -270,6 +318,14 @@ export interface KyoraBridge {
   browser(request: BrowserRequest): Promise<BrowserState>;
   browserRect(rect: { x: number; y: number; width: number; height: number } | null): void;
   onBrowserState(listener: (state: BrowserState) => void): () => void;
+  /** The 3D space's page. */
+  space: {
+    onShow(listener: (show: SpaceShow) => void): () => void;
+    onCommand(listener: (command: SpaceCommand) => void): () => void;
+    mesh(shape: string, size: Vec3, param: number): Promise<MeshBuffers>;
+    act(act: SpaceAct): Promise<unknown>;
+    report(report: SpaceReport): void;
+  };
   /** The floating windows (the wake button, the hologram tile). */
   float: {
     hit(inside: boolean): void;

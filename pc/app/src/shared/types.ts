@@ -186,6 +186,12 @@ export interface ControllerState {
   screenStatus: string;
   /** The first-boot download (null until it is needed). */
   setup: SetupState | null;
+  /** The 3D space sits in the desktop's HUD (pinned) instead of floating above other apps. */
+  spacePinned: boolean;
+  /** How objects are drawn (RenderStyle): real materials for designs ("auto"), holograms, or real materials. */
+  renderStyle: 'auto' | 'hologram' | 'solid';
+  /** The 3D space is on screen (from its entrance until its exit has finished). */
+  spaceShown: boolean;
 }
 
 export const BUILD = '2026.12.06-b';

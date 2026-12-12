@@ -20,6 +20,7 @@ import { BrowserPanel } from '../panels/BrowserPanel';
 import { InputCheck } from '../panels/InputCheck';
 import { KeyboardRouter, useKeyboard } from '../keyboard/KeyboardRouter';
 import { KyoraKeyboard, keyboardHeight } from '../keyboard/KyoraKeyboard';
+import { SpaceBoundary, SpaceView } from '../space/SpaceView';
 import { StatusBar } from './StatusBar';
 import { TurnCards } from './TurnCards';
 
@@ -132,10 +133,12 @@ export function RootView() {
   const s = useKyoraShallow((x) => ({
     spaceOpen: x.spaceOpen, typing: x.typing, awake: x.phase !== 'asleep', ko: x.currentLanguage === 'ko', panel: x.activePanel,
     inputCheck: x.showInputCheck,
+    // The 3D space as the HUD's background (pinned, or the HUD is an ordinary window), as on the iPad.
+    spaceInHud: x.spaceShown && (x.spacePinned || x.desktopMode === 'window' || x.desktopMode === 'starting'),
   }));
 
   let middle: ReactNode;
-  if (s.spaceOpen || s.typing) {
+  if (s.spaceInHud || s.typing) {
     middle = <div style={{ flex: 1, minHeight: 0 }} />;
   } else {
     middle = (
@@ -160,7 +163,7 @@ export function RootView() {
 
   return (
     <div className="hud-root">
-      <HexBackdrop />
+      {s.spaceInHud ? <SpaceBoundary><SpaceView mode="pinned" showDeck={wide} /></SpaceBoundary> : <HexBackdrop />}
       <Scanlines />
       {ownKeyboard > 0 && (
         <div className="keyboard-enter" style={{ position: 'absolute', left: insets.left, right: insets.right, bottom: insets.bottom + 4, display: 'flex', justifyContent: 'center', padding: '0 6px', zIndex: 8 }}>
@@ -174,7 +177,7 @@ export function RootView() {
           <div style={{ display: 'flex', alignItems: 'stretch', gap: 10, position: 'relative', flex: '0 1 auto', minHeight: 0 }}>
             <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', gap: 8, width: wide ? 640 : '100%', maxWidth: '100%', minWidth: 0, minHeight: 0 }}>
               {!s.typing && <TurnCards maxHeight={height * 0.3} />}
-              <ChatHologram compact={s.spaceOpen && !wide} />
+              <ChatHologram compact={s.spaceInHud && !wide} />
             </div>
             {wide && (
               <>

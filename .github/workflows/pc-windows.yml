@@ -185,6 +185,7 @@ jobs:
           $env:KYORA_HELPER = (Resolve-Path ..\..\helper\KyoraDesktop.exe).Path
           $env:KYORA_DATA = Join-Path $env:RUNNER_TEMP 'kyora-desktop'
           $env:KYORA_CHECK_SHOT = Join-Path $env:RUNNER_TEMP 'desktop-check.png'
+          $env:KYORA_SPACE_SHOT = Join-Path $env:RUNNER_TEMP 'space-check.png'
           Get-Process explorer -ErrorAction SilentlyContinue | Format-Table Id, SessionId, StartTime -AutoSize | Out-String | Write-Host
           # The runner's own console window sits over the middle of the screen: show the bare desktop,
           # as after signing in (the shell's "minimise all", then any window it left).
@@ -274,12 +275,14 @@ jobs:
           if ($text -notmatch '"verified":true,"clicked"') { throw 'The HUD attached, but a look at the screen did not find it there' }
           if ($text -notmatch '"clicked":true') { Write-Host '::warning::A click on the bare desktop did not reach the core' }
           if ($text -notmatch '"orbClicked":true') { Write-Host '::warning::A click on the floating wake button did not reach it' }
+          if ($text -notmatch '"space":\{"shown":true,"window":true') { Write-Host '::warning::The 3D projection did not float above the desktop' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: desktop-check-${{ matrix.os }}
           path: |
             ${{ runner.temp }}/desktop-check.png
+            ${{ runner.temp }}/space-check.png
             ${{ runner.temp }}/desktop-check-out.txt
             ${{ runner.temp }}/desktop-check-err.txt
             ${{ runner.temp }}/kyora-desktop/Logs/

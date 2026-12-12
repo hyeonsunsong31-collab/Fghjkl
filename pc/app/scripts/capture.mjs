@@ -48,7 +48,8 @@ async function session(name, options, shots) {
   const room = quietRoom(path.join(data, 'room.wav'));
   const app = await _electron.launch({
     executablePath: electronPath,
-    args: [path.join(root, 'out'), '--no-sandbox', '--windowed', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${room}`],
+    // SwiftShader draws WebGL where the display has no GPU (CI, a container): the 3D space needs it.
+    args: [path.join(root, 'out'), '--no-sandbox', '--windowed', '--enable-unsafe-swiftshader', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${room}`],
     env: {
       ...process.env,
       KYORA_DATA: data,
@@ -140,4 +141,12 @@ await session('panels', {}, [
     await page.waitForTimeout(800);
     for (const key of ['ㅎ', 'ㅏ', 'ㄴ', 'ㄱ', 'ㅡ', 'ㄹ']) { await page.locator(`[data-key="${key}"]`).first().click(); await page.waitForTimeout(120); }
   }],
+]);
+
+await session('space', {}, [
+  ['21-space-entering', `k.c.setSpaceOpen(true);`, 1100],
+  ['22-space-open', null, 2600],
+  ['23-space-cubes', `k.c.submit('make three red cubes', 'text');`, 4000],
+  ['24-space-design', `k.c.submit('design a red sports car with gold wheels and a spoiler', 'text');`, 7000],
+  ['25-space-hologram', `k.c.submit('hologram mode', 'text');`, 2500],
 ]);

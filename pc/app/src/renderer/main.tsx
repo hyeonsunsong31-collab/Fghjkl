@@ -15,6 +15,7 @@ import { connect } from './store';
 import { RootView } from './hud/RootView';
 import { InputOverlay } from './overlay/InputOverlay';
 import { FloatingOrb, FloatingTile } from './floating/Floating';
+import { ProjectionPage } from './space/SpaceView';
 import { startAudioEngine } from './audio/engine';
 
 const view = new URLSearchParams(location.search).get('view') ?? 'hud';
@@ -29,6 +30,10 @@ async function boot() {
   await connect();
   if (view === 'orb' || view === 'tile') {
     root.render(view === 'orb' ? <FloatingOrb /> : <FloatingTile />);
+    return;
+  }
+  if (view === 'space') {
+    root.render(<ProjectionPage />);
     return;
   }
   root.render(<RootView />);

@@ -18,6 +18,7 @@ import { serveSettings } from './support/settingsIPC';
 import { keyboardMode, serveInputCheck } from './support/inputCheckIPC';
 import { FloatingWindows } from './windows/FloatingWindows';
 import { serveBrowser } from './tools/browserIPC';
+import { ProjectionHost } from './windows/Projection';
 import { hasNvidiaGPU, ModelManager } from './runtime/ModelManager';
 import { FirstBoot, type Manifest } from './setup/FirstBoot';
 import { PerformanceProfile } from './support/PerformanceProfile';
@@ -75,6 +76,8 @@ const version = process.env.KYORA_VERSION ?? '0';
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('force_high_performance_gpu');
+// Where the GPU cannot draw WebGL (no driver, a blocklisted one), the 3D space is drawn in software rather than not at all.
+app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 
 if (smoke || desktopCheck || talkCheck) {
   // The smoke test types its command: no microphone, no onboarding, awake from the start.
@@ -269,6 +272,9 @@ async function start() {
   await desk.createHud();
   if (!smoke && !talkCheck) installShell(c, desk);
   serveBrowser(c, desk);
+  // The 3D space: floating above other apps, or pinned in the desktop's HUD.
+  c.spacePinned = c.records.setting('spacePinned') === '1';
+  projection = new ProjectionHost(c, desk, api);
   // The wake button and the hologram tile over other apps (only while the HUD is in the desktop).
   if (!smoke && !talkCheck) floating = new FloatingWindows(c, desk);
   app.on('before-quit', () => { desk.quitting = true; });
@@ -339,6 +345,7 @@ async function start() {
 
 let hudReady = false;
 let desktop: DesktopWindows | undefined;
+let projection: ProjectionHost | undefined;
 
 // The first-boot download ----------------------------------------------------------------------------------
 
@@ -688,7 +695,25 @@ async function runDesktopCheck(c: JarvisController, desk: DesktopWindows, floati
   console.log(JSON.stringify({ desktopReady: true, desktop: desk.mode, verified: desk.verified, clickAt, orbAt, info, shot }));
   for (let waited = 0; waited < 40 && !(clicked && (orbClicked || !orbAt)); waited++) await sleep(500);
   StartupGuard.endedCleanly();
-  console.log(JSON.stringify({ desktop: desk.mode, verified: desk.verified, clicked, orbClicked }));
+  // The 3D space floats above other apps: open it, let the particles settle on the stage, and look.
+  let space: Record<string, unknown> = {};
+  try {
+    c.setSpaceOpen(true);
+    await sleep(5000);
+    space = { shown: c.spaceShown, window: projection?.windowShown ?? false, pointerCells: projection?.pointerMap ?? 0 };
+    const display = screen.getPrimaryDisplay();
+    const size = { width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) };
+    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size });
+    if (sources[0]) {
+      const file = process.env.KYORA_SPACE_SHOT ?? path.join(JarvisPaths.logs, 'space-check.png');
+      fs.writeFileSync(file, sources[0].thumbnail.toPNG());
+      space.shot = file;
+    }
+    c.setSpaceOpen(false);
+    await sleep(2500);
+    space.closed = !c.spaceShown;
+  } catch (e: any) { space.error = e?.message ?? String(e); }
+  console.log(JSON.stringify({ desktop: desk.mode, verified: desk.verified, clicked, orbClicked, space }));
   // Leaving on purpose: closing the HUD now is not Explorer taking it away.
   desk.quitting = true;
   await flushLogs().catch(() => undefined);
