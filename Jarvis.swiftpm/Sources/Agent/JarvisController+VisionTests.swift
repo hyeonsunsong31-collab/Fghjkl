@@ -2,6 +2,8 @@ import UIKit
 import CoreImage.CIFilterBuiltins
 import os
 
+// CI only: compiled into the -D KYORA_CI builds, left out of the iPad's own build.
+#if KYORA_CI
 /// CI checks of vision, screen sharing and attachments, driven like a user
 /// (launch arguments -JarvisVisionTest YES and -JarvisAttachmentTest YES).
 extension JarvisController {
@@ -196,3 +198,4 @@ enum AttachmentTestFiles {
         return Files(questionFiles: [notes, word, pdf, png], ini: ini)
     }
 }
+#endif

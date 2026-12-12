@@ -270,6 +270,8 @@ jobs:
           D="Jarvis.swiftpm/Sources"
           measure "now: whole module, type-check only" "$D" -wmo -typecheck
           measure "now: whole module, compile with debug info" "$D" -wmo -g -c -o app.o
+          measure "now: whole module, compile with line tables only" "$D" -wmo -gline-tables-only -c -o app.o
+          measure "now: whole module, compile without debug info" "$D" -wmo -c -o app.o
           # Where the generated code comes from: LLVM IR (with debug info) per source file.
           ABS=$(cd "$D" && pwd)
           rm -rf "$RUNNER_TEMP/ir" && mkdir -p "$RUNNER_TEMP/ir" && cd "$RUNNER_TEMP/ir"
@@ -316,7 +318,7 @@ jobs:
             -skipMacroValidation \
             -skipPackagePluginValidation \
             CODE_SIGNING_ALLOWED=NO \
-            OTHER_SWIFT_FLAGS='$(inherited) -continue-building-after-errors' \
+            OTHER_SWIFT_FLAGS='$(inherited) -continue-building-after-errors -D KYORA_CI' \
             build 2>&1 | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" | sort -u | head -150 || true
           grep -q "BUILD SUCCEEDED" build.log
       - name: Warning summary
@@ -335,8 +337,10 @@ jobs:
           phase() { echo "==== $1 ($(date +%T))"; }
           # Screenshots are evidence, not assertions: retry a stuck capture, never fail the run on one.
           shot() { for i in 1 2 3; do t 90 xcrun simctl io "$DEVICE" screenshot "$1" && return 0; echo "screenshot $1 attempt $i failed"; sleep 5; done; return 0; }
+          # The test hooks are compiled in only with -D KYORA_CI (the iPad's own build leaves them out).
           xcodebuild -scheme Kyora -destination 'generic/platform=iOS Simulator' -derivedDataPath dd \
-            -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO build > sim-build.log 2>&1 || (tail -50 sim-build.log; exit 1)
+            -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO \
+            OTHER_SWIFT_FLAGS='$(inherited) -D KYORA_CI' build > sim-build.log 2>&1 || (tail -50 sim-build.log; exit 1)
           APP=$(find dd/Build/Products -name "*.app" -maxdepth 3 | head -1)
           echo "app: $APP"
           DEVICE=$(xcrun simctl list devices available | grep -E "iPad Pro|iPad Air" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
@@ -871,7 +875,7 @@ jobs:
           t() { local secs=$1; shift; perl -e 'alarm shift @ARGV; exec @ARGV' "$secs" "$@"; }
           xcodebuild -scheme Kyora -destination 'generic/platform=iOS Simulator' -derivedDataPath dd \
             -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO \
-            OTHER_SWIFT_FLAGS='$(inherited) -continue-building-after-errors' build > video-build.log 2>&1 \
+            OTHER_SWIFT_FLAGS='$(inherited) -continue-building-after-errors -D KYORA_CI' build > video-build.log 2>&1 \
             || { grep -E "error:" video-build.log | sort -u | head -80; exit 1; }
           APP=$(find dd/Build/Products -name "*.app" -maxdepth 3 | head -1)
           DEVICE=$(xcrun simctl list devices available | grep -E "iPad Pro|iPad Air" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')

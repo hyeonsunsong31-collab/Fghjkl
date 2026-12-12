@@ -376,6 +376,9 @@ final class JarvisController {
                 StartupGuard.finished()
             }
         }
+        // CI only (the -D KYORA_CI builds): the iPad's own build leaves the test hooks out, which
+        // keeps Swift Playground's compile smaller.
+        #if KYORA_CI
         // Automated tests of the real input paths: typing into the actual text field, and speech
         // results fed through the same gate as the microphone's.
         if let text = defaults.string(forKey: "JarvisTypeTest"), !text.isEmpty { runTypeTest(text) }
@@ -407,6 +410,7 @@ final class JarvisController {
                 self?.emergencyWake()
             }
         }
+        #endif
     }
 
     /// The previous session's crash, and what the start-up guard switched off because of it, in
@@ -1300,6 +1304,7 @@ final class JarvisController {
         showPanel(isPanelOpen(panel) ? nil : panel)
     }
 
+    #if KYORA_CI
     /// Whether a message after the first `start` ones has this role and passes `test`.
     func hasMessage(after start: Int, role: ChatMessage.Role, _ test: (String) -> Bool) -> Bool {
         for m in messages.dropFirst(start) where m.role == role {
@@ -1315,6 +1320,7 @@ final class JarvisController {
     }
 
     static func anyText(_ text: String) -> Bool { true }
+    #endif
 
     func showPanel(_ panel: Panel?) {
         withAnimation(.spring(duration: 0.35)) { activePanel = panel }
@@ -1465,6 +1471,7 @@ final class JarvisController {
         }
     }
 
+    #if KYORA_CI
     /// CI: type into the real text field through UIKit (focus, keystrokes, Return) and report each step.
     private func runTypeTest(_ text: String) {
         Task { @MainActor [weak self] in await self?.typeTestSteps(text) }
@@ -1870,6 +1877,8 @@ final class JarvisController {
         let requests: [WorkRequest] = studio.store.workspace(id)?.requests ?? []
         return requests.count > index ? requests[index] : nil
     }
+
+    #endif
 
     // MARK: Models
 

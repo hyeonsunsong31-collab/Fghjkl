@@ -2,6 +2,8 @@ import Foundation
 import AVFoundation
 import os
 
+// CI only: compiled into the -D KYORA_CI builds, left out of the iPad's own build.
+#if KYORA_CI
 /// CI (`-JarvisVideoTest YES`): videos made the way a user asks for them — typed requests go
 /// through the grammar to the video studio — in every style, one from real photographs and
 /// one change said without the word "video"; each file is opened and measured.
@@ -75,3 +77,4 @@ extension JarvisController {
         Log.agent.info("Video test: report \(r.report, privacy: .public)")
     }
 }
+#endif

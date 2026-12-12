@@ -1,5 +1,7 @@
 import AVFoundation
 
+// CI only: compiled into the -D KYORA_CI builds, left out of the iPad's own build.
+#if KYORA_CI
 /// CI helpers for testing real speech recognition without a microphone: a sentence spoken by
 /// the system voice, cut into microphone-sized buffers and surrounded by quiet room noise, is
 /// fed to the recognisers in place of the microphone (`SpeechInputService.feedTestAudio`).
@@ -99,3 +101,4 @@ private final class SampleCollector: @unchecked Sendable {
         c?.resume()
     }
 }
+#endif
