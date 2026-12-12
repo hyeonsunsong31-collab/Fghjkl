@@ -245,6 +245,8 @@ jobs:
           swift --version
       - name: Measure time and peak memory of each compile
         run: |
+          # A measurement, not a gate: keep going when a compile or a grep reports failure.
+          set +e
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           git worktree add "$RUNNER_TEMP/before" 5e93169 > /dev/null 2>&1 || true
           measure() {
