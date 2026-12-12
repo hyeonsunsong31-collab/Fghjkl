@@ -14,6 +14,15 @@ public enum PatchError: Error, CustomStringConvertible {
 
 /// IPS patches (the classic ROM-hack format; offsets up to 16 MiB).
 public enum IPSPatch {
+    /// A big-endian 24-bit number. Written as separate typed steps: one expression mixing
+    /// `Int(...)`, `<<` and `|` costs the type-checker more than Swift Playground allows.
+    private static func u24(_ bytes: [UInt8], _ at: Int) -> Int {
+        let high: Int = Int(bytes[at]) << 16
+        let middle: Int = Int(bytes[at + 1]) << 8
+        let low: Int = Int(bytes[at + 2])
+        return high | middle | low
+    }
+
     public static func apply(_ patch: [UInt8], to source: [UInt8]) throws -> [UInt8] {
         let r = ByteReader(patch)
         guard r.hasPrefix(Array("PATCH".utf8)) else { throw PatchError.badFormat("missing PATCH header") }
@@ -24,12 +33,12 @@ public enum IPSPatch {
             if patch[p] == 0x45 && patch[p + 1] == 0x4F && patch[p + 2] == 0x46 {
                 p += 3
                 if p + 3 <= patch.count {
-                    let truncate = Int(patch[p]) << 16 | Int(patch[p + 1]) << 8 | Int(patch[p + 2])
+                    let truncate: Int = u24(patch, p)
                     if truncate < out.count { out.removeLast(out.count - truncate) }
                 }
                 return out
             }
-            let offset = Int(patch[p]) << 16 | Int(patch[p + 1]) << 8 | Int(patch[p + 2])
+            let offset: Int = u24(patch, p)
             guard let size16 = r.u16be(p + 3) else { throw PatchError.badFormat("truncated record") }
             p += 5
             var size = Int(size16)

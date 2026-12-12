@@ -202,6 +202,10 @@ jobs:
                 -Xfrontend -solver-memory-threshold -Xfrontend $((KB * 1024)) \
                 $(cat $LIST) >> ../solver-$KB.txt 2>&1 || true
             done
+            if grep -q "unknown argument: '-solver-memory-threshold'" ../solver-$KB.txt; then
+              echo "== this compiler has no -solver-memory-threshold option: the limit is not checked here"
+              break
+            fi
             # Diagnostic lines start with the file's path (as given: Sources/...); the indented
             # copies under the code excerpt are skipped.
             SITES=$(grep -E '^[^ ].*\.swift:[0-9]+:[0-9]+: error: the compiler is unable' ../solver-$KB.txt | sed -E 's/^.*Sources\///; s/: error:.*//' | sort -u)

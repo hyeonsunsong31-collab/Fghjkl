@@ -1,7 +1,7 @@
 import Foundation
 
 /// The two default languages of Kyora.
-public enum DetectedLanguage: String, Codable, CaseIterable {
+public enum DetectedLanguage: String, Codable, CaseIterable, Sendable {
     case korean = "ko"
     case english = "en"
 
