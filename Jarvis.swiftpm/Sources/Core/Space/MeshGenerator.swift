@@ -169,6 +169,14 @@ enum MeshGenerator {
         (SIMD3(0, 0, -1), SIMD3(0, 1, 0), SIMD3(-1, 0, 0)),
     ]
 
+    /// The point of the box from -inner to inner nearest to p.
+    static func clampToBox(_ p: SIMD3<Float>, _ inner: SIMD3<Float>) -> SIMD3<Float> {
+        let x: Float = Swift.min(Swift.max(p.x, -inner.x), inner.x)
+        let y: Float = Swift.min(Swift.max(p.y, -inner.y), inner.y)
+        let z: Float = Swift.min(Swift.max(p.z, -inner.z), inner.z)
+        return SIMD3<Float>(x, y, z)
+    }
+
     /// Box with rounded edges and corners: each face is a grid whose border cells wrap
     /// around the edges (evenly spaced in angle), giving smooth highlights.
     static func roundedBox(_ s: SIMD3<Float>, radiusRatio: Float) -> MeshData {
@@ -185,8 +193,10 @@ enum MeshGenerator {
                 lo.append(-(core + r * tan(a)))
             }
             let mid: [Float] = core > 0 ? [-core, 0, core] : [0]
-            let hi = lo.reversed().map { -$0 }
-            return (lo + mid + hi).map { $0 / Swift.max(half, 1e-6) }
+            let hi: [Float] = lo.reversed().map { (x: Float) -> Float in -x }
+            let all: [Float] = lo + mid + hi
+            let scale: Float = Swift.max(half, 1e-6)
+            return all.map { (x: Float) -> Float in x / scale }
         }
         var m = MeshData()
         for (n, up, right) in boxFaces {
@@ -195,14 +205,16 @@ enum MeshGenerator {
             let base = UInt32(m.positions.count)
             for v in vs {
                 for u in us {
-                    let p = n * simdDot(simdAbs(n), h) + right * (u * hu) + up * (v * hv)
-                    let q = SIMD3(Swift.min(Swift.max(p.x, -inner.x), inner.x),
-                                  Swift.min(Swift.max(p.y, -inner.y), inner.y),
-                                  Swift.min(Swift.max(p.z, -inner.z), inner.z))
-                    let dir = simdNormalize(p - q)
+                    // Typed steps (Swift Playground's type-checker memory limit).
+                    let along: SIMD3<Float> = n * simdDot(simdAbs(n), h)
+                    let across: SIMD3<Float> = right * (u * hu)
+                    let upward: SIMD3<Float> = up * (v * hv)
+                    let p: SIMD3<Float> = along + across + upward
+                    let q: SIMD3<Float> = Self.clampToBox(p, inner)
+                    let dir: SIMD3<Float> = simdNormalize(p - q)
                     m.positions.append(q + dir * r)
                     m.normals.append(dir)
-                    m.uvs.append(SIMD2((u + 1) / 2, (v + 1) / 2))
+                    m.uvs.append(SIMD2<Float>((u + 1) / 2, (v + 1) / 2))
                 }
             }
             let cols = UInt32(us.count)

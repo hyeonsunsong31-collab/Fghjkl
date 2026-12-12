@@ -728,22 +728,22 @@ enum SoundFX {
     }
 
     static func meow(_ c: Context) {
-        voiced(c, pitch: { u in 480 + 300 * sin(Double.pi * Swift.min(u * 1.4, 1)) - 80 * u },
-               formants: { u in u < 0.5 ? (500 + 700 * u * 2, 2200 - 900 * u * 2) : (1200 - 600 * (u - 0.5) * 2, 1300 - 400 * (u - 0.5) * 2) },
-               envelope: { u in Swift.min(u * 8, 1) * (u > 0.75 ? (1 - u) / 0.25 : 1) }, breath: 0.08, drive: 1.5)
+        voiced(c, pitch: { (u: Double) -> Double in 480 + 300 * sin(Double.pi * Swift.min(u * 1.4, 1)) - 80 * u },
+               formants: { (u: Double) -> (Double, Double) in u < 0.5 ? (500 + 700 * u * 2, 2200 - 900 * u * 2) : (1200 - 600 * (u - 0.5) * 2, 1300 - 400 * (u - 0.5) * 2) },
+               envelope: { (u: Double) -> Double in Swift.min(u * 8, 1) * (u > 0.75 ? (1 - u) / 0.25 : 1) }, breath: 0.08, drive: 1.5)
     }
 
     static func bark(_ c: Context) {
-        voiced(c, pitch: { u in 380 - 150 * u },
-               formants: { u in (750 - 200 * u, 1500 - 300 * u) },
-               envelope: { u in Swift.min(u * 25, 1) * exp(-u * 4) }, breath: 0.5, drive: 2.5)
+        voiced(c, pitch: { (u: Double) -> Double in 380 - 150 * u },
+               formants: { (u: Double) -> (Double, Double) in (750 - 200 * u, 1500 - 300 * u) },
+               envelope: { (u: Double) -> Double in Swift.min(u * 25, 1) * exp(-u * 4) }, breath: 0.5, drive: 2.5)
     }
 
     static func growl(_ c: Context) {
         let seed: UInt64 = c.seed
-        voiced(c, pitch: { u in 75 + 25 * sin(Double.pi * u) + 12 * (VideoNoise.value(u * 40, 0.5, seed: seed) - 0.5) },
-               formants: { u in (420 + 260 * sin(Double.pi * u), 950 + 300 * sin(Double.pi * u)) },
-               envelope: { u in Swift.min(u * 5, 1) * (u > 0.7 ? (1 - u) / 0.3 : 1) }, breath: 0.7, drive: 4)
+        voiced(c, pitch: { (u: Double) -> Double in 75 + 25 * sin(Double.pi * u) + 12 * (VideoNoise.value(u * 40, 0.5, seed: seed) - 0.5) },
+               formants: { (u: Double) -> (Double, Double) in (420 + 260 * sin(Double.pi * u), 950 + 300 * sin(Double.pi * u)) },
+               envelope: { (u: Double) -> Double in Swift.min(u * 5, 1) * (u > 0.7 ? (1 - u) / 0.3 : 1) }, breath: 0.7, drive: 4)
     }
 
     static func beep(_ c: Context) {

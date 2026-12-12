@@ -295,8 +295,13 @@ enum FormatConverter {
         let t = tableRows(v)
         var html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>\(Packager.xmlEscape(title))</title>"
         html += "<style>body{font:14px system-ui,sans-serif;margin:1.5rem}table{border-collapse:collapse}th,td{border:1px solid #ccc;padding:.35rem .6rem;text-align:left}th{background:#eef}</style></head><body>"
-        html += "<h1>\(Packager.xmlEscape(title))</h1><table><thead><tr>" + t.header.map { "<th>\(Packager.xmlEscape($0))</th>" }.joined() + "</tr></thead><tbody>"
-        for r in t.rows { html += "<tr>" + r.map { "<td>\(Packager.xmlEscape($0))</td>" }.joined() + "</tr>" }
+        // Typed steps (Swift Playground's type-checker memory limit).
+        let headCells: String = t.header.map { (h: String) -> String in "<th>\(Packager.xmlEscape(h))</th>" }.joined()
+        html += "<h1>\(Packager.xmlEscape(title))</h1><table><thead><tr>" + headCells + "</tr></thead><tbody>"
+        for r in t.rows {
+            let cells: String = r.map { (c: String) -> String in "<td>\(Packager.xmlEscape(c))</td>" }.joined()
+            html += "<tr>" + cells + "</tr>"
+        }
         return html + "</tbody></table></body></html>\n"
     }
 

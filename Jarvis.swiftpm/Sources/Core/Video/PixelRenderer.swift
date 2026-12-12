@@ -4,6 +4,14 @@ import Foundation
 /// parallax backdrops, a perspective tile floor, original sprites and pixel effects.
 /// The app enlarges it with nearest-neighbour scaling, so every pixel stays crisp.
 final class PixelRenderer {
+    /// Rolling dunes: a slow swell plus noise (typed steps: Swift Playground's type-checker
+    /// memory limit).
+    private static func dunes(_ x: Double, seed: UInt64) -> Double {
+        let swell: Double = 10 * (0.5 + 0.5 * sin(x / 37 + 1.3))
+        let noise: Double = 6 * VideoNoise.value(x / 60, 0.2, seed: seed)
+        return swell + noise
+    }
+
     let plan: VideoPlan
     /// Enlargement to the video size.
     let scale: Int
@@ -190,12 +198,12 @@ final class PixelRenderer {
             }
             return
         case "sky":
-            silhouette(&img, cam: cam, depth: 300, baseY: -40, color: look.ground.mixed(look.skyHorizon, 0.2), seed: seed &+ 5) { x in
+            silhouette(&img, cam: cam, depth: 300, baseY: -40, color: look.ground.mixed(look.skyHorizon, 0.2), seed: seed &+ 5) { (x: Double) -> Double in
                 6 * VideoNoise.fractal(x / 40, 0, octaves: 3, seed: seed) + 2
             }
             return
         case "underwater":
-            silhouette(&img, cam: cam, depth: 90, baseY: 0, color: look.distant, seed: seed) { x in
+            silhouette(&img, cam: cam, depth: 90, baseY: 0, color: look.distant, seed: seed) { (x: Double) -> Double in
                 8 * VideoNoise.ridged(x / 30, 0.5, octaves: 3, seed: seed)
             }
             return
@@ -206,7 +214,7 @@ final class PixelRenderer {
         let tall: Bool = setting == "mountains" || setting == "snow"
         let farAmp: Double = tall ? 170 : (setting == "desert" || setting == "beach" || setting == "ocean" ? 40 : 90)
         if setting != "ocean" && setting != "beach" {
-            silhouette(&img, cam: cam, depth: 650, baseY: 0, color: farColor, seed: seed &+ 1) { x in
+            silhouette(&img, cam: cam, depth: 650, baseY: 0, color: farColor, seed: seed &+ 1) { (x: Double) -> Double in
                 farAmp * (0.25 + 0.75 * VideoNoise.ridged(x / 260, 1.5, octaves: 4, seed: seed &+ 1))
             }
             if tall {
@@ -216,7 +224,7 @@ final class PixelRenderer {
             }
         } else {
             // A far island now and then.
-            silhouette(&img, cam: cam, depth: 1400, baseY: 0, color: farColor, seed: seed &+ 2) { x in
+            silhouette(&img, cam: cam, depth: 1400, baseY: 0, color: farColor, seed: seed &+ 2) { (x: Double) -> Double in
                 let n: Double = VideoNoise.value(x / 500, 3.3, seed: seed &+ 2)
                 return n > 0.62 ? (n - 0.62) * 260 : 0
             }
@@ -243,17 +251,17 @@ final class PixelRenderer {
         case "city":
             drawSkyline(&img, cam: cam, depth: 160, look: look, night: night, seed: seed)
         case "desert", "mars":
-            silhouette(&img, cam: cam, depth: 180, baseY: 0, color: look.groundAlt.mixed(look.fog, 0.35), seed: seed &+ 3) { x in
-                10 * (0.5 + 0.5 * sin(x / 37 + 1.3)) + 6 * VideoNoise.value(x / 60, 0.2, seed: seed)
+            silhouette(&img, cam: cam, depth: 180, baseY: 0, color: look.groundAlt.mixed(look.fog, 0.35), seed: seed &+ 3) { (x: Double) -> Double in
+                Self.dunes(x, seed: seed)
             }
         case "ocean", "beach", "sky", "moon":
             break
         case "volcano":
-            silhouette(&img, cam: cam, depth: 160, baseY: 0, color: look.groundAlt.scaled(0.8), seed: seed &+ 3) { x in
+            silhouette(&img, cam: cam, depth: 160, baseY: 0, color: look.groundAlt.scaled(0.8), seed: seed &+ 3) { (x: Double) -> Double in
                 14 * VideoNoise.ridged(x / 50, 2.5, octaves: 3, seed: seed)
             }
         default:
-            silhouette(&img, cam: cam, depth: 220, baseY: 0, color: midColor, seed: seed &+ 3) { x in
+            silhouette(&img, cam: cam, depth: 220, baseY: 0, color: midColor, seed: seed &+ 3) { (x: Double) -> Double in
                 (tall ? 34 : 16) * (0.3 + 0.7 * VideoNoise.fractal(x / 90, 4.5, octaves: 3, seed: seed &+ 3))
             }
         }

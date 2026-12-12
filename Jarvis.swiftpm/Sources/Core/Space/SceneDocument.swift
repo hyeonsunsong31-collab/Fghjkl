@@ -217,9 +217,14 @@ struct SceneDocument: Codable, Equatable {
     /// Short textual description of the scene for the language model's context.
     func summary(limit: Int = 12) -> String {
         guard !objects.isEmpty else { return "The 3D workspace is empty." }
-        let items = objects.suffix(limit).enumerated().map { (i, o) -> String in
-            let sel = o.id == selectedID ? " (selected)" : ""
-            return "\(i + 1). \(o.color) \(o.shape == "group" ? o.name : o.shape)\(sel)"
+        // A loop, not a multi-statement closure (Swift Playground's type-checker memory limit).
+        var items: [String] = []
+        var number: Int = 0
+        for o in objects.suffix(limit) {
+            number += 1
+            let sel: String = o.id == selectedID ? " (selected)" : ""
+            let what: String = o.shape == "group" ? o.name : o.shape
+            items.append("\(number). \(o.color) \(what)\(sel)")
         }
         return "3D workspace objects: " + items.joined(separator: "; ")
     }

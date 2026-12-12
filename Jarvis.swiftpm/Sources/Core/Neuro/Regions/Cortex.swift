@@ -73,25 +73,45 @@ final class Cortex {
         for i in 0..<Self.l23Size { workingMemory[i] = workingMemory[i] * 0.6 + (l23Out[i] > 0 ? 0.4 : 0) }
         l23.learn(modulators: modulators)
 
-        let binary = l23Out.map { $0 > 0 ? Float(1) : 0 }
+        let binary: [Float] = l23Out.map { (v: Float) -> Float in v > 0 ? 1 : 0 }
         let intents = l5.step(binary, modulators: modulators)
         let feedback = l6.step(binary, modulators: modulators)
 
         let activeIdx = (0..<Self.l23Size).filter { l23Out[$0] > 0 }
         let concept = SparseCode(indices: activeIdx, size: Self.l23Size)
-        let novelty: Float = recentConcepts.isEmpty ? 1 : 1 - (recentConcepts.map { $0.similarity(concept) }.max() ?? 0)
+        let similarities: [Float] = recentConcepts.map { (c: SparseCode) -> Float in c.similarity(concept) }
+        let novelty: Float = similarities.isEmpty ? 1 : 1 - (similarities.max() ?? 0)
         recentConcepts.append(concept)
         if recentConcepts.count > 64 { recentConcepts.removeFirst() }
 
         var scores: [IntentClass: Float] = [:]
         for intent in IntentClass.allCases { scores[intent] = intents[intent.index] }
-        let top = IntentClass.allCases.max { (scores[$0] ?? 0) < (scores[$1] ?? 0) } ?? .other
+        let top: IntentClass = Self.strongest(scores)
         var fb: [ChannelKind: Float] = [:]
         for kind in ChannelKind.allCases { fb[kind] = 0.25 + 0.5 * feedback[kind.index] }
 
-        let active = activeIdx.prefix(64).map { l23.ids[$0] } + l4.activeIndices(level: 0).prefix(32).map { l4.ids[$0] }
+        var active: [NeuronID] = []
+        for i in activeIdx.prefix(64) { active.append(l23.ids[i]) }
+        for i in l4.activeIndices(level: 0).prefix(32) { active.append(l4.ids[i]) }
         return CorticalState(concept: concept, intentScores: scores, topIntent: top,
-                             thalamicFeedback: fb, novelty: novelty, activeNeurons: Array(active))
+                             thalamicFeedback: fb, novelty: novelty, activeNeurons: active)
+    }
+
+    /// The intent with the highest score (the first one on a tie; .other when there is none),
+    /// the same as `max(by:)`, written as a loop.
+    private static func strongest(_ scores: [IntentClass: Float]) -> IntentClass {
+        var top: IntentClass = .other
+        var topScore: Float = 0
+        var first: Bool = true
+        for intent in IntentClass.allCases {
+            let s: Float = scores[intent] ?? 0
+            if first || topScore < s {
+                top = intent
+                topScore = s
+                first = false
+            }
+        }
+        return top
     }
 
     /// Supervised (teaching-signal) learning of the intent readout for the last percept.

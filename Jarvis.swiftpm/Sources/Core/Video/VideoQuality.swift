@@ -401,16 +401,20 @@ enum VideoQuality {
             table[v] = UInt8(Swift.min(Swift.max(out.rounded(), 0), 255))
         }
         var result: PixelImage = image
-        table.withUnsafeBufferPointer { (lut: UnsafeBufferPointer<UInt8>) in
-            result.rgba.withUnsafeMutableBufferPointer { (px: inout UnsafeMutableBufferPointer<UInt8>) in
-                var i: Int = 0
-                let n: Int = px.count
-                while i < n {
-                    px[i] = lut[Int(px[i])]
-                    px[i + 1] = lut[Int(px[i + 1])]
-                    px[i + 2] = lut[Int(px[i + 2])]
-                    i += 4
-                }
+        // A function, not nested closures (Swift Playground's type-checker memory limit).
+        func applyTable(_ lut: UnsafeBufferPointer<UInt8>, _ px: UnsafeMutableBufferPointer<UInt8>) {
+            var i: Int = 0
+            let n: Int = px.count
+            while i < n {
+                px[i] = lut[Int(px[i])]
+                px[i + 1] = lut[Int(px[i + 1])]
+                px[i + 2] = lut[Int(px[i + 2])]
+                i += 4
+            }
+        }
+        table.withUnsafeBufferPointer { (lut: UnsafeBufferPointer<UInt8>) -> Void in
+            result.rgba.withUnsafeMutableBufferPointer { (px: inout UnsafeMutableBufferPointer<UInt8>) -> Void in
+                applyTable(lut, px)
             }
         }
         return result

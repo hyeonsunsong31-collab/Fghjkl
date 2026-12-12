@@ -47,18 +47,34 @@ struct DesignPrompt: Equatable {
 
     /// Only the parts the parametric library could not add, attached to its model.
     static func addOn(to base: ModelSpec, brief: DesignBrief, features: [String]) -> DesignPrompt {
+        // Typed steps and small functions: Swift Playground type-checks each expression under a
+        // small memory limit.
         let b = base.bounds
-        func f(_ v: Float) -> String { String(format: "%.2f", v) }
-        var lines = ["Request: \(brief.request)",
-                     "An existing \(base.name) occupies x \(f(b.min.x))…\(f(b.max.x)), y \(f(b.min.y))…\(f(b.max.y)), z \(f(b.min.z))…\(f(b.max.z)) (front faces +z)."]
-        let largest = base.parts.sorted { DesignValidator.volume($0) > DesignValidator.volume($1) }.prefix(8)
-        lines.append("Its main parts: " + largest.map { p in
-            "\(p.name) at (\(f(p.position.x)), \(f(p.position.y)), \(f(p.position.z))) size \(f(p.size.x))×\(f(p.size.y))×\(f(p.size.z))"
-        }.joined(separator: "; ") + ".")
+        let span: String = "x \(fmt(b.min.x))…\(fmt(b.max.x)), y \(fmt(b.min.y))…\(fmt(b.max.y)), z \(fmt(b.min.z))…\(fmt(b.max.z))"
+        var lines: [String] = ["Request: \(brief.request)", "An existing \(base.name) occupies " + span + " (front faces +z)."]
+        let largest: [ModelSpec.Part] = Array(base.parts.sorted(by: Self.biggerPart).prefix(8))
+        var partLines: [String] = []
+        for p in largest { partLines.append(Self.partLine(p)) }
+        lines.append("Its main parts: " + partLines.joined(separator: "; ") + ".")
         lines.append("Design ONLY these additional parts, attached to it in the same coordinates: " + features.joined(separator: ", ") + ".")
-        lines += requirements(brief).filter { $0.hasPrefix("Colours") || $0.hasPrefix("Materials") || $0.hasPrefix("Style") }
+        let kept: [String] = requirements(brief).filter { (r: String) -> Bool in
+            r.hasPrefix("Colours") || r.hasPrefix("Materials") || r.hasPrefix("Style")
+        }
+        lines += kept
         lines.append("Use 1 to 12 parts named after what they are.")
         return DesignPrompt(instructions: guide, prompt: lines.joined(separator: "\n"))
+    }
+
+    private static func fmt(_ v: Float) -> String { String(format: "%.2f", v) }
+
+    private static func biggerPart(_ a: ModelSpec.Part, _ b: ModelSpec.Part) -> Bool {
+        DesignValidator.volume(a) > DesignValidator.volume(b)
+    }
+
+    private static func partLine(_ p: ModelSpec.Part) -> String {
+        let at: String = "(\(fmt(p.position.x)), \(fmt(p.position.y)), \(fmt(p.position.z)))"
+        let size: String = "\(fmt(p.size.x))×\(fmt(p.size.y))×\(fmt(p.size.z))"
+        return "\(p.name) at " + at + " size " + size
     }
 
     /// The brief as explicit requirements.

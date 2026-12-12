@@ -85,8 +85,15 @@ struct SandboxFS {
         guard isDirectory(path, cwd: cwd) else {
             return [try entry(u)]
         }
-        let names = try fm.contentsOfDirectory(atPath: u.path).filter { hidden || !$0.hasPrefix(".") }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-        return try names.map { try entry(u.appendingPathComponent($0)) }
+        // Typed steps (Swift Playground's type-checker memory limit).
+        let all: [String] = try fm.contentsOfDirectory(atPath: u.path)
+        let visible: [String] = all.filter { (n: String) -> Bool in hidden || !n.hasPrefix(".") }
+        let names: [String] = visible.sorted { (a: String, b: String) -> Bool in
+            a.localizedStandardCompare(b) == .orderedAscending
+        }
+        var entries: [Entry] = []
+        for n in names { entries.append(try entry(u.appendingPathComponent(n))) }
+        return entries
     }
 
     private func entry(_ u: URL) throws -> Entry {

@@ -430,7 +430,7 @@ enum VideoComposer {
             } else {
                 rhythm = rng.pick(pool)
             }
-            let pcs: [Int] = chords[firstBar + b].map { ($0 + root) % 12 }
+            let pcs: [Int] = chords[firstBar + b].map { (n: Int) -> Int in (n + root) % 12 }
             // Rise through the first half of the phrase, fall back in the second.
             let direction: Int = b < bars / 2 ? 1 : -1
             for (k, r) in rhythm.enumerated() {

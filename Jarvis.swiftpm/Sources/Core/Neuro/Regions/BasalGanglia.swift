@@ -73,13 +73,16 @@ final class BasalGanglia {
                           deepThinkAvailable ? 1 : 0, deepThinkRequested ? 1 : 0, isVoice ? 1 : 0, ambiguity]
         // Intent evidence enters as a sharpened distribution (sums to 1), so an
         // untrained cortex (all scores equal) is neutral rather than additive.
-        let raw = IntentClass.allCases.map { intents[$0] ?? 0 }
-        let peak = raw.max() ?? 0
-        let exps: [Float] = raw.map { (v: Float) -> Float in
+        // A loop, not a multi-statement closure (Swift Playground's type-checker memory limit).
+        let raw: [Float] = IntentClass.allCases.map { (c: IntentClass) -> Float in intents[c] ?? 0 }
+        let peak: Float = raw.max() ?? 0
+        var exps: [Float] = []
+        exps.reserveCapacity(raw.count)
+        for v in raw {
             let x: Double = Double(5 * (v - peak))
-            return Float(exp(x))
+            exps.append(Float(exp(x)))
         }
-        let total = exps.reduce(0, +)
+        let total: Float = exps.reduce(0, +)
         for e in exps { f.append(e / total) }
         return f
     }

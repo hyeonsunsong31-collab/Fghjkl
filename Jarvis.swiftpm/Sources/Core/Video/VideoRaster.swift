@@ -77,27 +77,33 @@ struct PixelImage: Equatable {
         guard x1 > x0, y1 > y0 else { return }
         let b = c.bytes
         guard b.3 > 0 else { return }
+        let stride: Int = width
+        // A function, not one big closure (Swift Playground's type-checker memory limit).
+        rgba.withUnsafeMutableBufferPointer { (buf: inout UnsafeMutableBufferPointer<UInt8>) -> Void in
+            Self.fillRows(buf, x0: x0, x1: x1, y0: y0, y1: y1, stride: stride, colour: b)
+        }
+    }
+
+    private static func fillRows(_ buf: UnsafeMutableBufferPointer<UInt8>, x0: Int, x1: Int, y0: Int, y1: Int,
+                                 stride: Int, colour b: (UInt8, UInt8, UInt8, UInt8)) {
         let opaque: Bool = b.3 == 255
         let a: Int = Int(b.3)
         let ia: Int = 255 - a
-        let stride: Int = width
-        rgba.withUnsafeMutableBufferPointer { (buf: inout UnsafeMutableBufferPointer<UInt8>) in
-            for yy in y0..<y1 {
-                var i: Int = (yy * stride + x0) * 4
-                for _ in x0..<x1 {
-                    if opaque {
-                        buf[i] = b.0
-                        buf[i + 1] = b.1
-                        buf[i + 2] = b.2
-                        buf[i + 3] = 255
-                    } else {
-                        buf[i] = rasterBlend(Int(b.0), Int(buf[i]), a, ia)
-                        buf[i + 1] = rasterBlend(Int(b.1), Int(buf[i + 1]), a, ia)
-                        buf[i + 2] = rasterBlend(Int(b.2), Int(buf[i + 2]), a, ia)
-                        buf[i + 3] = rasterAlpha(a, Int(buf[i + 3]), ia)
-                    }
-                    i += 4
+        for yy in y0..<y1 {
+            var i: Int = (yy * stride + x0) * 4
+            for _ in x0..<x1 {
+                if opaque {
+                    buf[i] = b.0
+                    buf[i + 1] = b.1
+                    buf[i + 2] = b.2
+                    buf[i + 3] = 255
+                } else {
+                    buf[i] = rasterBlend(Int(b.0), Int(buf[i]), a, ia)
+                    buf[i + 1] = rasterBlend(Int(b.1), Int(buf[i + 1]), a, ia)
+                    buf[i + 2] = rasterBlend(Int(b.2), Int(buf[i + 2]), a, ia)
+                    buf[i + 3] = rasterAlpha(a, Int(buf[i + 3]), ia)
                 }
+                i += 4
             }
         }
     }

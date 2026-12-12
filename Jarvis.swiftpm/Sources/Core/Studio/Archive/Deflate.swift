@@ -130,7 +130,9 @@ private struct InflateState {
         if n == 0 { return 0 }
         fill(n)
         guard bitCount >= n else { throw ArchiveError.truncated }
-        let v = Int(bitBuffer & ((1 << UInt64(n)) - 1))
+        let one: UInt64 = 1
+        let mask: UInt64 = (one << UInt64(n)) - 1
+        let v: Int = Int(bitBuffer & mask)
         bitBuffer >>= UInt64(n)
         bitCount -= n
         return v
@@ -138,7 +140,9 @@ private struct InflateState {
 
     @inline(__always) mutating func decode(_ h: HuffmanTable) throws -> Int {
         fill(h.maxLength)
-        let entry = h.table[Int(bitBuffer & ((1 << UInt64(h.maxLength)) - 1))]
+        let one: UInt64 = 1
+        let mask: UInt64 = (one << UInt64(h.maxLength)) - 1
+        let entry = h.table[Int(bitBuffer & mask)]
         let len = Int(entry & 15)
         guard len > 0 else { throw ArchiveError.corrupt("invalid Huffman code") }
         guard len <= bitCount else { throw ArchiveError.truncated }

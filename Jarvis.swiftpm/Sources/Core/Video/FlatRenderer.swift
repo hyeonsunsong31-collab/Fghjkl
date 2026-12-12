@@ -3,6 +3,14 @@ import Foundation
 /// Composes the flat 2D cartoon style as vector operations: gradient skies, layered hills
 /// and scenery, ink-outlined characters, bouncy effects. Draw with `FlatRaster` or Core Graphics.
 final class FlatRenderer {
+    /// Rolling dunes: a slow swell plus noise (typed steps: Swift Playground's type-checker
+    /// memory limit).
+    private static func dunes(_ x: Double, seed: UInt64) -> Double {
+        let swell: Double = 12 * (0.5 + 0.5 * sin(x / 40 + 1.3))
+        let noise: Double = 6 * VideoNoise.value(x / 70, 0.2, seed: seed)
+        return swell + noise
+    }
+
     let plan: VideoPlan
     let width: Double
     let height: Double
@@ -207,18 +215,18 @@ final class FlatRenderer {
         case "dungeon": dungeon(c, cam: cam, look: look, time: time); return
         case "space": return
         case "sky":
-            silhouette(c, cam: cam, depth: 400, color: look.ground.mixed(look.skyHorizon, 0.3), baseY: -60) { x in 8 * VideoNoise.fractal(x / 50, 0, octaves: 2, seed: seed) }
+            silhouette(c, cam: cam, depth: 400, color: look.ground.mixed(look.skyHorizon, 0.3), baseY: -60) { (x: Double) -> Double in 8 * VideoNoise.fractal(x / 50, 0, octaves: 2, seed: seed) }
             return
         case "underwater":
-            silhouette(c, cam: cam, depth: 120, color: look.distant) { x in 10 * VideoNoise.ridged(x / 40, 0.5, octaves: 3, seed: seed) }
-            silhouette(c, cam: cam, depth: 50, color: look.distant.mixed(look.ground, 0.25)) { x in 4 * VideoNoise.fractal(x / 15, 1.5, octaves: 2, seed: seed) }
+            silhouette(c, cam: cam, depth: 120, color: look.distant) { (x: Double) -> Double in 10 * VideoNoise.ridged(x / 40, 0.5, octaves: 3, seed: seed) }
+            silhouette(c, cam: cam, depth: 50, color: look.distant.mixed(look.ground, 0.25)) { (x: Double) -> Double in 4 * VideoNoise.fractal(x / 15, 1.5, octaves: 2, seed: seed) }
             return
         default: break
         }
         let tall: Bool = setting == "mountains" || setting == "snow"
         let farAmp: Double = tall ? 190 : (setting == "desert" || setting == "beach" || setting == "ocean" ? 45 : 95)
         if setting != "ocean" && setting != "beach" {
-            silhouette(c, cam: cam, depth: 700, color: far) { x in farAmp * (0.25 + 0.75 * VideoNoise.ridged(x / 280, 1.5, octaves: 3, seed: seed &+ 1)) }
+            silhouette(c, cam: cam, depth: 700, color: far) { (x: Double) -> Double in farAmp * (0.25 + 0.75 * VideoNoise.ridged(x / 280, 1.5, octaves: 3, seed: seed &+ 1)) }
             if tall {
                 // Snow caps: the same ridge clipped near the top.
                 let z: Double = cam.eye.z - 700
@@ -238,7 +246,7 @@ final class FlatRenderer {
                 c.fill(cap + under.reversed(), VColor(hex: "#F4F7FB").mixed(look.skyHorizon, 0.25))
             }
         } else {
-            silhouette(c, cam: cam, depth: 1500, color: far) { x in
+            silhouette(c, cam: cam, depth: 1500, color: far) { (x: Double) -> Double in
                 let n: Double = VideoNoise.value(x / 520, 3.3, seed: seed &+ 2)
                 return n > 0.6 ? (n - 0.6) * 300 : 0
             }
@@ -261,13 +269,13 @@ final class FlatRenderer {
             skyline(c, cam: cam, depth: 220, look: look, night: night, seed: seed, scale: 1.3, tone: 0.75)
             skyline(c, cam: cam, depth: 70, look: look, night: night, seed: seed &+ 5, scale: 0.6, tone: 1.0)
         case "desert", "mars":
-            silhouette(c, cam: cam, depth: 200, color: look.groundAlt.mixed(look.fog, 0.35), step: 10) { x in 12 * (0.5 + 0.5 * sin(x / 40 + 1.3)) + 6 * VideoNoise.value(x / 70, 0.2, seed: seed) }
-            silhouette(c, cam: cam, depth: 80, color: look.ground.mixed(look.groundAlt, 0.5), step: 10) { x in 4 * (0.5 + 0.5 * sin(x / 17 + 0.4)) }
+            silhouette(c, cam: cam, depth: 200, color: look.groundAlt.mixed(look.fog, 0.35), step: 10) { (x: Double) -> Double in Self.dunes(x, seed: seed) }
+            silhouette(c, cam: cam, depth: 80, color: look.ground.mixed(look.groundAlt, 0.5), step: 10) { (x: Double) -> Double in 4 * (0.5 + 0.5 * sin(x / 17 + 0.4)) }
         case "ocean", "beach", "sky", "moon":
             break
         default:
-            silhouette(c, cam: cam, depth: 240, color: mid, step: 10) { x in (tall ? 40 : 18) * (0.3 + 0.7 * VideoNoise.fractal(x / 100, 4.5, octaves: 3, seed: seed &+ 3)) }
-            silhouette(c, cam: cam, depth: 110, color: look.foliage.mixed(look.fog, 0.3).mixed(look.ground, 0.3), step: 10) { x in 7 * (0.3 + 0.7 * VideoNoise.fractal(x / 50, 9.5, octaves: 2, seed: seed &+ 4)) }
+            silhouette(c, cam: cam, depth: 240, color: mid, step: 10) { (x: Double) -> Double in (tall ? 40 : 18) * (0.3 + 0.7 * VideoNoise.fractal(x / 100, 4.5, octaves: 3, seed: seed &+ 3)) }
+            silhouette(c, cam: cam, depth: 110, color: look.foliage.mixed(look.fog, 0.3).mixed(look.ground, 0.3), step: 10) { (x: Double) -> Double in 7 * (0.3 + 0.7 * VideoNoise.fractal(x / 50, 9.5, octaves: 2, seed: seed &+ 4)) }
         }
         switch setting {
         case "forest": treeRow(c, cam: cam, depth: 70, look: look, pines: false, snowy: false, seed: seed); treeRow(c, cam: cam, depth: 40, look: look, pines: true, snowy: false, seed: seed &+ 1)

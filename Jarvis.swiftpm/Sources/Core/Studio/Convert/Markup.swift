@@ -58,8 +58,13 @@ enum MarkdownFormat {
                     rows.append(cells(lines[i].trimmingCharacters(in: .whitespaces)))
                     i += 1
                 }
-                var table = "<table><thead><tr>" + header.map { "<th>\(inline($0))</th>" }.joined() + "</tr></thead><tbody>"
-                for r in rows { table += "<tr>" + r.map { "<td>\(inline($0))</td>" }.joined() + "</tr>" }
+                // Typed steps (Swift Playground's type-checker memory limit).
+                let headCells: String = header.map { (h: String) -> String in "<th>\(inline(h))</th>" }.joined()
+                var table: String = "<table><thead><tr>" + headCells + "</tr></thead><tbody>"
+                for r in rows {
+                    let cells: String = r.map { (c: String) -> String in "<td>\(inline(c))</td>" }.joined()
+                    table += "<tr>" + cells + "</tr>"
+                }
                 out.append(table + "</tbody></table>")
                 continue
             }

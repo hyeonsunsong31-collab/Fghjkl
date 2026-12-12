@@ -73,14 +73,23 @@ enum IPSPatch {
                 j += 1
             }
             let length = end - start
-            out += [UInt8(start >> 16 & 0xFF), UInt8(start >> 8 & 0xFF), UInt8(start & 0xFF), UInt8(length >> 8), UInt8(length & 0xFF)]
+            // Typed steps (Swift Playground's type-checker memory limit).
+            let s2: UInt8 = UInt8(start >> 16 & 0xFF)
+            let s1: UInt8 = UInt8(start >> 8 & 0xFF)
+            let s0: UInt8 = UInt8(start & 0xFF)
+            let l1: UInt8 = UInt8(length >> 8)
+            let l0: UInt8 = UInt8(length & 0xFF)
+            out += [s2, s1, s0, l1, l0]
             out += modified[start..<end]
             i = end
         }
         out += Array("EOF".utf8)
         if modified.count < original.count {
             let n = modified.count
-            out += [UInt8(n >> 16 & 0xFF), UInt8(n >> 8 & 0xFF), UInt8(n & 0xFF)]
+            let n2: UInt8 = UInt8(n >> 16 & 0xFF)
+            let n1: UInt8 = UInt8(n >> 8 & 0xFF)
+            let n0: UInt8 = UInt8(n & 0xFF)
+            out += [n2, n1, n0]
         }
         return out
     }
