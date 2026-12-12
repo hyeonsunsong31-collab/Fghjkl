@@ -22,6 +22,8 @@ const bridge: KyoraBridge = {
   requestInput: (request) => ipcRenderer.send(IPC.requestInput, request),
   reportInputRect: (rect) => ipcRenderer.send(IPC.inputRect, rect),
   onOverlayState: (listener) => subscribe(IPC.overlayState, listener),
+  onFieldInput: (listener) => subscribe(IPC.fieldInput, listener),
+  records: ((request: unknown) => ipcRenderer.invoke(IPC.records, request)) as KyoraBridge['records'],
   onProbe: (listener) => subscribe(IPC.probe, listener),
   overlay: {
     onOpen: (listener) => subscribe(IPC.overlayOpen, listener),

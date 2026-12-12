@@ -12,6 +12,8 @@ import { HoloPanel, HUDLabel } from './Holo';
 import { Holo, css, mono, rounded } from './holoTheme';
 import { Icon } from './icons';
 import { OnboardingPanel } from './Onboarding';
+import { HistoryPanel } from '../panels/HistoryPanel';
+import { HelpPanel } from '../panels/HelpPanel';
 import { StatusBar } from './StatusBar';
 import { TurnCards } from './TurnCards';
 
@@ -55,7 +57,20 @@ function MiniPlayer() {
   );
 }
 
-/** Panels that arrive with the next update (history, help, settings, studio…): said honestly. */
+/** The panel views (RootView.panelView). Those not yet ported say so honestly. */
+function PanelView({ panel }: { panel: string }) {
+  switch (panel) {
+    case 'onboarding': return <OnboardingPanel />;
+    case 'history': return <HistoryPanel />;
+    case 'help': return <HelpPanel />;
+    default: return <ComingPanel panel={panel} />;
+  }
+}
+
+/** Panels whose content scrolls fill the height they may have (SwiftUI's ScrollView is greedy). */
+const FILLS_HEIGHT = new Set(['history', 'help', 'browser', 'settings', 'studio', 'video']);
+
+/** Panels that arrive with the next update: said honestly. */
 function ComingPanel({ panel }: { panel: string }) {
   const ko = useKyora((s) => s.currentLanguage === 'ko');
   return (
@@ -161,8 +176,11 @@ export function RootView() {
             position: 'absolute', inset: 0, padding: wide ? 24 : 10, display: 'flex', zIndex: 5, pointerEvents: 'none',
             alignItems: 'center', justifyContent: s.panel === 'onboarding' ? 'center' : 'flex-start',
           }}>
-            <div className="panel-enter" style={{ width: panelWidth, maxWidth: '100%', maxHeight: s.panel === 'onboarding' ? 620 : height * 0.82, pointerEvents: 'auto', display: 'flex', flexDirection: 'column' }}>
-              {s.panel === 'onboarding' ? <OnboardingPanel /> : <ComingPanel panel={s.panel} />}
+            <div key={s.panel} className="panel-enter" style={{
+              width: panelWidth, maxWidth: '100%', maxHeight: s.panel === 'onboarding' ? 620 : height * 0.82,
+              height: FILLS_HEIGHT.has(s.panel) ? height * 0.82 : undefined, pointerEvents: 'auto', display: 'flex', flexDirection: 'column',
+            }}>
+              <PanelView panel={s.panel} />
             </div>
           </div>
         )}

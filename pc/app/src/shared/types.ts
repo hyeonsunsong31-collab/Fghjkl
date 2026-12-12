@@ -189,3 +189,10 @@ export interface ControllerState {
 }
 
 export const BUILD = '2026.12.06-b';
+
+// The records the history panel lists (RecordKeeper's MessageRecord, RunRecord, ArtifactRecord, Stats).
+// Times are seconds since 1970, as in the original database.
+export interface MessageRecord { id: string; timestamp: number; role: string; text: string; language: string; runID?: string | null }
+export interface RunRecord { id: string; title: string; status: string; action: string; start: number; end?: number | null; estimated?: number | null; actual?: number | null; error?: string | null }
+export interface ArtifactRecord { id: string; path: string; type: string; size: number; timestamp: number; description: string }
+export interface RecordStats { commands: number; runs: number; messages: number; explanations: number; artifacts: number }

@@ -19,7 +19,7 @@ import { CrashLog } from './CrashLog';
 import { StallSampler } from './StallSampler';
 import { DeviceState } from './DeviceState';
 import { Log } from './log';
-import { byteCount } from './format';
+import { byteCount } from '../../shared/format';
 
 export type Level = 'ok' | 'fixed' | 'warning' | 'problem';
 const RANK: Record<Level, number> = { ok: 0, fixed: 1, warning: 2, problem: 3 };

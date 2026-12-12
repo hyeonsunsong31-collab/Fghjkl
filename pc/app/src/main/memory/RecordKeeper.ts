@@ -10,12 +10,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { JarvisPaths, ensure } from '../paths';
 import { Log } from '../support/log';
-import type { AgentTurnResult, DetectedLanguage, Explanation, ExplanationKind, InputModality, StepStatus, Workflow } from '../../shared/types';
+import type { AgentTurnResult, ArtifactRecord, DetectedLanguage, Explanation, ExplanationKind, InputModality, MessageRecord, RecordStats, RunRecord, StepStatus, Workflow } from '../../shared/types';
 
-export interface MessageRecord { id: string; timestamp: number; role: string; text: string; language: string; runID?: string | null }
-export interface RunRecord { id: string; title: string; status: string; action: string; start: number; end?: number | null; estimated?: number | null; actual?: number | null; error?: string | null }
-export interface ArtifactRecord { id: string; path: string; type: string; size: number; timestamp: number; description: string }
-export interface Stats { commands: number; runs: number; messages: number; explanations: number; artifacts: number }
+export type { MessageRecord, RunRecord, ArtifactRecord } from '../../shared/types';
+export type Stats = RecordStats;
 export interface WorkflowCheckpoint { workflow: Workflow; savedAt: number; context: Record<string, string> }
 
 /** Swift's default Date encoding (seconds since 2001-01-01). */

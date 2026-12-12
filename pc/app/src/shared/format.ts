@@ -23,3 +23,13 @@ export function clock(seconds: number): string {
   const s = Math.round(Math.max(0, seconds));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
+
+/** Date.formatted(date: .abbreviated, time: .standard) ("Dec 7, 2026, 3:04:05 PM"; the PC's locale). */
+export function dateTime(unixSeconds: number): string {
+  return new Date(unixSeconds * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
+}
+
+/** Date.formatted(date: .omitted, time: .standard) ("3:04:05 PM"). */
+export function timeOfDay(unixSeconds: number): string {
+  return new Date(unixSeconds * 1000).toLocaleTimeString(undefined, { timeStyle: 'medium' });
+}

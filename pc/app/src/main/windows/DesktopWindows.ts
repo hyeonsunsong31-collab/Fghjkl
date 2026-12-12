@@ -34,9 +34,13 @@ export class DesktopWindows {
   mode: DesktopMode = 'starting';
   private zoom = 1;
   private display!: Display;
-  private inputRect: Rectangle | null = null;
+  /** Where each of the HUD's text fields is ('chat' reports its place as the layout moves it). */
+  private inputRects = new Map<string, Rectangle>();
   private overlayOpen = false;
+  /** The chat's draft (other fields keep their own text in the HUD). */
   private overlayDraft = '';
+  /** The field the overlay is open over, and how it was asked for. */
+  private overlayField: InputRequest = { x: 0, y: 0, width: 0, height: 0, draft: '', field: 'chat' };
   private readonly windowed: boolean;
   /** Kyora is quitting: a closed HUD is not made again. */
   quitting = false;
@@ -53,7 +57,11 @@ export class DesktopWindows {
     // Once for the process (the HUD window itself can be made again).
     ipcMain.handle(IPC.layout, () => this.layout());
     ipcMain.on(IPC.requestInput, (_e, r: InputRequest) => this.openOverlay(r));
-    ipcMain.on(IPC.inputRect, (_e, r: Rectangle) => { this.inputRect = r; if (this.overlayOpen) this.placeOverlay(); });
+    ipcMain.on(IPC.inputRect, (_e, r: Omit<InputRequest, 'draft'>) => {
+      const field = r.field ?? 'chat';
+      this.inputRects.set(field, { x: r.x, y: r.y, width: r.width, height: r.height });
+      if (this.overlayOpen && (this.overlayField.field ?? 'chat') === field) this.placeOverlay();
+    });
     ipcMain.on(IPC.overlayInput, (_e, ev: OverlayEvent) => this.overlayEvent(ev));
     screen.on('display-metrics-changed', () => this.refit());
     screen.on('display-added', () => this.refit());
@@ -399,7 +407,12 @@ export class DesktopWindows {
       this.hud.focus();
       this.setMode('focus');
       this.hud.webContents.send(IPC.layout, this.layout());
-      globalShortcut.register('Escape', () => { void this.focusMode(false); });
+      // Esc closes an open panel first (its own Esc, as on the iPad), then puts Kyora back on the desktop.
+      globalShortcut.register('Escape', () => {
+        const panel = this.c.activePanel;
+        if (panel && panel !== 'onboarding') this.c.showPanel(null);
+        else void this.focusMode(false);
+      });
     } else if (!on && this.mode === 'focus') {
       globalShortcut.unregister('Escape');
       this.hud.setAlwaysOnTop(false);
@@ -429,7 +442,7 @@ export class DesktopWindows {
   private overlayBounds(): Rectangle {
     const b = this.hud.getContentBounds();
     const z = this.zoom;
-    const r = this.inputRect;
+    const r = this.inputRects.get(this.overlayField.field ?? 'chat');
     if (!r) {
       const wa = this.display.workArea;
       return { x: Math.round(wa.x + wa.width / 2 - 300), y: Math.round(wa.y + wa.height - 120), width: 600, height: 40 };
@@ -444,23 +457,37 @@ export class DesktopWindows {
   /** Open the overlay (the field was clicked, Ctrl+Alt+K, the tray). In window mode the HUD takes the keys itself. */
   openOverlay(request?: Partial<InputRequest>) {
     if (this.mode === 'window' || this.mode === 'focus') { this.hud.show(); this.hud.focus(); return; }
-    if (request && request.width && request.height) this.inputRect = { x: request.x!, y: request.y!, width: request.width, height: request.height };
-    if (request?.draft !== undefined) this.overlayDraft = request.draft;
+    const field = request?.field ?? 'chat';
+    // Another field's overlay was open: it closes first (its text goes back to its field).
+    if (this.overlayOpen && (this.overlayField.field ?? 'chat') !== field) this.closeOverlay();
+    if (request && request.width && request.height) this.inputRects.set(field, { x: request.x!, y: request.y!, width: request.width, height: request.height });
+    if (field === 'chat' && request?.draft !== undefined) this.overlayDraft = request.draft;
+    this.overlayField = { x: 0, y: 0, width: 0, height: 0, ...request, field, draft: field === 'chat' ? this.overlayDraft : request?.draft ?? '' };
     const w = this.ensureOverlay();
     const open = () => {
       this.placeOverlay();
       w.show();
       w.focus();
       w.webContents.focus();
-      w.webContents.send(IPC.overlayOpen, { draft: this.overlayDraft, korean: this.c.currentLanguage === 'ko' });
+      const f = this.overlayField;
+      w.webContents.send(IPC.overlayOpen, { draft: f.draft, korean: this.c.currentLanguage === 'ko', field, placeholder: f.placeholder, look: f.look });
       this.overlayOpen = true;
-      this.hud.webContents.send(IPC.overlayState, { open: true, draft: this.overlayDraft });
-      this.c.setTyping(true);
+      this.hud.webContents.send(IPC.overlayState, { open: true, draft: f.draft, field });
+      if (field === 'chat') this.c.setTyping(true);
     };
     if (w.webContents.isLoading()) w.webContents.once('did-finish-load', open); else open();
   }
 
   private overlayEvent(ev: OverlayEvent) {
+    const field = ev.field ?? 'chat';
+    if (field !== 'chat') {
+      // A panel's field: its text lives in the HUD; Return sends and closes, as a search field does.
+      if (field !== (this.overlayField.field ?? 'chat')) return;
+      this.overlayField.draft = ev.text;
+      this.hud.webContents.send(IPC.fieldInput, { field, kind: ev.kind, text: ev.text });
+      if (ev.kind !== 'change') this.closeOverlay();
+      return;
+    }
     switch (ev.kind) {
       case 'change':
         this.overlayDraft = ev.text;
@@ -476,12 +503,17 @@ export class DesktopWindows {
     }
   }
 
-  closeOverlay(draft = this.overlayDraft) {
+  closeOverlay(draft?: string) {
     if (!this.overlayOpen) return;
     this.overlayOpen = false;
-    this.overlayDraft = draft;
     this.overlay?.hide();
-    this.hud.webContents.send(IPC.overlayState, { open: false, draft });
+    const field = this.overlayField.field ?? 'chat';
+    if (field !== 'chat') {
+      this.hud.webContents.send(IPC.overlayState, { open: false, draft: draft ?? this.overlayField.draft, field });
+      return;
+    }
+    this.overlayDraft = draft ?? this.overlayDraft;
+    this.hud.webContents.send(IPC.overlayState, { open: false, draft: this.overlayDraft, field });
     this.c.setTyping(false);
   }
 }

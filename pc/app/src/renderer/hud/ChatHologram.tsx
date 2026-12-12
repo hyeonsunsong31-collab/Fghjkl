@@ -288,6 +288,7 @@ function InputField({ draft, setDraft, send }: { draft: string; setDraft: (s: st
   useEffect(() => { if (!wallpaper) act('setTyping', focused); }, [focused, wallpaper]);
   // The overlay over the field: while it is open it draws the text; when it closes the draft comes back.
   useEffect(() => window.kyora.onOverlayState((st) => {
+    if ((st.field ?? 'chat') !== 'chat') return;
     setOverlay(st.open);
     if (!st.open) setDraft(st.draft);
   }), [setDraft]);

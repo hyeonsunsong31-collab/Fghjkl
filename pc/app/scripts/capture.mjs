@@ -64,8 +64,9 @@ async function session(name, options, shots) {
     await page.waitForSelector('.hud-root', { timeout: 90_000 });
     await page.evaluate(() => document.fonts.ready.then(() => true));
     await page.waitForTimeout(1500);
-    for (const [shot, body, wait = 1200] of shots) {
+    for (const [shot, body, wait = 1200, onPage] of shots) {
       if (body) await app.evaluate(drive(body), null);
+      if (onPage) { await page.waitForTimeout(600); await onPage(page); }
       await page.waitForTimeout(wait);
       if (only && !only.includes(shot)) continue;
       const file = path.join(outDir, `${shot}.png`);
@@ -121,4 +122,11 @@ await session('onboarding', { onboarded: false }, [
 
 await session('narrow', { size: '760x1000' }, [
   ['09-narrow', `k.c.submit('what time is it', 'text');`, 2500],
+]);
+
+await session('panels', {}, [
+  ['10-history', `k.c.submit('what time is it', 'text'); await new Promise((r) => setTimeout(r, 1500)); k.c.submit('지금 몇 시야', 'text'); await new Promise((r) => setTimeout(r, 1500)); k.c.showPanel('history');`, 1500],
+  ['11-history-tasks', null, 1200, (page) => page.getByRole('tab').nth(1).click()],
+  ['12-history-task-open', null, 1200, (page) => page.locator('[role=button]').first().click()],
+  ['13-help', `k.c.showPanel('help');`, 1200],
 ]);

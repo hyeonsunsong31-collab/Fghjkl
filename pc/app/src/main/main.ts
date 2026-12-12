@@ -13,6 +13,7 @@ import { coreExe, installRoot, JarvisPaths, modelsDir, newInboxFolder, programRo
 import { IPC, ACTIONS, type ActionName, type CoreInfo } from '../shared/ipc';
 import type { DetectedLanguage } from '../shared/types';
 import { RecordKeeper } from './memory/RecordKeeper';
+import { serveRecords } from './memory/recordsIPC';
 import { hasNvidiaGPU, ModelManager } from './runtime/ModelManager';
 import { FirstBoot, type Manifest } from './setup/FirstBoot';
 import { PerformanceProfile } from './support/PerformanceProfile';
@@ -133,6 +134,7 @@ async function start() {
   // Records, the local AI runtime and the engines -------------------------------------------------------
   StartupGuard.step('records');
   const records = new RecordKeeper();
+  serveRecords(records);
   const runtime = new ModelManager();
   const profile = new PerformanceProfile(runtime.llama);
   const instructions = (language: DetectedLanguage) => api.instructions(language, DeviceState.deviceName);

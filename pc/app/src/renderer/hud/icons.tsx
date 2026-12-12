@@ -2,10 +2,10 @@
 // circle symbols (a cut-out glyph in a filled disc, as SF draws them).
 import type { CSSProperties, ReactNode } from 'react';
 import {
-  AudioLines, Box, Camera, ChevronDown, ChevronUp, CircleHelp, ClipboardPaste, Copy, Ear, Eye, EyeOff, FilePlus, Film,
-  Hammer, Hourglass, Images, Keyboard, Lightbulb, ListChecks, MessageSquareText, Mic, MicOff, Monitor, MonitorX, Moon,
-  Music, Paperclip, Pause, Play, Power, SkipForward, SquareArrowOutUpRight, Stethoscope, Timer, TriangleAlert, Volume2,
-  VolumeX, X, type LucideIcon,
+  AudioLines, Box, Camera, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleDashed, CircleHelp, ClipboardPaste, Copy,
+  Ear, Eye, EyeOff, File, FilePlus, Film, Globe, Hammer, History, Hourglass, Images, Keyboard, Lightbulb, ListChecks,
+  MessageSquareText, Mic, MicOff, Monitor, MonitorX, Moon, Music, Paperclip, Pause, Play, Power, RotateCw, Share,
+  SkipForward, Sparkles, SquareArrowOutUpRight, Stethoscope, Timer, TriangleAlert, Volume2, VolumeX, X, type LucideIcon,
 } from 'lucide-react';
 
 type Weight = 'regular' | 'medium' | 'semibold' | 'bold';
@@ -54,6 +54,16 @@ const OUTLINE: Record<string, { icon: LucideIcon; fill?: boolean }> = {
   'rectangle.on.rectangle': { icon: Copy },
   'rectangle.slash': { icon: MonitorX },
   'display': { icon: Monitor },
+  'clock.arrow.circlepath': { icon: History },
+  'circle.dotted': { icon: CircleDashed },
+  'doc.fill': { icon: File, fill: true },
+  'square.and.arrow.up': { icon: Share },
+  'questionmark.circle': { icon: CircleHelp },
+  'globe': { icon: Globe },
+  'chevron.left': { icon: ChevronLeft },
+  'chevron.right': { icon: ChevronRight },
+  'arrow.clockwise': { icon: RotateCw },
+  'text.badge.star': { icon: Sparkles },
 };
 
 /** Filled discs with a cut-out glyph (24×24). */
@@ -73,6 +83,13 @@ const DISCS: Record<string, (id: string) => ReactNode> = {
     </>
   ),
   'waveform.circle.fill': () => <path d="M7 10.8v2.4M9.4 9v6M12 7.2v9.6M14.6 9v6M17 10.8v2.4" />,
+  'checkmark.circle.fill': () => <path d="M7.6 12.3l3 3 5.8-6.4" />,
+  'xmark.circle.fill': () => <path d="M8.6 8.6l6.8 6.8M15.4 8.6l-6.8 6.8" />,
+};
+
+/** Filled octagons with a cut-out glyph (`xmark.octagon.fill`). */
+const OCTAGONS: Record<string, () => ReactNode> = {
+  'xmark.octagon.fill': () => <path d="M8.8 8.8l6.4 6.4M15.2 8.8l-6.4 6.4" />,
 };
 
 let discCounter = 0;
@@ -92,6 +109,21 @@ export function Icon({ name, size, weight = 'semibold', style }: { name: string;
           </mask>
         </defs>
         <circle cx="12" cy="12" r="10.5" fill="currentColor" mask={`url(#${id})`} />
+      </svg>
+    );
+  }
+  const octagon = OCTAGONS[name];
+  if (octagon) {
+    const id = `kyora-oct-${++discCounter}`;
+    return (
+      <svg width={box} height={box} viewBox="0 0 24 24" style={{ display: 'block', flex: 'none', ...style }} aria-hidden>
+        <defs>
+          <mask id={id}>
+            <rect width="24" height="24" fill="#fff" />
+            <g stroke="#000" strokeWidth={2.2} strokeLinecap="round" fill="none">{octagon()}</g>
+          </mask>
+        </defs>
+        <path d="M8.1 1.6h7.8l5.5 5.5v7.8l-5.5 5.5H8.1l-5.5-5.5V7.1z" fill="currentColor" stroke="currentColor" strokeWidth={1.2} strokeLinejoin="round" mask={`url(#${id})`} />
       </svg>
     );
   }

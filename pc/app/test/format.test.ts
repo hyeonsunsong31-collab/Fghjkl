@@ -1,6 +1,6 @@
 // Foundation's formatters as the chat, the attachment chips and the self-check show them.
 import { describe, expect, it } from 'vitest';
-import { byteCount, clock } from '../src/main/support/format';
+import { byteCount, clock } from '../src/shared/format';
 
 describe('byteCount (ByteCountFormatter, .file)', () => {
   it.each([

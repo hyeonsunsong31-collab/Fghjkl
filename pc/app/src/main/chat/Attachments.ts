@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
 import type { AttachmentContent, CoreAPI, SceneSummary } from '../core/CoreAPI';
 import type { AttachmentChip } from '../../shared/types';
 import { newInboxFolder } from '../paths';
-import { byteCount, clock } from '../support/format';
+import { byteCount, clock } from '../../shared/format';
 import { Log } from '../support/log';
 
 /** What the PC's platform reads for the Core (set by main; vision and media fill in more). */

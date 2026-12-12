@@ -45,7 +45,7 @@ function WorkflowCard({ workflow }: { workflow: Workflow }) {
   );
 }
 
-function ExplanationCard({ explanation, language }: { explanation: Explanation; language: DetectedLanguage }) {
+export function ExplanationCard({ explanation, language }: { explanation: Explanation; language: DetectedLanguage }) {
   const [expanded, setExpanded] = useState(false);
   const ko = language === 'ko';
   const meta: Record<Explanation['kind'], [string, string, RGBA]> = {

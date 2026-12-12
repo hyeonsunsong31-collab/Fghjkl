@@ -1,6 +1,6 @@
 // IPC contract between the main process and the renderers (HUD, overlays, projection).
 // Channel names are shared so both sides stay in step.
-import type { ControllerState, ChatMessage } from './types';
+import type { ArtifactRecord, ControllerState, ChatMessage, Explanation, MessageRecord, RecordStats, RunRecord } from './types';
 
 export const IPC = {
   /** renderer → main (invoke): the core host's build and protocol info. */
@@ -44,17 +44,42 @@ export const IPC = {
   inputRect: 'hud:input-rect',
   /** main → HUD: show the screen-check marker (attaching to the desktop). */
   probe: 'hud:probe',
+  /** main → HUD: what the input overlay did over one of the HUD's other fields (FieldEvent). */
+  fieldInput: 'hud:field-input',
+  /** renderer → main (invoke): the records the history panel shows (RecordsRequest). */
+  records: 'kyora:records',
 } as const;
 
 /** The HUD's layout: the work area inside the window (the taskbar's side is inset). */
 export interface HudLayout { insets: { top: number; right: number; bottom: number; left: number } }
 
-/** Where the HUD's text field is (window coordinates, CSS pixels) and what it holds. */
-export interface InputRequest { x: number; y: number; width: number; height: number; draft: string }
+/** How a field draws its text, so the overlay over it draws the same. */
+export interface FieldLook { fontSize: number; padX: number; padY: number; mono?: boolean }
+
+/** Where one of the HUD's text fields is (window coordinates, CSS pixels) and what it holds. `field` is
+ *  'chat' (the conversation's field, the default) or another field's id ('history-search', …). */
+export interface InputRequest {
+  x: number; y: number; width: number; height: number; draft: string;
+  field?: string; placeholder?: string; look?: FieldLook;
+}
+
+/** The overlay over a field other than the chat's: its text changed, Return was pressed, it closed. */
+export interface FieldEvent { field: string; kind: 'change' | 'send' | 'close'; text: string }
+
+/** What the history panel asks for. */
+export type RecordsRequest =
+  | { kind: 'list'; search?: string }
+  | { kind: 'explanations'; runID: string }
+  | { kind: 'export' }
+  | { kind: 'reveal'; path: string };
+export interface RecordsList { messages: MessageRecord[]; runs: RunRecord[]; artifacts: ArtifactRecord[]; stats: RecordStats }
 /** The screen check's squares: where (fractions of the HUD) and how big (CSS pixels). */
 export interface ProbeState { on: boolean; spots?: { x: number; y: number }[]; size?: number }
 
-export type OverlayEvent = { kind: 'change'; text: string } | { kind: 'send'; text: string } | { kind: 'close'; text: string };
+export type OverlayEvent = { kind: 'change' | 'send' | 'close'; text: string; field?: string };
+
+/** What the overlay shows when it opens. */
+export interface OverlayOpen { draft: string; korean: boolean; field: string; placeholder?: string; look?: FieldLook }
 
 export interface CoreInfo {
   build: string;
@@ -105,14 +130,19 @@ export interface KyoraBridge {
   pathForFile(file: File): string;
   layout(): Promise<HudLayout>;
   onLayout(listener: (layout: HudLayout) => void): () => void;
-  /** Open the input overlay over the HUD's text field (the HUD on the desktop cannot take keys). */
+  /** Open the input overlay over one of the HUD's text fields (the HUD on the desktop cannot take keys). */
   requestInput(request: InputRequest): void;
   reportInputRect(rect: Omit<InputRequest, 'draft'>): void;
-  onOverlayState(listener: (state: { open: boolean; draft: string }) => void): () => void;
+  onOverlayState(listener: (state: { open: boolean; draft: string; field: string }) => void): () => void;
+  onFieldInput(listener: (event: FieldEvent) => void): () => void;
+  records(request: { kind: 'list'; search?: string }): Promise<RecordsList>;
+  records(request: { kind: 'explanations'; runID: string }): Promise<Explanation[]>;
+  records(request: { kind: 'export' }): Promise<string | null>;
+  records(request: { kind: 'reveal'; path: string }): Promise<boolean>;
   /** The screen-check marker (shown for a moment while Kyora attaches to the desktop). */
   onProbe(listener: (state: ProbeState) => void): () => void;
   overlay: {
-    onOpen(listener: (state: { draft: string; korean: boolean }) => void): () => void;
+    onOpen(listener: (state: OverlayOpen) => void): () => void;
     send(event: OverlayEvent): void;
   };
   audio: {
