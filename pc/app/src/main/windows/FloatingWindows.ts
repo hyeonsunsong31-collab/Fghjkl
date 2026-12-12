@@ -52,12 +52,15 @@ export class FloatingWindows {
   /** Where the window and the cursor were when a drag began (screen DIPs). */
   private dragStart: { x: number; y: number; cx: number; cy: number } | null = null;
   private wasAwake = false;
+  /** Whether the button takes the pointer now (only over its disc; elsewhere clicks pass through). */
+  private orbTakesPointer = false;
+  private pointerTimer?: NodeJS.Timeout;
 
   constructor(private readonly c: JarvisController, private readonly desk: DesktopWindows) {
     desk.extraWindows = () => [this.orb, this.tile].filter((w): w is BrowserWindow => !!w && !w.isDestroyed());
     ipcMain.on(IPC.floatHit, (e, r: { inside: boolean }) => {
       const w = BrowserWindow.fromWebContents(e.sender);
-      if (w && w === this.orb) w.setIgnoreMouseEvents(!r?.inside, { forward: true });
+      if (w && w === this.orb) { this.orbTakesPointer = !!r?.inside; w.setIgnoreMouseEvents(!r?.inside, { forward: true }); }
     });
     ipcMain.on(IPC.floatDrag, (e, r: { phase: string; dx: number; dy: number }) => {
       const w = BrowserWindow.fromWebContents(e.sender);
@@ -82,6 +85,23 @@ export class FloatingWindows {
       if ('phase' in patch || 'hudPaused' in patch || 'desktopMode' in patch || 'typing' in patch) this.update();
     });
     screen.on('display-metrics-changed', () => this.place());
+  }
+
+  /** While the button shows, watch where the pointer is (the page's own pointer events do not arrive
+   *  while its window lets clicks through): over the disc the button takes clicks, elsewhere not. */
+  private watchPointer(on: boolean) {
+    if (!on) { clearInterval(this.pointerTimer); this.pointerTimer = undefined; return; }
+    if (this.pointerTimer) return;
+    this.pointerTimer = setInterval(() => {
+      const w = this.orb;
+      if (!w || w.isDestroyed() || !w.isVisible()) return;
+      const b = w.getBounds();
+      const p = screen.getCursorScreenPoint();
+      const inside = Math.hypot(p.x - (b.x + b.width / 2), p.y - (b.y + b.height / 2)) <= 31 * this.desk.scale;
+      if (inside === this.orbTakesPointer) return;
+      this.orbTakesPointer = inside;
+      w.setIgnoreMouseEvents(!inside, { forward: true });
+    }, 40);
   }
 
   /** The floating windows exist only while the HUD sits in the desktop (not in a test window). */
@@ -136,6 +156,7 @@ export class FloatingWindows {
     };
     show(this.orb, !resting && !typing);
     show(this.tile, wantTile);
+    this.watchPointer(!!this.orb && !this.orb.isDestroyed() && !resting && !typing);
   }
 
   /** The screen changed: the button keeps its place by the work area's corner; the tile stays on screen. */
@@ -149,6 +170,7 @@ export class FloatingWindows {
   setPip(on: boolean) { if (on) this.tileDismissed = false; this.update(); }
 
   close() {
+    this.watchPointer(false);
     for (const w of [this.orb, this.tile]) if (w && !w.isDestroyed()) w.destroy();
   }
 }
