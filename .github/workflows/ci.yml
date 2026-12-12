@@ -179,7 +179,10 @@ jobs:
               -parse-as-library -module-name AppModule -typecheck \
               -Xfrontend -solver-memory-threshold -Xfrontend $((KB * 1024)) \
               $(cat ../solver-files.txt) > ../solver-$KB.txt 2>&1 || true
-            SITES=$(grep -E '^/.*: error: the compiler is unable' ../solver-$KB.txt | sed -E 's/^.*Sources\///; s/: error:.*//' | sort -u)
+            # Diagnostic lines start with the file's path (as given: Sources/...); the indented
+            # copies under the code excerpt are skipped.
+            SITES=$(grep -E '^[^ ].*\.swift:[0-9]+:[0-9]+: error: the compiler is unable' ../solver-$KB.txt | sed -E 's/^.*Sources\///; s/: error:.*//' | sort -u)
+            echo "   (raw lines mentioning the limit: $(grep -c 'error: the compiler is unable' ../solver-$KB.txt || true))"
             echo "== limit ${KB} KB: $(printf '%s' "$SITES" | grep -c . || true) expressions fail"
             printf '%s\n' "$SITES" | head -80
           done
