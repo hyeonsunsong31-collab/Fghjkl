@@ -37,8 +37,44 @@ final class Orchestrator {
     /// `attachments`: files sent with the message.
     func handle(_ raw: String, modality: InputModality, languageHint: DetectedLanguage?, confidence: Double?, alreadyShown: Bool = false,
                 attachments: [ChatAttachment] = []) async {
+        // One function per phase: a single long async function made the compiler copy its whole
+        // state at every suspension point (too much code for Swift Playground's whole-app compile).
+        guard let turn = begin(raw, languageHint: languageHint, modality: modality) else { return }
+        if await answeredConfirmation(turn, alreadyShown: alreadyShown) { return }
+        let commandID: String = logRequest(turn, raw: raw, modality: modality, confidence: confidence, alreadyShown: alreadyShown)
+        var files: [ChatAttachment] = []
+        if !attachments.isEmpty {
+            guard let read = await readAttachments(attachments, turn: turn) else { return }
+            files = read
+        }
+        defer { c.rememberAttachments(files) }
+        guard let plan = makePlan(turn, files: files, commandID: commandID, modality: modality) else { return }
+        let outcome: (result: AgentTurnResult, violations: Int) = await run(plan, turn: turn)
+        complete(plan, turn: turn, result: outcome.result, violations: outcome.violations)
+    }
+
+    /// The request after any wake phrase, in the language Kyora answers in.
+    private struct Turn {
+        let text: String
+        let language: DetectedLanguage
+        let started: Date
+    }
+
+    /// What the turn will do, decided before anything waits.
+    private struct Plan {
+        let parsed: GrammarResult
+        let decision: BrainDecision
+        let useFast: Bool
+        let routeKey: String
+        let estimate: Double
+        let runID: String
+        let explanations: [Explanation]
+    }
+
+    /// Wake phrase, language and feedback on the previous turn; nil when there is nothing more to do.
+    private func begin(_ raw: String, languageHint: DetectedLanguage?, modality: InputModality) -> Turn? {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty else { return nil }
         turnCounter += 1
         let started = Date()
 
@@ -47,7 +83,7 @@ final class Orchestrator {
             if wake.trailingCommand.isEmpty {
                 // An explicit wake phrase is always answered with the wake response.
                 c.respondToWake()
-                return
+                return nil
             }
             if !c.isAwake { c.wake(source: modality) }
             text = wake.trailingCommand
@@ -66,78 +102,93 @@ final class Orchestrator {
 
         // Judge the previous turn from this reaction, then teach the brain.
         deliverPendingFeedback(reaction: text)
+        return Turn(text: text, language: language, started: started)
+    }
 
-        // Pending confirmation (calls, messages, clearing the scene): yes / no by voice, text or button.
-        if let pendingCommand = c.pendingConfirmation {
-            c.pendingConfirmation = nil
-            if let yes = ConfirmationReply.classify(text) {
-                if !alreadyShown { c.appendMessage(.user, text, language: language) }
-                c.records.logMessage(role: "user", text: text, language: language, runID: nil)
-                let answer: String = yes ? "yes" : "no"
-                Log.agent.info("Confirmation answered: \(answer, privacy: .public)")
-                if yes {
-                    await executeConfirmed(pendingCommand, language: language)
-                } else {
-                    let reply = language == .korean ? "알겠습니다. 취소했습니다." : "Very well, sir. Cancelled."
-                    finish(reply: reply, language: language, runID: nil)
-                }
-                return
-            }
+    /// Pending confirmation (calls, messages, clearing the scene): yes / no by voice, text or button.
+    /// True when this input was that answer.
+    private func answeredConfirmation(_ turn: Turn, alreadyShown: Bool) async -> Bool {
+        guard let pendingCommand = c.pendingConfirmation else { return false }
+        c.pendingConfirmation = nil
+        guard let yes = ConfirmationReply.classify(turn.text) else { return false }
+        let text: String = turn.text
+        let language: DetectedLanguage = turn.language
+        if !alreadyShown { c.appendMessage(.user, text, language: language) }
+        c.records.logMessage(role: "user", text: text, language: language, runID: nil)
+        let answer: String = yes ? "yes" : "no"
+        Log.agent.info("Confirmation answered: \(answer, privacy: .public)")
+        if yes {
+            await executeConfirmed(pendingCommand, language: language)
+        } else {
+            let reply = language == .korean ? "알겠습니다. 취소했습니다." : "Very well, sir. Cancelled."
+            finish(reply: reply, language: language, runID: nil)
         }
+        return true
+    }
 
+    private func logRequest(_ turn: Turn, raw: String, modality: InputModality, confidence: Double?, alreadyShown: Bool) -> String {
+        let text: String = turn.text
+        let language: DetectedLanguage = turn.language
         let commandID = c.records.logCommand(text: text, modality: modality, language: language, transcript: modality == .voice ? raw : nil,
                                              confidence: confidence, intent: nil)
         if !alreadyShown { c.appendMessage(.user, text, language: language) }
         c.records.logMessage(role: "user", text: text, language: language, runID: nil)
         c.phase = .thinking
+        return commandID
+    }
 
-        // Files sent with the message: questions about them are answered with their contents in
-        // context; work on them (convert, pack, patch, fix, modify…) goes to the studio.
-        var files: [ChatAttachment] = []
-        if !attachments.isEmpty {
-            CrashLog.breadcrumb("turn: reading attachments")
-            files = await c.waitForAttachments(attachments)
-            let korean = language == .korean
-            let wordless = text == AttachmentRouting.defaultRequest(korean: korean, count: files.count)
-                || text == AttachmentRouting.defaultRequest(korean: !korean, count: files.count)
-            let route = AttachmentRouting.route(text: wordless ? "" : text, kinds: files.map(\.category))
-            Log.agent.info("Attachments: \(files.count, privacy: .public) file(s) → \(route == .studio ? "studio" : "conversation", privacy: .public)")
-            if route == .studio {
-                c.showPanel(.studio)
-                let reply = await StudioController.shared.importAttachments(files.map(\.url), request: wordless ? "" : text, korean: korean)
-                finish(reply: reply, language: language, runID: nil)
-                c.rememberAttachments(files)
-                return
-            }
-            c.turnAttachments = files
-            if !c.appleFM.isAvailable && !(c.deepThinkEnabled && c.deepThink.isAvailable) {
-                // No language model here: say what the files contain.
-                finish(reply: AttachmentAnswer.describe(files, question: text, korean: korean), language: language, runID: nil)
-                c.rememberAttachments(files)
-                return
-            }
+    /// Files sent with the message: questions about them are answered with their contents in
+    /// context; work on them (convert, pack, patch, fix, modify…) goes to the studio.
+    /// Nil when the turn was answered here.
+    private func readAttachments(_ attachments: [ChatAttachment], turn: Turn) async -> [ChatAttachment]? {
+        let text: String = turn.text
+        let language: DetectedLanguage = turn.language
+        CrashLog.breadcrumb("turn: reading attachments")
+        let files: [ChatAttachment] = await c.waitForAttachments(attachments)
+        let korean = language == .korean
+        let wordless = text == AttachmentRouting.defaultRequest(korean: korean, count: files.count)
+            || text == AttachmentRouting.defaultRequest(korean: !korean, count: files.count)
+        let route = AttachmentRouting.route(text: wordless ? "" : text, kinds: files.map(\.category))
+        Log.agent.info("Attachments: \(files.count, privacy: .public) file(s) → \(route == .studio ? "studio" : "conversation", privacy: .public)")
+        if route == .studio {
+            c.showPanel(.studio)
+            let reply = await StudioController.shared.importAttachments(files.map(\.url), request: wordless ? "" : text, korean: korean)
+            finish(reply: reply, language: language, runID: nil)
+            c.rememberAttachments(files)
+            return nil
         }
-        defer { c.rememberAttachments(files) }
+        c.turnAttachments = files
+        if !c.appleFM.isAvailable && !(c.deepThinkEnabled && c.deepThink.isAvailable) {
+            // No language model here: say what the files contain.
+            finish(reply: AttachmentAnswer.describe(files, question: text, korean: korean), language: language, runID: nil)
+            c.rememberAttachments(files)
+            return nil
+        }
+        return files
+    }
 
-        // Deterministic grammar + neural decision.
+    /// Deterministic grammar + neural decision; nil when the studio or the video studio took the turn.
+    private func makePlan(_ turn: Turn, files: [ChatAttachment], commandID: String, modality: InputModality) -> Plan? {
+        let text: String = turn.text
+        let language: DetectedLanguage = turn.language
         CrashLog.breadcrumb("turn: grammar")
         let parsed = grammar.parse(text)
 
         // With the studio open, edits are work for the studio's queue ("make the snake faster",
         // "add a timer", "배경을 검게 바꿔"); assistant commands, music, apps and questions are not.
-        if files.isEmpty, c.activePanel == .studio, StudioController.shared.active?.product != nil, StudioRouting.isStudioWork(text, parsed: parsed) {
+        if files.isEmpty, c.isPanelOpen(.studio), StudioController.shared.active?.product != nil, StudioRouting.isStudioWork(text, parsed: parsed) {
             StudioController.shared.request(text, korean: language == .korean)
             let reply = language == .korean ? "스튜디오 작업 대기열에 추가했습니다. 적용되면 알려 드리겠습니다." : "Added to the studio's queue, sir. I'll tell you when it's done."
             finish(reply: reply, language: language, runID: nil)
-            return
+            return nil
         }
         // With a video just made, "make it longer" / "밤으로 바꿔줘" / "3D로" change that video.
-        if files.isEmpty, VideoStudio.shared.acceptsEdits(panelOpen: c.activePanel == .video),
+        if files.isEmpty, VideoStudio.shared.acceptsEdits(panelOpen: c.isPanelOpen(.video)),
            VideoRouting.isVideoEdit(text, parsed: parsed, hasVideo: true, spaceOpen: c.spaceOpen) {
             c.showPanel(.video)
             let reply: String = VideoStudio.shared.refine(text, korean: language == .korean)
             finish(reply: reply, language: language, runID: nil)
-            return
+            return nil
         }
         let channels = ContextBuilder.channels(for: c, language: language)
         let input = BrainInput(text: text, language: language, isVoice: modality == .voice,
@@ -166,31 +217,48 @@ final class Orchestrator {
             c.speech.speak(phrase, language: language)
         }
         c.speech.rate = max(0.7, min(1.35, decision.cerebellar.speechRate * (Float(c.records.setting("speechRate") ?? "1") ?? 1)))
+        return Plan(parsed: parsed, decision: decision, useFast: useFast, routeKey: routeKey, estimate: estimate,
+                    runID: runID, explanations: explanations)
+    }
 
-        var result: AgentTurnResult
-        var violations = 0
-        if useFast {
-            result = await runCommands(parsed.commands, language: language, runID: runID, original: text)
-        } else if decision.action == .clarify, let guess = parsed.commands.first {
+    /// The command path, a clarifying question, or the language model.
+    private func run(_ plan: Plan, turn: Turn) async -> (result: AgentTurnResult, violations: Int) {
+        let language: DetectedLanguage = turn.language
+        if plan.useFast {
+            let result = await runCommands(plan.parsed.commands, language: language, runID: plan.runID, original: turn.text)
+            return (result, 0)
+        }
+        if plan.decision.action == .clarify, let guess = plan.parsed.commands.first {
             c.pendingConfirmation = guess
             let q = language == .korean ? "혹시 '\(guess.text)'(을)를 실행하라는 말씀이십니까?" : "Did you mean for me to \(guess.text.lowercased()), sir?"
-            result = AgentTurnResult(reply: q, language: language)
             c.speech.speak(q, language: language)
-        } else {
-            let useDeep = (decision.action == .deepThink || c.deepThinkEnabled) && c.deepThink.isAvailable && decision.budget.allowDeepThink
-            (result, violations) = await runLanguageModel(text: text, language: language, decision: decision, deep: useDeep, runID: runID)
+            return (AgentTurnResult(reply: q, language: language), 0)
         }
+        let decision: BrainDecision = plan.decision
+        let useDeep = (decision.action == .deepThink || c.deepThinkEnabled) && c.deepThink.isAvailable && decision.budget.allowDeepThink
+        let answer = await runLanguageModel(text: turn.text, language: language, decision: decision, deep: useDeep, runID: plan.runID)
+        return (answer.0, answer.1)
+    }
+
+    /// Records, learning feedback and the turn's diagnostics.
+    private func complete(_ plan: Plan, turn: Turn, result answer: AgentTurnResult, violations: Int) {
+        let started: Date = turn.started
+        let language: DetectedLanguage = turn.language
+        let parsed: GrammarResult = plan.parsed
+        let decision: BrainDecision = plan.decision
+        let useFast: Bool = plan.useFast
+        let runID: String = plan.runID
         guard !Task.isCancelled else {
             c.records.endRun(runID, success: false, actual: Date().timeIntervalSince(started), error: "interrupted")
             pending = PendingFeedback(success: false, seconds: Date().timeIntervalSince(started), violations: 0,
                                       intent: parsed.commands.first?.intent.intentClass, characters: 0, interrupted: true)
             return
         }
-
-        result.explanations = explanations + result.explanations
-        if result.estimatedSeconds == nil { result.estimatedSeconds = estimate }
+        var result: AgentTurnResult = answer
+        result.explanations = plan.explanations + result.explanations
+        if result.estimatedSeconds == nil { result.estimatedSeconds = plan.estimate }
         let seconds = Date().timeIntervalSince(started)
-        c.timeEstimator.record(key: routeKey, seconds: seconds)
+        c.timeEstimator.record(key: plan.routeKey, seconds: seconds)
         c.records.endRun(runID, success: result.success, actual: seconds,
                          error: result.success ? nil : result.explanations.first { $0.kind == .error }?.text)
         c.records.logTurn(result, runID: runID)
@@ -204,8 +272,8 @@ final class Orchestrator {
         let secs = String(format: "%.2f", seconds)
         let objectCount = c.scene.document.objects.count
         let ok = result.success
-        let turn = turnCounter
-        Log.agent.info("Turn \(turn, privacy: .public): lang=\(lang, privacy: .public) route=\(route, privacy: .public) intents=\(intents, privacy: .public) success=\(ok, privacy: .public) \(secs, privacy: .public)s objects=\(objectCount, privacy: .public)")
+        let number = turnCounter
+        Log.agent.info("Turn \(number, privacy: .public): lang=\(lang, privacy: .public) route=\(route, privacy: .public) intents=\(intents, privacy: .public) success=\(ok, privacy: .public) \(secs, privacy: .public)s objects=\(objectCount, privacy: .public)")
 
         pending = PendingFeedback(success: result.success, seconds: seconds, violations: violations,
                                   intent: parsed.commands.first?.intent.intentClass ?? (useFast ? nil : decision.topIntent),
