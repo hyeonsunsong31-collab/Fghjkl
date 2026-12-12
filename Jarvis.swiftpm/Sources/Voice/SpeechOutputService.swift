@@ -225,30 +225,38 @@ final class SpeechOutputService: NSObject, AVSpeechSynthesizerDelegate {
         isSpeaking = true
         let gen = generation
         Task { [weak self] in
-            guard let self else { return }
-            while gen == self.generation, !self.queue.isEmpty {
-                let item = self.queue.removeFirst()
-                self.currentText = item.text
-                self.spokenHistory.append((item.text, Date()))
-                if self.spokenHistory.count > 12 { self.spokenHistory.removeFirst(self.spokenHistory.count - 12) }
-                if item.language == .english && self.kokoroReady {
-                    CrashLog.breadcrumb("speech: Kokoro synthesis")
-                    let voice = self.englishVoice, speed = self.rate
-                    let samples = (try? await KokoroEngine.shared.synthesize(item.text, voice: voice, speed: speed)) ?? []
-                    guard gen == self.generation else { break }
-                    if samples.isEmpty {
-                        await self.speakWithSystemVoice(item.text, language: item.language, generation: gen)
-                    } else {
-                        AudioEngineHub.shared.play(samples: VoiceFX.apply(samples, sampleRate: Double(KokoroEngine.sampleRate), settings: self.texture))
-                    }
+            await self?.drainQueue(gen)
+        }
+    }
+
+    /// Speaks the queued sentences in order (a method, not one long Task closure: Swift
+    /// Playground's type checker has a memory limit per expression).
+    private func drainQueue(_ gen: Int) async {
+        while gen == generation, !queue.isEmpty {
+            let item = queue.removeFirst()
+            currentText = item.text
+            spokenHistory.append((item.text, Date()))
+            if spokenHistory.count > 12 { spokenHistory.removeFirst(spokenHistory.count - 12) }
+            if item.language == .english && kokoroReady {
+                CrashLog.breadcrumb("speech: Kokoro synthesis")
+                let voice: String = englishVoice
+                let speed: Float = rate
+                let samples: [Float] = (try? await KokoroEngine.shared.synthesize(item.text, voice: voice, speed: speed)) ?? []
+                guard gen == generation else { break }
+                if samples.isEmpty {
+                    await speakWithSystemVoice(item.text, language: item.language, generation: gen)
                 } else {
-                    await self.speakWithSystemVoice(item.text, language: item.language, generation: gen)
+                    let sampleRate: Double = Double(KokoroEngine.sampleRate)
+                    let shaped: [Float] = VoiceFX.apply(samples, sampleRate: sampleRate, settings: texture)
+                    AudioEngineHub.shared.play(samples: shaped)
                 }
+            } else {
+                await speakWithSystemVoice(item.text, language: item.language, generation: gen)
             }
-            if gen == self.generation {
-                self.pumping = false
-                if !AudioEngineHub.shared.isPlaying && self.queue.isEmpty { self.isSpeaking = false }
-            }
+        }
+        if gen == generation {
+            pumping = false
+            if !AudioEngineHub.shared.isPlaying && queue.isEmpty { isSpeaking = false }
         }
     }
 

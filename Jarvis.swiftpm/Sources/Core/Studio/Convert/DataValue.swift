@@ -98,7 +98,7 @@ enum JSONValueParser {
         var i = 0
         init(_ s: [Unicode.Scalar]) { self.s = s }
 
-        var line: Int { s[0..<Swift.min(i, s.count)].filter { $0 == "\n" }.count + 1 }
+        var line: Int { scalarLine(s, i) }
 
         mutating func skipSpace() {
             while i < s.count {
@@ -286,4 +286,17 @@ enum JSONWriter {
             out += close + "}"
         }
     }
+}
+
+/// The 1-based line number of position `i` in `s` (a loop: Swift Playground type-checks each
+/// expression under a small memory limit).
+func scalarLine(_ s: [Unicode.Scalar], _ i: Int) -> Int {
+    let end: Int = Swift.min(i, s.count)
+    var n: Int = 1
+    var k: Int = 0
+    while k < end {
+        if s[k] == "\n" { n += 1 }
+        k += 1
+    }
+    return n
 }

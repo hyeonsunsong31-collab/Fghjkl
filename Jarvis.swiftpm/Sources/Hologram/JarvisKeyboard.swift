@@ -208,7 +208,8 @@ final class KeyboardRouter {
     /// 한 ⇄ A
     func toggleLanguage() {
         editor.endComposition()
-        let next: KeyboardLayouts.Layout = (layout == .korean || (layout == .symbols && letters == .korean)) ? .english : .korean
+        let koreanNow: Bool = layout == .korean || (layout == .symbols && letters == .korean)
+        let next: KeyboardLayouts.Layout = koreanNow ? .english : .korean
         setLayout(next)
     }
 
@@ -263,31 +264,51 @@ struct JarvisKeyboardView: View {
 
     private func keyHeight(_ width: CGFloat) -> CGFloat { width < 520 ? 40 : 48 }
 
+    // Small named parts: Swift Playground type-checks each expression under a tight memory limit.
     var body: some View {
-        GeometryReader { geo in
-            let h: CGFloat = keyHeight(geo.size.width)
-            VStack(spacing: 6) {
-                topBar
-                letterRow(0, height: h)
-                letterRow(1, height: h)
-                HStack(spacing: 6) {
-                    shiftKey(height: h)
-                    letterKeys(2, height: h)
-                    RepeatKey(height: h, action: { router.backspace() }) {
-                        Image(systemName: "delete.left").font(.system(size: 18, weight: .semibold))
-                    }
-                    .frame(width: h * 1.4)
-                    .keyFrame("backspace")
-                }
-                bottomRow(height: h)
-            }
-            .padding(8)
+        GeometryReader { (geo: GeometryProxy) in
+            keys(height: keyHeight(geo.size.width))
         }
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(red: 0.02, green: 0.06, blue: 0.12).opacity(0.97))
-        )
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Holo.cyan.opacity(0.45)).allowsHitTesting(false))
+        .background(panelFill)
+        .overlay(panelEdge)
+    }
+
+    private var panelFill: some View {
+        RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .fill(Color(red: 0.02, green: 0.06, blue: 0.12).opacity(0.97))
+    }
+
+    private var panelEdge: some View {
+        RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .strokeBorder(Holo.cyan.opacity(0.45))
+            .allowsHitTesting(false)
+    }
+
+    private func keys(height h: CGFloat) -> some View {
+        VStack(spacing: 6) {
+            topBar
+            letterRow(0, height: h)
+            letterRow(1, height: h)
+            thirdRow(height: h)
+            bottomRow(height: h)
+        }
+        .padding(8)
+    }
+
+    private func thirdRow(height h: CGFloat) -> some View {
+        HStack(spacing: 6) {
+            shiftKey(height: h)
+            letterKeys(2, height: h)
+            backspaceKey(height: h)
+        }
+    }
+
+    private func backspaceKey(height h: CGFloat) -> some View {
+        RepeatKey(height: h, action: { () -> Void in router.backspace() }) {
+            Image(systemName: "delete.left").font(.system(size: 18, weight: .semibold))
+        }
+        .frame(width: h * 1.4)
+        .keyFrame("backspace")
     }
 
     private var topBar: some View {
@@ -318,30 +339,44 @@ struct JarvisKeyboardView: View {
         HStack(spacing: 6) { letterKeys(index, height: height) }
     }
 
-    @ViewBuilder
     private func letterKeys(_ index: Int, height: CGFloat) -> some View {
-        let rows: [[Character]] = KeyboardLayouts.rows(router.layout, shifted: router.shifted)
-        let keys: [Character] = index < rows.count ? rows[index] : []
-        ForEach(Array(keys.enumerated()), id: \.offset) { _, key in
-            KeyButton(height: height, action: { router.press(key) }) {
-                Text(String(key)).font(.system(size: 19, weight: .medium, design: .rounded))
-            }
-            .keyFrame(String(key))
+        let keys: [Character] = rowKeys(index)
+        return ForEach(0..<keys.count, id: \.self) { (i: Int) in
+            letterKey(keys[i], height: height)
         }
+    }
+
+    private func rowKeys(_ index: Int) -> [Character] {
+        let rows: [[Character]] = KeyboardLayouts.rows(router.layout, shifted: router.shifted)
+        return index < rows.count ? rows[index] : []
+    }
+
+    private func letterKey(_ key: Character, height: CGFloat) -> some View {
+        KeyButton(height: height, action: { () -> Void in router.press(key) }) {
+            Text(String(key)).font(.system(size: 19, weight: .medium, design: .rounded))
+        }
+        .keyFrame(String(key))
     }
 
     private func shiftKey(height: CGFloat) -> some View {
         let symbols: Bool = router.layout == .symbols
-        let label: String = symbols ? (router.shifted ? "123" : "#+=") : ""
-        return KeyButton(height: height, highlighted: router.shifted && !symbols, action: { router.toggleShift() }) {
-            if symbols {
-                Text(label).font(Holo.mono(13, .bold))
-            } else {
-                Image(systemName: router.shifted ? "shift.fill" : "shift").font(.system(size: 17, weight: .semibold))
-            }
+        let lit: Bool = router.shifted && !symbols
+        return KeyButton(height: height, highlighted: lit, action: { () -> Void in router.toggleShift() }) {
+            shiftLabel(symbols)
         }
         .frame(width: height * 1.4)
     }
+
+    @ViewBuilder
+    private func shiftLabel(_ symbols: Bool) -> some View {
+        if symbols {
+            Text(symbolsCaption).font(Holo.mono(13, .bold))
+        } else {
+            Image(systemName: router.shifted ? "shift.fill" : "shift").font(.system(size: 17, weight: .semibold))
+        }
+    }
+
+    private var symbolsCaption: String { router.shifted ? "123" : "#+=" }
 
     private func bottomRow(height: CGFloat) -> some View {
         let symbols: Bool = router.layout == .symbols
@@ -431,14 +466,16 @@ private struct RepeatKey<Label: View>: View {
             .background(keyShape.fill(keyFill))
             .overlay(keyShape.strokeBorder(Holo.cyan.opacity(0.28)).allowsHitTesting(false))
             .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { _ in start() }
-                    .onEnded { _ in stop() }
-            )
+            .gesture(press)
             .accessibilityLabel("Delete")
             .accessibilityAddTraits(.isButton)
-            .accessibilityAction { action() }
+            .accessibilityAction { () -> Void in action() }
+    }
+
+    private var press: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { (_: DragGesture.Value) -> Void in start() }
+            .onEnded { (_: DragGesture.Value) -> Void in stop() }
     }
 
     private func start() {

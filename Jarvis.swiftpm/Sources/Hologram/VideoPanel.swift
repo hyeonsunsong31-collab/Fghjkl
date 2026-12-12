@@ -190,13 +190,24 @@ struct VideoPanel: View {
     // Small named parts: Swift Playground type-checks each expression under a tight memory limit.
     @ViewBuilder
     private var resultCard: some View {
-        if let r = studio.current, !studio.isWorking {
+        if let r = finishedResult {
             resultBody(r)
-        } else if studio.phase == .failed || studio.phase == .cancelled {
-            Text(studio.message).font(Holo.mono(11)).foregroundStyle(Holo.amber)
-        } else if studio.current == nil && !studio.isWorking {
+        } else if stopped {
+            stoppedMessage
+        } else if idle {
             emptyHint
         }
+    }
+
+    /// The finished video (none while one is being made).
+    private var finishedResult: VideoResult? { studio.isWorking ? nil : studio.current }
+
+    private var stopped: Bool { studio.phase == .failed || studio.phase == .cancelled }
+
+    private var idle: Bool { studio.current == nil && !studio.isWorking }
+
+    private var stoppedMessage: some View {
+        Text(studio.message).font(Holo.mono(11)).foregroundStyle(Holo.amber)
     }
 
     private func resultBody(_ r: VideoResult) -> some View {

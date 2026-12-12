@@ -1468,29 +1468,40 @@ final class JarvisController {
             // keyboard's keys must still be reported after it finally lands.
             for _ in 0..<150 {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
-                var fx = 0
-                var fy = 0
-                var width = 0
-                var height = 0
-                if let field = Self.findTextField(), let window = field.window {
-                    let f: CGPoint = field.convert(CGPoint(x: field.bounds.midX, y: field.bounds.midY), to: window)
-                    fx = Int(f.x)
-                    fy = Int(f.y)
-                    width = Int(window.bounds.width)
-                    height = Int(window.bounds.height)
-                }
-                let t: CGRect = InputDiagnostics.shared.talkFrame
-                let st: CGRect = InputDiagnostics.shared.statusFrame
-                var keys: String = ""
-                for name in ["h", "i", "send", "space", "language"] {
-                    if let r = KeyboardRouter.shared.keyFrames[name], KeyboardRouter.shared.visible {
-                        keys += " key_\(name)=\(Int(r.midX)),\(Int(r.midY))"
-                    }
-                }
-                let line: String = "field=\(fx),\(fy) talk=\(Int(t.midX)),\(Int(t.midY)) status=\(Int(st.minX + 40)),\(Int(st.midY)) window=\(width)x\(height)" + keys
-                Log.agent.info("Touch targets: \(line, privacy: .public)")
+                Self.logTouchTargetsOnce()
             }
         }
+    }
+
+    /// One line of touch targets (a function, not part of the Task closure: Swift Playground's
+    /// type checker has a memory limit per expression).
+    private static func logTouchTargetsOnce() {
+        var fx = 0
+        var fy = 0
+        var width = 0
+        var height = 0
+        if let field = Self.findTextField(), let window = field.window {
+            let middle: CGPoint = CGPoint(x: field.bounds.midX, y: field.bounds.midY)
+            let f: CGPoint = field.convert(middle, to: window)
+            fx = Int(f.x)
+            fy = Int(f.y)
+            width = Int(window.bounds.width)
+            height = Int(window.bounds.height)
+        }
+        let t: CGRect = InputDiagnostics.shared.talkFrame
+        let st: CGRect = InputDiagnostics.shared.statusFrame
+        var keys: String = ""
+        for name in ["h", "i", "send", "space", "language"] {
+            if let r = KeyboardRouter.shared.keyFrames[name], KeyboardRouter.shared.visible {
+                keys += " key_\(name)=\(Int(r.midX)),\(Int(r.midY))"
+            }
+        }
+        let fieldPart: String = "field=\(fx),\(fy)"
+        let talkPart: String = "talk=\(Int(t.midX)),\(Int(t.midY))"
+        let statusPart: String = "status=\(Int(st.minX + 40)),\(Int(st.midY))"
+        let windowPart: String = "window=\(width)x\(height)"
+        let line: String = fieldPart + " " + talkPart + " " + statusPart + " " + windowPart + keys
+        Log.agent.info("Touch targets: \(line, privacy: .public)")
     }
 
     /// CI: Kyora's own keyboard end to end — it appears for the chat field, types English and

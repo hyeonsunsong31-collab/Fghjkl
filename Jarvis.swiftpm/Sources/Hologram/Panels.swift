@@ -241,21 +241,31 @@ private struct HistoryArtifactRow: View {
     let artifact: RecordKeeper.ArtifactRecord
 
     var body: some View {
-        let fileName: String = artifact.path.components(separatedBy: "/").last ?? artifact.path
-        let size: String = ByteCountFormatter.string(fromByteCount: Int64(artifact.size), countStyle: .file)
-        return HStack {
+        HStack {
             Image(systemName: "doc.fill").foregroundStyle(Holo.cyan)
-            VStack(alignment: .leading) {
-                Text(fileName).font(.system(size: 13, design: .rounded)).foregroundStyle(.white)
-                Text("\(artifact.description) · \(size)").font(Holo.mono(9)).foregroundStyle(Holo.ice.opacity(0.6))
-            }
+            labels
             Spacer()
-            ShareLink(item: JarvisPaths.documents.appendingPathComponent(artifact.path)) {
-                Image(systemName: "square.and.arrow.up").foregroundStyle(Holo.cyan)
-            }
+            shareButton
         }
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.03)))
+    }
+
+    private var labels: some View {
+        let fileName: String = artifact.path.components(separatedBy: "/").last ?? artifact.path
+        let size: String = ByteCountFormatter.string(fromByteCount: Int64(artifact.size), countStyle: .file)
+        let detail: String = "\(artifact.description) · \(size)"
+        return VStack(alignment: .leading) {
+            Text(fileName).font(.system(size: 13, design: .rounded)).foregroundStyle(.white)
+            Text(detail).font(Holo.mono(9)).foregroundStyle(Holo.ice.opacity(0.6))
+        }
+    }
+
+    private var shareButton: some View {
+        let url: URL = JarvisPaths.documents.appendingPathComponent(artifact.path)
+        return ShareLink(item: url) {
+            Image(systemName: "square.and.arrow.up").foregroundStyle(Holo.cyan)
+        }
     }
 }
 
@@ -299,25 +309,46 @@ struct HelpPanel: View {
         ]
     }
 
+    // Small named parts: Swift Playground type-checks each expression under a tight memory limit.
     var body: some View {
-        PanelContainer(title: ko ? "도움말" : "Help", icon: "questionmark.circle", close: { jarvis.showPanel(nil) }) {
+        let title: String = ko ? "도움말" : "Help"
+        return PanelContainer(title: title, icon: "questionmark.circle", close: closePanel) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    ForEach(sections, id: \.0) { section in
-                        VStack(alignment: .leading, spacing: 4) {
-                            HUDLabel(text: section.0, color: Holo.amber, size: 10)
-                            ForEach(section.1, id: \.self) { line in
-                                Button { if line.hasPrefix("\"") { jarvis.submit(line.components(separatedBy: "\"").dropFirst().first ?? line, modality: .button) } } label: {
-                                    Text("• " + line).font(.system(size: 13, design: .rounded)).foregroundStyle(.white.opacity(0.9))
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
+                    ForEach(sections, id: \.0) { (section: (String, [String])) in
+                        sectionView(section)
                     }
                 }
             }
         }
+    }
+
+    private func closePanel() { jarvis.showPanel(nil) }
+
+    private func sectionView(_ section: (String, [String])) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HUDLabel(text: section.0, color: Holo.amber, size: 10)
+            ForEach(section.1, id: \.self) { (line: String) in
+                lineButton(line)
+            }
+        }
+    }
+
+    private func lineButton(_ line: String) -> some View {
+        Button { () -> Void in
+            tryLine(line)
+        } label: {
+            Text("• " + line).font(.system(size: 13, design: .rounded)).foregroundStyle(.white.opacity(0.9))
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// A line that starts with a quoted example runs that example.
+    private func tryLine(_ line: String) {
+        guard line.hasPrefix("\"") else { return }
+        let quoted: String = line.components(separatedBy: "\"").dropFirst().first ?? line
+        jarvis.submit(quoted, modality: .button)
     }
 }
 

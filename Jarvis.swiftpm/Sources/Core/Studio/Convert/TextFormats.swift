@@ -698,7 +698,7 @@ enum XMLFormat {
         var i = 0
         let root = XMLElementNode(name: "#document")
         var stack = [root]
-        func line() -> Int { s[0..<Swift.min(i, s.count)].filter { $0 == "\n" }.count + 1 }
+        func line() -> Int { scalarLine(s, i) }
         while i < s.count {
             if s[i] == "<" {
                 if starts(s, i, "<!--") {

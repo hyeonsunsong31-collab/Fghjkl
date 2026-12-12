@@ -48,11 +48,18 @@ extension DesignLibrary {
         k.add("door knob", "sphere", at: v3(doorX + 0.04, base + 0.1, D / 2 + 0.017), size: v3(0.016, 0.016, 0.016), color: "gold", material: "metal")
         let glass = k.color("window", "cyan")
         let requested = k.brief.counts["window"]
-        let perFloor = requested.map { Swift.max(1, ($0 + floors - 1) / floors) } ?? (floors == 1 ? 2 : 3)
+        // Typed steps (Swift Playground's type-checker memory limit).
+        let perFloor: Int
+        if let n = requested {
+            perFloor = Swift.max(1, (n + floors - 1) / floors)
+        } else {
+            perFloor = floors == 1 ? 2 : 3
+        }
         for f in 0..<floors {
             let y = base + Float(f) * floorH + floorH * 0.58
             for i in 0..<perFloor {
-                var x = -W / 2 + W * (Float(i) + 0.5) / Float(perFloor)
+                let slot: Float = W * (Float(i) + 0.5) / Float(perFloor)
+                var x: Float = -W / 2 + slot
                 if f == 0 && abs(x - doorX) < 0.13 { x += x >= doorX ? 0.12 : -0.12 }
                 guard abs(x) < W / 2 - 0.07 else { continue }
                 k.add("window frame", "cube", at: v3(x, y, D / 2 + 0.004), size: v3(0.145, 0.145, 0.008), color: trim, material: "plastic")

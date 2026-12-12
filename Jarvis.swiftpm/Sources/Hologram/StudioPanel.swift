@@ -352,26 +352,44 @@ private struct LinkCard: View {
     let link: URL
     let korean: Bool
 
+    // Small named parts: Swift Playground type-checks each expression under a tight memory limit.
     var body: some View {
         HStack(spacing: 10) {
-            if let qr = Self.qrImage(link.absoluteString) {
-                Image(uiImage: qr).interpolation(.none).resizable().frame(width: 64, height: 64)
-                    .background(Color.white).clipShape(RoundedRectangle(cornerRadius: 4))
-            }
-            VStack(alignment: .leading, spacing: 3) {
-                Text(korean ? "같은 Wi-Fi의 기기에서 열기" : "Open on any device on this Wi-Fi")
-                    .font(Holo.mono(10)).foregroundStyle(Holo.ice.opacity(0.7))
-                Link(link.absoluteString, destination: link).font(Holo.mono(11, .bold)).foregroundStyle(Holo.cyan)
-                Button {
-                    UIPasteboard.general.string = link.absoluteString
-                } label: {
-                    Label(korean ? "링크 복사" : "Copy link", systemImage: "doc.on.doc")
-                }
-                .font(Holo.mono(10)).foregroundStyle(Holo.amber).buttonStyle(.plain)
-            }
+            qrCode
+            details
         }
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.04)))
+    }
+
+    @ViewBuilder
+    private var qrCode: some View {
+        if let qr = Self.qrImage(link.absoluteString) {
+            Image(uiImage: qr).interpolation(.none).resizable().frame(width: 64, height: 64)
+                .background(Color.white).clipShape(RoundedRectangle(cornerRadius: 4))
+        }
+    }
+
+    private var details: some View {
+        let hint: String = korean ? "같은 Wi-Fi의 기기에서 열기" : "Open on any device on this Wi-Fi"
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(hint).font(Holo.mono(10)).foregroundStyle(Holo.ice.opacity(0.7))
+            Link(link.absoluteString, destination: link).font(Holo.mono(11, .bold)).foregroundStyle(Holo.cyan)
+            copyButton
+        }
+    }
+
+    private var copyButton: some View {
+        let title: String = korean ? "링크 복사" : "Copy link"
+        let text: String = link.absoluteString
+        return Button { () -> Void in
+            UIPasteboard.general.string = text
+        } label: {
+            Label(title, systemImage: "doc.on.doc")
+        }
+        .font(Holo.mono(10))
+        .foregroundStyle(Holo.amber)
+        .buttonStyle(.plain)
     }
 
     static func qrImage(_ text: String) -> UIImage? {

@@ -51,7 +51,9 @@ struct Workspace: Codable, Identifiable, Equatable {
     /// "self" (Kyora's own scripts) or "source" (Jarvis.swiftpm), else nil.
     var special: String?
 
-    var pending: [WorkRequest] { requests.filter { $0.status == .queued || $0.status == .running } }
+    var pending: [WorkRequest] {
+        requests.filter { (r: WorkRequest) -> Bool in r.status == .queued || r.status == .running }
+    }
     var latestVersion: Int { versions.last?.number ?? 0 }
 }
 
