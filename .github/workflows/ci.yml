@@ -164,6 +164,23 @@ jobs:
             -wmo -Onone -parse-as-library -module-name AppModule -typecheck $(cat ../wmo-files.txt) > ../swift6.txt 2>&1 || true
           echo "Swift 6 mode errors: $(grep -c ' error: ' ../swift6.txt)"
           grep ' error: ' ../swift6.txt | sed -E 's/^.*Sources\///' | awk -F: '{print $1}' | sort | uniq -c | sort -rn | head -40
+      - name: Swift Playground's solver memory limit (whole app, type-check at low limits)
+        if: always() && (matrix.xcode == 'newest' || matrix.xcode == '26.2')
+        working-directory: Jarvis.swiftpm
+        run: |
+          # Swift Playground's compiler extension sets a low -solver-memory-threshold: an expression
+          # whose type-checking needs more memory fails with "unable to type-check this expression
+          # in reasonable time". List what fails at each limit (in MB).
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          find Sources -name "*.swift" | sort > ../solver-files.txt
+          for MB in 16 8 4 2 1; do
+            xcrun --sdk iphoneos swiftc -target arm64-apple-ios26.0 -sdk "$SDK" -swift-version 5 -wmo \
+              -parse-as-library -module-name AppModule -typecheck \
+              -Xfrontend -solver-memory-threshold -Xfrontend $((MB * 1024 * 1024)) \
+              $(cat ../solver-files.txt) > ../solver-$MB.txt 2>&1 || true
+            echo "== limit ${MB} MB: $(grep -c 'error: the compiler is unable' ../solver-$MB.txt) expressions fail"
+            grep 'error: the compiler is unable' ../solver-$MB.txt | grep -v '^ ' | sed -E 's/^.*Sources\///; s/: error:.*//' | sort -u | head -60
+          done
       - name: Slowest expressions to type-check (risk on older compilers)
         if: always()
         working-directory: Jarvis.swiftpm
