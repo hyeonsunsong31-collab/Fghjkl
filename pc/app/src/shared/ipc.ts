@@ -190,6 +190,8 @@ export type SpaceCommand =
   | { op: 'resetCamera' }
   | { op: 'style'; style: 'auto' | 'hologram' | 'solid' }
   | { op: 'snapshot'; id: number }
+  /** The objects as a binary glTF (GLB), for the export. */
+  | { op: 'glb'; id: number }
   /** The projection rises out of the wallpaper's core (from where it is on the screen, CSS px of this page), or sinks back into it. */
   | { op: 'enter'; from?: { x: number; y: number } }
   | { op: 'exit'; to?: { x: number; y: number } }
@@ -207,6 +209,7 @@ export type SpaceAct =
 export type SpaceReport =
   | { azimuth: number }
   | { snapshot: number; dataURL: string | null }
+  | { glb: number; base64: string | null }
   /** Where the page takes the pointer: a coarse grid of cells (1 = take), row by row. */
   | { mask: { cols: number; rows: number; cells: string } }
   | { entered: boolean }

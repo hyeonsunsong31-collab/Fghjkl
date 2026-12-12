@@ -39,6 +39,8 @@ export interface SceneView {
   snapshot(): Promise<Buffer | null>;
   /** Where the camera looks from (radians about the vertical axis): moves are camera-relative. */
   readonly azimuth: number;
+  /** The objects as a binary glTF (GLB), or null when the space is not on screen. */
+  glb?(): Promise<Buffer | null>;
 }
 
 interface SceneChange { ok: boolean; ids: string[]; count: number; document: SceneDocumentJSON }
@@ -235,6 +237,14 @@ export class SceneController {
     } catch (e: any) {
       Log.space.error(`OBJ export failed: ${e?.message ?? e}`);
       return [];
+    }
+    // GLB (the PC's counterpart of the iPad's USDZ): while the space is on screen, with its real materials.
+    const glb = await this.view?.glb?.().catch(() => null);
+    if (glb) {
+      const file = path.join(JarvisPaths.exports, `${baseName}-${stamp}.glb`);
+      const fs = await import('node:fs');
+      fs.writeFileSync(file, glb);
+      written.push(file);
     }
     const json = path.join(JarvisPaths.exports, `${baseName}-${stamp}.jarvis.json`);
     try {

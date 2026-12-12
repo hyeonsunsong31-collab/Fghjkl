@@ -7,6 +7,7 @@
 // Q/E to turn the selection, a click to select, a double click to focus, the right button for the menu.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import type { MeshBuffers, SceneDocumentJSON, SceneObjectJSON, Vec3 } from '../../shared/space';
 import { BACKGROUND, GRID, isSolid, lineMaterial, paletteColor, partMaterial, type RenderStyle } from './palette';
 import { textGeometry } from './text3d';
@@ -536,6 +537,17 @@ export class SpaceEngine {
 
   /** Draw now (the particles and a snapshot ask for a frame). */
   invalidate() { this.dirty = true; }
+
+  /** The objects as a binary glTF (GLB, base64), with their real materials and placement. */
+  async exportGLB(): Promise<string | null> {
+    try {
+      const glb = await new GLTFExporter().parseAsync(this.root, { binary: true }) as ArrayBuffer;
+      let s = '';
+      const bytes = new Uint8Array(glb);
+      for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return btoa(s);
+    } catch { return null; }
+  }
 
   /** The space as a PNG data URL (the wallpaper), drawn on the HUD's background colour. */
   snapshot(): string {

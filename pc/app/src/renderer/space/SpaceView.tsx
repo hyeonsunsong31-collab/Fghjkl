@@ -102,6 +102,7 @@ export function SpaceView({ mode, showDeck }: { mode: 'overlay' | 'pinned'; show
         case 'resetCamera': engine.resetCamera(); break;
         case 'style': engine.setStyle(cmd.style); setStyle(cmd.style); break;
         case 'snapshot': window.kyora.space.report({ snapshot: cmd.id, dataURL: engine.snapshot() }); break;
+        case 'glb': void engine.exportGLB().then((base64) => window.kyora.space.report({ glb: cmd.id, base64 })); break;
         case 'enter': particles.enter(cmd.from).then(() => window.kyora.space.report({ entered: true })); break;
         case 'exit': particles.exit(cmd.to).then(() => window.kyora.space.report({ exited: true })); break;
         default: break;

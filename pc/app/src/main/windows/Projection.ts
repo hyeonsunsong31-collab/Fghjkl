@@ -37,6 +37,7 @@ export class ProjectionHost implements SceneView {
   private takes = false;
   private pointerTimer?: NodeJS.Timeout;
   private snapshots = new Map<number, (dataURL: string | null) => void>();
+  private glbs = new Map<number, (base64: string | null) => void>();
   private nextSnapshot = 1;
   private exitTimer?: NodeJS.Timeout;
   azimuth = 0;
@@ -59,6 +60,7 @@ export class ProjectionHost implements SceneView {
       if (e.sender !== this.target()) return;
       if ('azimuth' in r) this.azimuth = r.azimuth;
       else if ('snapshot' in r) { this.snapshots.get(r.snapshot)?.(r.dataURL); this.snapshots.delete(r.snapshot); }
+      else if ('glb' in r) { this.glbs.get(r.glb)?.(r.base64); this.glbs.delete(r.glb); }
       else if ('mask' in r) this.mask = r.mask;
       else if ('ready' in r) this.pageReady();
       else if ('exited' in r) this.finishExit();
@@ -242,6 +244,18 @@ export class ProjectionHost implements SceneView {
     });
     const m = url ? /^data:image\/png;base64,(.+)$/.exec(url) : null;
     return m ? Buffer.from(m[1], 'base64') : null;
+  }
+
+  /** The objects as a binary glTF, drawn by the space's page (null while it is not showing). */
+  async glb(): Promise<Buffer | null> {
+    if (!this.ready) return null;
+    const id = this.nextSnapshot++;
+    const b64 = await new Promise<string | null>((resolve) => {
+      this.glbs.set(id, resolve);
+      this.sendCommand({ op: 'glb', id });
+      setTimeout(() => { if (this.glbs.delete(id)) resolve(null); }, 15_000);
+    });
+    return b64 ? Buffer.from(b64, 'base64') : null;
   }
 
   // MARK: The page's requests --------------------------------------------------------------------------
