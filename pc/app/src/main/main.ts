@@ -17,6 +17,7 @@ import { serveRecords } from './memory/recordsIPC';
 import { serveSettings } from './support/settingsIPC';
 import { keyboardMode, serveInputCheck } from './support/inputCheckIPC';
 import { FloatingWindows } from './windows/FloatingWindows';
+import { serveBrowser } from './tools/browserIPC';
 import { hasNvidiaGPU, ModelManager } from './runtime/ModelManager';
 import { FirstBoot, type Manifest } from './setup/FirstBoot';
 import { PerformanceProfile } from './support/PerformanceProfile';
@@ -263,6 +264,7 @@ async function start() {
   if (process.env.KYORA_TEST_HOOKS === '1') (globalThis as any).__kyora = { c, desk, records };
   await desk.createHud();
   if (!smoke && !talkCheck) installShell(c, desk);
+  serveBrowser(c, desk);
   // The wake button and the hologram tile over other apps (only while the HUD is in the desktop).
   if (!smoke && !talkCheck) floating = new FloatingWindows(c, desk);
   app.on('before-quit', () => { desk.quitting = true; });

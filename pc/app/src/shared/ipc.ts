@@ -54,6 +54,12 @@ export const IPC = {
   brain: 'kyora:brain',
   /** renderer → main (invoke): the input check's live values and its actions (InputCheckRequest → InputCheckInfo). */
   inputCheck: 'kyora:input-check',
+  /** renderer → main (invoke): the browser panel's navigation (BrowserRequest → BrowserState). */
+  browser: 'kyora:browser',
+  /** HUD → main: where the browser panel shows the page (window CSS px), or null when it does not. */
+  browserRect: 'browser:rect',
+  /** main → HUD: the page's address, title and loading progress changed (BrowserState). */
+  browserState: 'browser:state',
   /** renderer → main (invoke): the Kyora keyboard's typing, through the original Hangul composer (KeyboardRequest). */
   keyboard: 'kyora:keyboard',
   /** floating window → main: the pointer is over its button (it takes clicks) or not (they pass through). */
@@ -160,6 +166,10 @@ export type InputCheckRequest =
   | { kind: 'enable'; step: string }
   | { kind: 'keyboard'; mode: 'auto' | 'always' | 'off' };
 
+/** The browser panel (BrowserPanel): the agent's page. */
+export interface BrowserState { url: string; title: string; loading: boolean; progress: number }
+export type BrowserRequest = { op: 'state' } | { op: 'go'; text: string } | { op: 'back' } | { op: 'forward' } | { op: 'reload' };
+
 /** The Kyora keyboard's requests: a key into a text, a paste, a backspace, the end of a syllable, a layout's rows, the mode. */
 export type KeyboardRequest =
   | { op: 'type'; key: string; text: string }
@@ -257,6 +267,9 @@ export interface KyoraBridge {
   keyboard(request: { op: 'end' }): Promise<void>;
   keyboard(request: { op: 'rows'; layout: 'korean' | 'english' | 'symbols'; shifted: boolean }): Promise<string[][]>;
   keyboard(request: { op: 'mode' }): Promise<'auto' | 'always' | 'off'>;
+  browser(request: BrowserRequest): Promise<BrowserState>;
+  browserRect(rect: { x: number; y: number; width: number; height: number } | null): void;
+  onBrowserState(listener: (state: BrowserState) => void): () => void;
   /** The floating windows (the wake button, the hologram tile). */
   float: {
     hit(inside: boolean): void;

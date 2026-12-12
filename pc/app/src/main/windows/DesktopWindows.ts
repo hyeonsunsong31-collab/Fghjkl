@@ -36,6 +36,10 @@ export class DesktopWindows {
   /** The HUD's scale (CSS px to screen px): the floating windows draw at the same size. */
   get scale(): number { return this.zoom; }
   get workArea(): Rectangle { return (this.display ?? screen.getPrimaryDisplay()).workArea; }
+  /** Pages shown inside the HUD as native views (the browser panel's): the desktop's mouse reaches them too. */
+  childViews: () => { contents: Electron.WebContents; bounds: Rectangle }[] = () => [];
+  /** The view a mouse button went down on keeps the pointer until it comes up (a drag, a selection). */
+  private mouseTarget: { contents: Electron.WebContents; bounds: Rectangle } | null = null;
   /** Windows beside the HUD that also receive the controller's state (the floating ones). */
   extraWindows: () => BrowserWindow[] = () => [];
   private display!: Display;
@@ -379,8 +383,17 @@ export class DesktopWindows {
     if (this.hud.isDestroyed()) return;
     const dip = process.platform === 'win32' ? screen.screenToDipPoint({ x: m.x, y: m.y }) : { x: m.x, y: m.y };
     const b = this.hud.getContentBounds();
-    const x = Math.round(dip.x - b.x), y = Math.round(dip.y - b.y);
-    const wc = this.hud.webContents;
+    let x = Math.round(dip.x - b.x), y = Math.round(dip.y - b.y);
+    let wc = this.hud.webContents;
+    const inside = (r: Rectangle) => x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height;
+    const view = this.mouseTarget ?? this.childViews().find((v) => !v.contents.isDestroyed() && inside(v.bounds)) ?? null;
+    if (m.kind === 'down') this.mouseTarget = view;
+    if (m.kind === 'up') this.mouseTarget = null;
+    if (view && !view.contents.isDestroyed()) {
+      wc = view.contents;
+      x -= view.bounds.x;
+      y -= view.bounds.y;
+    }
     switch (m.kind) {
       case 'move': wc.sendInputEvent({ type: 'mouseMove', x, y }); break;
       case 'leave': wc.sendInputEvent({ type: 'mouseLeave', x, y }); break;

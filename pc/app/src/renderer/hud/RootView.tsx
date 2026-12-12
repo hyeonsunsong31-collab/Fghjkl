@@ -16,6 +16,7 @@ import { HistoryPanel } from '../panels/HistoryPanel';
 import { HelpPanel } from '../panels/HelpPanel';
 import { SettingsPanel } from '../panels/SettingsPanel';
 import { BrainPanel } from '../panels/BrainPanel';
+import { BrowserPanel } from '../panels/BrowserPanel';
 import { InputCheck } from '../panels/InputCheck';
 import { KeyboardRouter, useKeyboard } from '../keyboard/KeyboardRouter';
 import { KyoraKeyboard, keyboardHeight } from '../keyboard/KyoraKeyboard';
@@ -70,6 +71,7 @@ function PanelView({ panel }: { panel: string }) {
     case 'help': return <HelpPanel />;
     case 'settings': return <SettingsPanel />;
     case 'brain': return <BrainPanel />;
+    case 'browser': return <BrowserPanel />;
     default: return <ComingPanel panel={panel} />;
   }
 }

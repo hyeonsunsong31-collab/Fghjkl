@@ -28,6 +28,9 @@ const bridge: KyoraBridge = {
   brain: ((request: unknown) => ipcRenderer.invoke(IPC.brain, request)) as KyoraBridge['brain'],
   inputCheck: (request) => ipcRenderer.invoke(IPC.inputCheck, request),
   keyboard: ((request: unknown) => ipcRenderer.invoke(IPC.keyboard, request)) as KyoraBridge['keyboard'],
+  browser: (request) => ipcRenderer.invoke(IPC.browser, request),
+  browserRect: (rect) => ipcRenderer.send(IPC.browserRect, rect),
+  onBrowserState: (listener) => subscribe(IPC.browserState, listener),
   float: {
     hit: (inside) => ipcRenderer.send(IPC.floatHit, { inside }),
     drag: (phase, dx, dy) => ipcRenderer.send(IPC.floatDrag, { phase, dx, dy }),
