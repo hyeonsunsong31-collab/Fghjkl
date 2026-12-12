@@ -52,6 +52,8 @@ export const IPC = {
   settings: 'kyora:settings',
   /** renderer → main (invoke): the brain panel's point cloud ('cloud') or the brain's numbers ('stats'). */
   brain: 'kyora:brain',
+  /** renderer → main (invoke): the input check's live values and its actions (InputCheckRequest → InputCheckInfo). */
+  inputCheck: 'kyora:input-check',
 } as const;
 
 /** The HUD's layout: the work area inside the window (the taskbar's side is inset). */
@@ -128,6 +130,27 @@ export interface LatticeTick {
   spikes: number; synapticEvents: number; activity: Record<string, number>; events: number; milliseconds: number;
   hits?: number[]; spikePositions?: number[];
 }
+
+/** What the input check shows (Hologram/InputCheckView.swift): one value per row, the latest events. */
+export interface InputCheckInfo {
+  build: string;
+  rows: { key: string; ko: string; en: string; value: string }[];
+  events: { stamp: string; text: string }[];
+  startup: { previousFailure: string | null; disabled: string[] };
+  /** The Kyora keyboard: 'auto' (when the system keyboard can't be used), 'always' or 'off'. */
+  keyboardMode: 'auto' | 'always' | 'off';
+  copied: boolean;
+}
+
+export type InputCheckRequest =
+  | { kind: 'get' }
+  | { kind: 'send'; text: string }
+  | { kind: 'listen' }
+  | { kind: 'switchRecogniser' }
+  | { kind: 'copy' }
+  | { kind: 'privacy' }
+  | { kind: 'enable'; step: string }
+  | { kind: 'keyboard'; mode: 'auto' | 'always' | 'off' };
 
 /** One measurement of the coding benchmark (Studio/CodingStats.swift). */
 export interface CodingRun {
@@ -212,6 +235,7 @@ export interface KyoraBridge {
   settings(request: SettingsRequest): Promise<SettingsInfo>;
   brain(request: { kind: 'cloud' }): Promise<BrainCloudInfo>;
   brain(request: { kind: 'stats' }): Promise<BrainNumbers | null>;
+  inputCheck(request: InputCheckRequest): Promise<InputCheckInfo>;
   /** The screen-check marker (shown for a moment while Kyora attaches to the desktop). */
   onProbe(listener: (state: ProbeState) => void): () => void;
   overlay: {

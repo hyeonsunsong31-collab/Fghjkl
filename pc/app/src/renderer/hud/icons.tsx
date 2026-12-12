@@ -2,7 +2,7 @@
 // circle symbols (a cut-out glyph in a filled disc, as SF draws them).
 import type { CSSProperties, ReactNode } from 'react';
 import {
-  AudioLines, BadgeCheck, Box, Brain, Camera, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleDashed, CircleHelp, ClipboardPaste, Copy,
+  ArrowLeftRight, AudioLines, BadgeCheck, Box, Brain, Camera, Cog, Files, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleDashed, CircleHelp, ClipboardPaste, Copy,
   Ear, Eye, EyeOff, File, FilePlus, Film, Globe, Hammer, History, Hourglass, Images, Keyboard, Lightbulb, ListChecks,
   MessageSquareText, Mic, MicOff, Monitor, MonitorX, Moon, Music, Paperclip, Pause, Play, Power, RotateCw, Settings, Share,
   SkipForward, Sparkles, SquareArrowOutUpRight, Stethoscope, Timer, TriangleAlert, Volume2, VolumeX, X, type LucideIcon,
@@ -66,6 +66,9 @@ const OUTLINE: Record<string, { icon: LucideIcon; fill?: boolean }> = {
   'text.badge.star': { icon: Sparkles },
   'gearshape.fill': { icon: Settings },
   'brain.head.profile': { icon: Brain },
+  'arrow.left.arrow.right': { icon: ArrowLeftRight },
+  'doc.on.doc': { icon: Files },
+  'gearshape': { icon: Cog },
   'checkmark.seal.fill': { icon: BadgeCheck },
   'exclamationmark.triangle': { icon: TriangleAlert },
 };

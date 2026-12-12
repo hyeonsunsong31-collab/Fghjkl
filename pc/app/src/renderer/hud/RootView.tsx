@@ -16,6 +16,7 @@ import { HistoryPanel } from '../panels/HistoryPanel';
 import { HelpPanel } from '../panels/HelpPanel';
 import { SettingsPanel } from '../panels/SettingsPanel';
 import { BrainPanel } from '../panels/BrainPanel';
+import { InputCheck } from '../panels/InputCheck';
 import { StatusBar } from './StatusBar';
 import { TurnCards } from './TurnCards';
 
@@ -122,6 +123,7 @@ export function RootView() {
   const wide = width > 760;
   const s = useKyoraShallow((x) => ({
     spaceOpen: x.spaceOpen, typing: x.typing, awake: x.phase !== 'asleep', ko: x.currentLanguage === 'ko', panel: x.activePanel,
+    inputCheck: x.showInputCheck,
   }));
 
   let middle: ReactNode;
@@ -174,6 +176,7 @@ export function RootView() {
           </div>
         </div>
         <EmergencyWakeLayer bottom={wide ? 116 : 160} />
+        {s.inputCheck && <InputCheck />}
         <ProbeMarker />
         {s.panel && (
           <div style={{

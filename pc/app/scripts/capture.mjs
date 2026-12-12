@@ -133,4 +133,5 @@ await session('panels', {}, [
   ['15-settings-scrolled', null, 1200, (page) => page.locator('.panel-enter .holo-scroll').first().evaluate((el) => { el.scrollTop = el.scrollHeight; })],
   ['16-setup-guide', null, 1200, (page) => page.getByText(/setup guide|설정 가이드/).first().click()],
   ['17-brain', `k.c.showPanel('brain');`, 3000],
+  ['18-input-check', `k.c.showPanel(null); k.c.showInputCheck = true;`, 2500],
 ]);

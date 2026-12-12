@@ -15,6 +15,7 @@ import type { DetectedLanguage } from '../shared/types';
 import { RecordKeeper } from './memory/RecordKeeper';
 import { serveRecords } from './memory/recordsIPC';
 import { serveSettings } from './support/settingsIPC';
+import { serveInputCheck } from './support/inputCheckIPC';
 import { hasNvidiaGPU, ModelManager } from './runtime/ModelManager';
 import { FirstBoot, type Manifest } from './setup/FirstBoot';
 import { PerformanceProfile } from './support/PerformanceProfile';
@@ -227,6 +228,8 @@ async function start() {
   ipcMain.handle(IPC.state, () => c.snapshot());
   ipcMain.handle(IPC.act, (_e, request: { name: ActionName; args: unknown[] }) => act(c, request.name, request.args ?? []));
   serveSettings({ c, runtime, kokoro, systemVoice, idle: () => !c.busy && (c.phase === 'listening' || c.phase === 'asleep') });
+  const inputCheck = serveInputCheck(c, runtime, api);
+  c.on('state', (patch) => { if (patch.showInputCheck === true) inputCheck.opened(); });
   // The brain panel: the cloud is computed once by the core (the original's geometry) and kept.
   let cloud: ReturnType<typeof api.brainCloud> | undefined;
   ipcMain.handle(IPC.brain, async (_e, r: { kind: 'cloud' | 'stats' }) => {
