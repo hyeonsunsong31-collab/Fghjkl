@@ -43,7 +43,9 @@ struct Workflow: Codable, Identifiable, Equatable {
     var isFinished: Bool { [.succeeded, .failed, .cancelled].contains(status) }
     var progress: Double {
         guard !steps.isEmpty else { return 1 }
-        return Double(steps.filter { $0.status == .succeeded || $0.status == .skipped }.count) / Double(steps.count)
+        var done: Int = 0
+        for step in steps where step.status == .succeeded || step.status == .skipped { done += 1 }
+        return Double(done) / Double(steps.count)
     }
 
     mutating func start(step i: Int, at date: Date = Date()) {

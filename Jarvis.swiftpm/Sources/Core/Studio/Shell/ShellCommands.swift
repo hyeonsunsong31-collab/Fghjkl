@@ -148,10 +148,19 @@ extension Shell {
         }
     }
 
+    /// Does a help line's usage name this topic?
+    private static func helpMatches(_ usage: String, _ topic: String) -> Bool {
+        let firstWord: String = usage.split(separator: " ").first.map { (w: Substring) -> String in String(w) } ?? ""
+        let name: String = firstWord.trimmingCharacters(in: CharacterSet(charactersIn: ","))
+        if name == topic { return true }
+        if usage.contains(topic + " ") { return true }
+        return usage.hasPrefix(topic)
+    }
+
     private func help(_ args: [String]) -> ShellOutput {
         if let topic = args.first {
             for group in Self.commandHelp {
-                for (usage, what) in group.commands where usage.split(separator: " ").first.map(String.init)?.trimmingCharacters(in: CharacterSet(charactersIn: ",")) == topic || usage.contains(topic + " ") || usage.hasPrefix(topic) {
+                for (usage, what) in group.commands where Self.helpMatches(usage, topic) {
                     return .ok("\(usage)\n  \(what)")
                 }
             }

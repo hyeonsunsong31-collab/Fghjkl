@@ -341,20 +341,26 @@ private struct StudioTerminal: View {
 
     // Small pieces keep the type checker fast (Swift Playground compiles on the iPad).
     private var transcript: some View {
-        ScrollViewReader { proxy in
+        ScrollViewReader { (proxy: ScrollViewProxy) in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(studio.lines) { line in
-                        TerminalLineView(line: line).id(line.id)
-                    }
-                }
-                .padding(8)
+                transcriptLines.padding(8)
             }
             .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.45)))
-            .onChange(of: studio.lines.count) {
-                if let last = studio.lines.last { proxy.scrollTo(last.id, anchor: .bottom) }
+            .onChange(of: studio.lines.count) { scrollToLast(proxy) }
+        }
+    }
+
+    private var transcriptLines: some View {
+        LazyVStack(alignment: .leading, spacing: 2) {
+            ForEach(studio.lines) { line in
+                TerminalLineView(line: line).id(line.id)
             }
         }
+    }
+
+    private func scrollToLast(_ proxy: ScrollViewProxy) {
+        guard let last = studio.lines.last else { return }
+        proxy.scrollTo(last.id, anchor: .bottom)
     }
 
     private var prompt: some View {

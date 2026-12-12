@@ -587,7 +587,13 @@ enum TOMLFormat {
         case .null: return "\"\""
         case .string(let s): return JSONWriter.escape(s)
         case .array(let a): return "[" + a.map(inline).joined(separator: ", ") + "]"
-        case .object(let pairs): return "{ " + pairs.map { key($0.key) + " = " + inline($0.value) }.joined(separator: ", ") + " }"
+        case .object(let pairs):
+            let items: [String] = pairs.map { (pair) -> String in
+                let k: String = key(pair.key)
+                let v: String = inline(pair.value)
+                return k + " = " + v
+            }
+            return "{ " + items.joined(separator: ", ") + " }"
         default: return v.scalarText
         }
     }

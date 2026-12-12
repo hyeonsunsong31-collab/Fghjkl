@@ -202,47 +202,46 @@ struct PixelImage: Equatable {
         let sx1: Int = Swift.min(sw, (dstW - x + s - 1) / s)
         let sy1: Int = Swift.min(sh, (dstH - y + s - 1) / s)
         guard sx1 > sx0, sy1 > sy0 else { return }
-        src.rgba.withUnsafeBufferPointer { (sp: UnsafeBufferPointer<UInt8>) in
-            rgba.withUnsafeMutableBufferPointer { (dp: inout UnsafeMutableBufferPointer<UInt8>) in
-                for sy in sy0..<sy1 {
-                    for sx in sx0..<sx1 {
-                        let si: Int = (sy * sw + sx) * 4
-                        var a: Int = Int(sp[si + 3])
-                        if a == 0 { continue }
-                        a = a * op / 255
-                        var r: Int = Int(sp[si])
-                        var g: Int = Int(sp[si + 1])
-                        var b: Int = Int(sp[si + 2])
-                        if let t = tb, tk > 0 {
-                            r = (r * (255 - tk) + Int(t.0) * tk) / 255
-                            g = (g * (255 - tk) + Int(t.1) * tk) / 255
-                            b = (b * (255 - tk) + Int(t.2) * tk) / 255
-                        }
-                        let ia: Int = 255 - a
-                        for oy in 0..<s {
-                            let dy: Int = y + sy * s + oy
-                            if dy < 0 || dy >= dstH { continue }
-                            for ox in 0..<s {
-                                let dx: Int = x + sx * s + ox
-                                if dx < 0 || dx >= dstW { continue }
-                                let di: Int = (dy * dstW + dx) * 4
-                                if a == 255 {
-                                    dp[di] = UInt8(r)
-                                    dp[di + 1] = UInt8(g)
-                                    dp[di + 2] = UInt8(b)
-                                    dp[di + 3] = 255
-                                } else {
-                                    dp[di] = rasterBlend(r, Int(dp[di]), a, ia)
-                                    dp[di + 1] = rasterBlend(g, Int(dp[di + 1]), a, ia)
-                                    dp[di + 2] = rasterBlend(b, Int(dp[di + 2]), a, ia)
-                                    dp[di + 3] = rasterAlpha(a, Int(dp[di + 3]), ia)
-                                }
+        func blitRows(_ sp: UnsafeBufferPointer<UInt8>, _ dp: inout UnsafeMutableBufferPointer<UInt8>) {
+            for sy in sy0..<sy1 {
+                for sx in sx0..<sx1 {
+                    let si: Int = (sy * sw + sx) * 4
+                    var a: Int = Int(sp[si + 3])
+                    if a == 0 { continue }
+                    a = a * op / 255
+                    var r: Int = Int(sp[si])
+                    var g: Int = Int(sp[si + 1])
+                    var b: Int = Int(sp[si + 2])
+                    if let t = tb, tk > 0 {
+                        r = (r * (255 - tk) + Int(t.0) * tk) / 255
+                        g = (g * (255 - tk) + Int(t.1) * tk) / 255
+                        b = (b * (255 - tk) + Int(t.2) * tk) / 255
+                    }
+                    let ia: Int = 255 - a
+                    for oy in 0..<s {
+                        let dy: Int = y + sy * s + oy
+                        if dy < 0 || dy >= dstH { continue }
+                        for ox in 0..<s {
+                            let dx: Int = x + sx * s + ox
+                            if dx < 0 || dx >= dstW { continue }
+                            let di: Int = (dy * dstW + dx) * 4
+                            if a == 255 {
+                                dp[di] = UInt8(r)
+                                dp[di + 1] = UInt8(g)
+                                dp[di + 2] = UInt8(b)
+                                dp[di + 3] = 255
+                            } else {
+                                dp[di] = rasterBlend(r, Int(dp[di]), a, ia)
+                                dp[di + 1] = rasterBlend(g, Int(dp[di + 1]), a, ia)
+                                dp[di + 2] = rasterBlend(b, Int(dp[di + 2]), a, ia)
+                                dp[di + 3] = rasterAlpha(a, Int(dp[di + 3]), ia)
                             }
                         }
                     }
                 }
             }
         }
+        src.rgba.withUnsafeBufferPointer { (sp: UnsafeBufferPointer<UInt8>) -> Void in rgba.withUnsafeMutableBufferPointer { (dp: inout UnsafeMutableBufferPointer<UInt8>) -> Void in blitRows(sp, &dp) } }
     }
 
     /// Nearest-neighbour enlargement (crisp pixel art).
@@ -292,7 +291,7 @@ struct PixelImage: Equatable {
         let g: Int = Int(b.1) * k
         let bl: Int = Int(b.2) * k
         let ik: Int = 256 - k
-        rgba.withUnsafeMutableBufferPointer { (buf: inout UnsafeMutableBufferPointer<UInt8>) in
+        func washRows(_ buf: inout UnsafeMutableBufferPointer<UInt8>) {
             var i = 0
             let n: Int = buf.count
             while i < n {
@@ -302,6 +301,7 @@ struct PixelImage: Equatable {
                 i += 4
             }
         }
+        rgba.withUnsafeMutableBufferPointer { (buf: inout UnsafeMutableBufferPointer<UInt8>) -> Void in washRows(&buf) }
     }
 
     /// Makes every pixel opaque over `background` (for encoding).

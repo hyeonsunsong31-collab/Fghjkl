@@ -583,7 +583,7 @@ final class PixelRenderer {
         let texels: Int = Swift.max(tile.rgba.count / 4, 1)
         avg = (avg.0 / texels, avg.1 / texels, avg.2 / texels)
         let lavaGlow: Double = 0.6 + 0.4 * sin(time * 2.2)
-        tile.rgba.withUnsafeBufferPointer { (tp: UnsafeBufferPointer<UInt8>) in
+        func groundRows(_ tp: UnsafeBufferPointer<UInt8>) {
             for y in startRow..<height {
                 guard let depth = cam.groundDepth(row: Double(y) + 0.5) else { continue }
                 let z: Double = cam.eye.z - depth
@@ -645,6 +645,7 @@ final class PixelRenderer {
                 }
             }
         }
+        tile.rgba.withUnsafeBufferPointer { (tp: UnsafeBufferPointer<UInt8>) -> Void in groundRows(tp) }
         // A bright rim along the horizon for depth.
         if startRow < height && fogDensity > 0 {
             img.fillRect(0, startRow, width, 1, fog.withAlpha(0.5))
@@ -730,7 +731,8 @@ final class PixelRenderer {
                 let x: Double = (Double(c) + VideoRandom.hash(c, row * 13 + 4, seed)) * cell
                 let z: Double = (frame.lead?.pose.position.z ?? 0) + zBand
                 if z > cam.eye.z - 0.5 { continue }
-                let propSeed: UInt64 = UInt64(abs(c) * 7 + row)
+                let seedValue: Int = abs(c) * 7 + row
+                let propSeed: UInt64 = UInt64(seedValue)
                 out.append(Prop(sprite: choice.0, position: P3(x, 0, z), color: choice.2, size: choice.1, seed: propSeed))
             }
         }

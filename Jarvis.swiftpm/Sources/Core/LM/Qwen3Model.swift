@@ -118,30 +118,33 @@ struct LinearWeights {
             let mask = UInt32((1 << bits) - 1)
             let wordsPerGroup = groupSize / perWord
             let wpr = wordsPerRow, gpr = groupsPerRow, bitsLocal = bits
-            scales.withUnsafeBufferPointer { sc in
-                biases.withUnsafeBufferPointer { bi in
-                    groupSums.withUnsafeBufferPointer { gs in
-                        DispatchQueue.concurrentPerform(iterations: chunks) { c in
-                            let start = c * chunk, end = min(rows, start + chunk)
-                            for r in start..<end {
-                                let row = packed + r * wpr
-                                var acc: Float = 0
-                                for g in 0..<gpr {
-                                    var dot: Float = 0
-                                    var xi = g * groupSize
-                                    for w in 0..<wordsPerGroup {
-                                        var word = row[g * wordsPerGroup + w]
-                                        for _ in 0..<perWord {
-                                            dot += Float(word & mask) * x[xi]
-                                            word >>= UInt32(bitsLocal)
-                                            xi += 1
-                                        }
-                                    }
-                                    acc += sc[r * gpr + g] * dot + bi[r * gpr + g] * gs[g]
-                                }
-                                y[r] = acc
+            // The per-chunk work is a function of its own (a closure this long was one expression
+            // for the type checker, too big for Swift Playground's limit).
+            func rowsOfChunk(_ sc: UnsafeBufferPointer<Float>, _ bi: UnsafeBufferPointer<Float>, _ gs: UnsafeBufferPointer<Float>, _ c: Int) {
+                let start = c * chunk, end = min(rows, start + chunk)
+                for r in start..<end {
+                    let row = packed + r * wpr
+                    var acc: Float = 0
+                    for g in 0..<gpr {
+                        var dot: Float = 0
+                        var xi = g * groupSize
+                        for w in 0..<wordsPerGroup {
+                            var word = row[g * wordsPerGroup + w]
+                            for _ in 0..<perWord {
+                                dot += Float(word & mask) * x[xi]
+                                word >>= UInt32(bitsLocal)
+                                xi += 1
                             }
                         }
+                        acc += sc[r * gpr + g] * dot + bi[r * gpr + g] * gs[g]
+                    }
+                    y[r] = acc
+                }
+            }
+            scales.withUnsafeBufferPointer { (sc: UnsafeBufferPointer<Float>) -> Void in
+                biases.withUnsafeBufferPointer { (bi: UnsafeBufferPointer<Float>) -> Void in
+                    groupSums.withUnsafeBufferPointer { (gs: UnsafeBufferPointer<Float>) -> Void in
+                        DispatchQueue.concurrentPerform(iterations: chunks) { (c: Int) -> Void in rowsOfChunk(sc, bi, gs, c) }
                     }
                 }
             }

@@ -142,7 +142,9 @@ enum Persona {
         case .scaleObject:
             let f = Double(p["factor"] ?? "1.5") ?? 1.5
             return ko ? (f >= 1 ? "크기를 \(String(format: "%.1f", f))배로 키웠습니다." : "크기를 줄였습니다.") : (f >= 1 ? "Scaled up by a factor of \(String(format: "%.1f", f)), sir." : "Scaled down, sir.")
-        case .rotateObject: return ko ? "\(p["degrees"].map { String(Int(Double($0) ?? 45)) } ?? "45")도 회전했습니다." : "Rotated \(p["degrees"].map { String(Int(Double($0) ?? 45)) } ?? "45") degrees, sir."
+        case .rotateObject:
+            let degreesText: String = p["degrees"].flatMap { (v: String) -> String? in Double(v).map { (d: Double) -> String in String(Int(d)) } } ?? "45"
+            return ko ? degreesText + "도 회전했습니다." : "Rotated " + degreesText + " degrees, sir."
         case .colorObject: return ko ? "\(colorName(p["color"] ?? "", .korean))으로 바꿨습니다." : "Now in \(colorName(p["color"] ?? "", .english)), sir."
         case .undo: return ko ? "되돌렸습니다." : "Undone, sir."
         case .redo: return ko ? "다시 실행했습니다." : "Redone, sir."

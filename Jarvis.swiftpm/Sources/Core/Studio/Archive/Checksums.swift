@@ -14,11 +14,10 @@ enum CRC32 {
     /// Continue a running CRC (pass the previous result; start with 0).
     static func update(_ crc: UInt32, _ bytes: ArraySlice<UInt8>) -> UInt32 {
         var c = ~crc
-        bytes.withUnsafeBufferPointer { (buf: UnsafeBufferPointer<UInt8>) in
-            table.withUnsafeBufferPointer { (t: UnsafeBufferPointer<UInt32>) in
-                for b in buf { c = t[Int((c ^ UInt32(b)) & 0xFF)] ^ (c >> 8) }
-            }
+        func crcBytes(_ buf: UnsafeBufferPointer<UInt8>, _ t: UnsafeBufferPointer<UInt32>) {
+            for b in buf { c = t[Int((c ^ UInt32(b)) & 0xFF)] ^ (c >> 8) }
         }
+        bytes.withUnsafeBufferPointer { (buf: UnsafeBufferPointer<UInt8>) -> Void in table.withUnsafeBufferPointer { (t: UnsafeBufferPointer<UInt32>) -> Void in crcBytes(buf, t) } }
         return ~c
     }
 }

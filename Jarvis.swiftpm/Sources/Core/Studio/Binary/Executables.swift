@@ -212,7 +212,9 @@ struct PEInfo {
         if !imports.isEmpty {
             lines.append("Imports (\(imports.count) DLLs):")
             for (dll, fns) in imports.prefix(24) {
-                lines.append("  \(dll): " + fns.prefix(12).joined(separator: ", ") + (fns.count > 12 ? " … (+\(fns.count - 12))" : ""))
+                let shown: String = fns.prefix(12).joined(separator: ", ")
+                let more: String = fns.count > 12 ? " … (+\(fns.count - 12))" : ""
+                lines.append("  \(dll): " + shown + more)
             }
         }
         if !exports.isEmpty { lines.append("Exports: " + exports.prefix(20).joined(separator: ", ") + (exports.count > 20 ? " …" : "")) }

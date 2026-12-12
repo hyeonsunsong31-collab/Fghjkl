@@ -298,27 +298,26 @@ enum FlatRaster {
         let h: Int = big.height / k
         var out = PixelImage(width: w, height: h)
         let n: Int = k * k
-        big.rgba.withUnsafeBufferPointer { (src: UnsafeBufferPointer<UInt8>) in
-            out.rgba.withUnsafeMutableBufferPointer { (dst: inout UnsafeMutableBufferPointer<UInt8>) in
-                for y in 0..<h {
-                    for x in 0..<w {
-                        var r = 0, g = 0, b = 0, a = 0
-                        for sy in 0..<k {
-                            var i: Int = ((y * k + sy) * big.width + x * k) * 4
-                            for _ in 0..<k {
-                                r += Int(src[i]); g += Int(src[i + 1]); b += Int(src[i + 2]); a += Int(src[i + 3])
-                                i += 4
-                            }
+        func downsampleRows(_ src: UnsafeBufferPointer<UInt8>, _ dst: inout UnsafeMutableBufferPointer<UInt8>) {
+            for y in 0..<h {
+                for x in 0..<w {
+                    var r = 0, g = 0, b = 0, a = 0
+                    for sy in 0..<k {
+                        var i: Int = ((y * k + sy) * big.width + x * k) * 4
+                        for _ in 0..<k {
+                            r += Int(src[i]); g += Int(src[i + 1]); b += Int(src[i + 2]); a += Int(src[i + 3])
+                            i += 4
                         }
-                        let o: Int = (y * w + x) * 4
-                        dst[o] = UInt8(r / n)
-                        dst[o + 1] = UInt8(g / n)
-                        dst[o + 2] = UInt8(b / n)
-                        dst[o + 3] = UInt8(a / n)
                     }
+                    let o: Int = (y * w + x) * 4
+                    dst[o] = UInt8(r / n)
+                    dst[o + 1] = UInt8(g / n)
+                    dst[o + 2] = UInt8(b / n)
+                    dst[o + 3] = UInt8(a / n)
                 }
             }
         }
+        big.rgba.withUnsafeBufferPointer { (src: UnsafeBufferPointer<UInt8>) -> Void in out.rgba.withUnsafeMutableBufferPointer { (dst: inout UnsafeMutableBufferPointer<UInt8>) -> Void in downsampleRows(src, &dst) } }
         return out
     }
 }

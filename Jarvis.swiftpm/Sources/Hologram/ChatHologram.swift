@@ -17,24 +17,24 @@ struct ChatHologram: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     var compact = false
 
+    // The body is built from small named parts: Swift Playground's type checker has a memory
+    // limit per expression, and one long body went past it.
     var body: some View {
+        withInputs(framedChat)
+    }
+
+    private var framedChat: some View {
+        let edge: Color = Holo.green.opacity(dropTargeted ? 0.9 : 0)
+        let frame: RoundedRectangle = RoundedRectangle(cornerRadius: 14)
+        return chatStack
+            .padding(12)
+            .holoPanel()
+            .overlay(frame.strokeBorder(edge, lineWidth: 2).allowsHitTesting(false))
+    }
+
+    private var chatStack: some View {
         VStack(spacing: 8) {
-            if !compact {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 8) {
-                            ForEach(jarvis.messages.suffix(40)) { m in
-                                MessageBubble(message: m).id(m.id)
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    }
-                    .frame(maxHeight: 220)
-                    .onChange(of: jarvis.messages.last?.text) { _, _ in
-                        if let id = jarvis.messages.last?.id { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .bottom) } }
-                    }
-                }
-            }
+            if !compact { messageList }
             // Live transcript and status in their own small views, so frequent updates from the
             // recogniser don't re-render the whole chat (and the text field) each time.
             PartialTranscriptRow()
@@ -43,23 +43,54 @@ struct ChatHologram: View {
             if !jarvis.attachments.isEmpty { AttachmentChips() }
             inputBar
         }
-        .padding(12)
-        .holoPanel()
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Holo.green.opacity(dropTargeted ? 0.9 : 0), lineWidth: 2).allowsHitTesting(false))
-        // Files dropped on the chat (Files, Photos, Safari… on iPad) are attached.
-        .onDrop(of: [UTType.item], isTargeted: $dropTargeted) { providers in
-            AttachmentDrop.load(providers) { urls in jarvis.attach(urls: urls) }
-            return true
+    }
+
+    private var messageList: some View {
+        ScrollViewReader { (proxy: ScrollViewProxy) in
+            ScrollView {
+                messageRows.padding(.vertical, 4)
+            }
+            .frame(maxHeight: 220)
+            .onChange(of: jarvis.messages.last?.text) { _, _ in scrollToEnd(proxy) }
         }
-        .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [UTType.item], allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result { jarvis.attach(urls: urls) }
+    }
+
+    private var messageRows: some View {
+        LazyVStack(alignment: .leading, spacing: 8) {
+            ForEach(jarvis.messages.suffix(40)) { (m: ChatMessage) in
+                MessageBubble(message: m).id(m.id)
+            }
         }
-        .photosPicker(isPresented: $pickingPhotos, selection: $photoItems, maxSelectionCount: 10, matching: .any(of: [.images, .videos]))
-        .onChange(of: photoItems) { _, items in
-            guard !items.isEmpty else { return }
-            photoItems = []
-            Task { await AttachmentDrop.loadPhotos(items) { urls in jarvis.attach(urls: urls) } }
-        }
+    }
+
+    private func scrollToEnd(_ proxy: ScrollViewProxy) {
+        guard let id = jarvis.messages.last?.id else { return }
+        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .bottom) }
+    }
+
+    /// Files dropped on the chat (Files, Photos, Safari… on iPad) are attached; the file and
+    /// photo pickers.
+    private func withInputs<Content: View>(_ content: Content) -> some View {
+        content
+            .onDrop(of: [UTType.item], isTargeted: $dropTargeted) { providers in droppedFiles(providers) }
+            .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [UTType.item], allowsMultipleSelection: true) { result in pickedFiles(result) }
+            .photosPicker(isPresented: $pickingPhotos, selection: $photoItems, maxSelectionCount: 10, matching: .any(of: [.images, .videos]))
+            .onChange(of: photoItems) { _, items in pickedPhotos(items) }
+    }
+
+    private func droppedFiles(_ providers: [NSItemProvider]) -> Bool {
+        AttachmentDrop.load(providers) { urls in jarvis.attach(urls: urls) }
+        return true
+    }
+
+    private func pickedFiles(_ result: Result<[URL], any Error>) {
+        if case .success(let urls) = result { jarvis.attach(urls: urls) }
+    }
+
+    private func pickedPhotos(_ items: [PhotosPickerItem]) {
+        guard !items.isEmpty else { return }
+        photoItems = []
+        Task { await AttachmentDrop.loadPhotos(items) { urls in jarvis.attach(urls: urls) } }
     }
 
     /// Attach files, photos, the pasteboard or the camera's view; camera vision; screen sharing.
@@ -301,42 +332,58 @@ struct MessageBubble: View {
                 .background(Capsule().fill(Holo.cyan))
         }
     }
+    private var isUser: Bool { message.role == .user }
+    private var tint: Color { isUser ? Holo.amber : Holo.cyan }
+    private var header: String { (isUser ? "YOU · " : "KYORA · ") + message.language.rawValue }
+    private var shownText: String { message.text.isEmpty && message.isStreaming ? "…" : message.text }
+
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            if message.role == .user { Spacer(minLength: 40) }
-            VStack(alignment: message.role == .user ? .trailing : .leading, spacing: 3) {
-                HUDLabel(text: message.role == .user ? "YOU · \(message.language.rawValue)" : "KYORA · \(message.language.rawValue)",
-                         color: message.role == .user ? Holo.amber : Holo.cyan, size: 8)
-                Text(message.text.isEmpty && message.isStreaming ? "…" : message.text)
-                    .font(.system(size: 14, weight: .regular, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.95))
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 8)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill((message.role == .user ? Holo.amber : Holo.cyan).opacity(0.10))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder((message.role == .user ? Holo.amber : Holo.cyan).opacity(0.35))
-                    )
-                if !message.attachmentNames.isEmpty {
-                    HStack(spacing: 4) {
-                        ForEach(message.attachmentNames.prefix(6), id: \.self) { name in
-                            Label(name, systemImage: "paperclip")
-                                .font(Holo.mono(9))
-                                .lineLimit(1)
-                                .foregroundStyle(Holo.amber)
-                                .padding(.horizontal, 6).padding(.vertical, 3)
-                                .background(Capsule().fill(Holo.amber.opacity(0.12)))
-                        }
-                    }
-                }
-                if let link = message.link { linkButton(link) }
-            }
-            if message.role != .user { Spacer(minLength: 40) }
+            if isUser { Spacer(minLength: 40) }
+            content
+            if !isUser { Spacer(minLength: 40) }
         }
+    }
+
+    private var content: some View {
+        VStack(alignment: isUser ? .trailing : .leading, spacing: 3) {
+            HUDLabel(text: header, color: tint, size: 8)
+            bubbleText
+            if !message.attachmentNames.isEmpty { attachmentRow }
+            if let link = message.link { linkButton(link) }
+        }
+    }
+
+    private var bubbleText: some View {
+        let shape: RoundedRectangle = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let fill: Color = tint.opacity(0.10)
+        let edge: Color = tint.opacity(0.35)
+        return Text(shownText)
+            .font(.system(size: 14, weight: .regular, design: .rounded))
+            .foregroundStyle(Color.white.opacity(0.95))
+            .textSelection(.enabled)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 8)
+            .background(shape.fill(fill))
+            .overlay(shape.strokeBorder(edge))
+    }
+
+    private var attachmentRow: some View {
+        HStack(spacing: 4) {
+            ForEach(Array(message.attachmentNames.prefix(6)), id: \.self) { (name: String) in
+                attachmentChip(name)
+            }
+        }
+    }
+
+    private func attachmentChip(_ name: String) -> some View {
+        Label(name, systemImage: "paperclip")
+            .font(Holo.mono(9))
+            .lineLimit(1)
+            .foregroundStyle(Holo.amber)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(Holo.amber.opacity(0.12)))
     }
 }
 

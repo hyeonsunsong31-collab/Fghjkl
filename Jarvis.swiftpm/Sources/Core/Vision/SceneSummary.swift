@@ -168,7 +168,10 @@ struct SceneSummary: Equatable, Codable {
         case 0: return ""
         case 1: return items[0]
         case 2: return items[0] + " and " + items[1]
-        default: return items.dropLast().joined(separator: ", ") + " and " + items[items.count - 1]
+        default:
+            let head: String = items.dropLast().joined(separator: ", ")
+            let last: String = items[items.count - 1]
+            return head + " and " + last
         }
     }
 

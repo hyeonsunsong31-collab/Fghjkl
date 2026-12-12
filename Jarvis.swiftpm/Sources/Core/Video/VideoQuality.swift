@@ -162,53 +162,52 @@ enum VideoQuality {
         var gradient: Double = 0
         var gradientCount: Int = 0
         var bins = [Int](repeating: 0, count: 4096)
-        image.rgba.withUnsafeBufferPointer { (px: UnsafeBufferPointer<UInt8>) in
-            bins.withUnsafeMutableBufferPointer { (hist: inout UnsafeMutableBufferPointer<Int>) in
-                var y: Int = 0
-                while y < h {
-                    var x: Int = 0
-                    while x < w {
-                        let i: Int = (y * w + x) * 4
-                        let r: Double = Double(px[i]) / 255
-                        let g: Double = Double(px[i + 1]) / 255
-                        let b: Double = Double(px[i + 2]) / 255
-                        let l: Double = 0.2126 * r + 0.7152 * g + 0.0722 * b
-                        sum += l
-                        sumSq += l * l
-                        if l < 0.04 { dark += 1 }
-                        if l > 0.97 { bright += 1 }
-                        let rg: Double = (r - g) * 255
-                        let yb: Double = (0.5 * (r + g) - b) * 255
-                        rgSum += rg
-                        rgSq += rg * rg
-                        ybSum += yb
-                        ybSq += yb * yb
-                        let hr: Int = Int(px[i]) >> 4
-                        let hg: Int = Int(px[i + 1]) >> 4
-                        let hb: Int = Int(px[i + 2]) >> 4
-                        let bin: Int = (hr << 8) | (hg << 4) | hb
-                        hist[bin] += 1
-                        if x + 1 < w && y + 1 < h {
-                            let j: Int = i + 4
-                            let k: Int = i + w * 4
-                            let rx: Double = 0.2126 * Double(px[j])
-                            let gx: Double = 0.7152 * Double(px[j + 1])
-                            let bx: Double = 0.0722 * Double(px[j + 2])
-                            let lx: Double = (rx + gx + bx) / 255
-                            let ry: Double = 0.2126 * Double(px[k])
-                            let gy: Double = 0.7152 * Double(px[k + 1])
-                            let by: Double = 0.0722 * Double(px[k + 2])
-                            let ly: Double = (ry + gy + by) / 255
-                            gradient += Swift.abs(lx - l) + Swift.abs(ly - l)
-                            gradientCount += 1
-                        }
-                        n += 1
-                        x += step
+        func measurePixels(_ px: UnsafeBufferPointer<UInt8>, _ hist: inout UnsafeMutableBufferPointer<Int>) {
+            var y: Int = 0
+            while y < h {
+                var x: Int = 0
+                while x < w {
+                    let i: Int = (y * w + x) * 4
+                    let r: Double = Double(px[i]) / 255
+                    let g: Double = Double(px[i + 1]) / 255
+                    let b: Double = Double(px[i + 2]) / 255
+                    let l: Double = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                    sum += l
+                    sumSq += l * l
+                    if l < 0.04 { dark += 1 }
+                    if l > 0.97 { bright += 1 }
+                    let rg: Double = (r - g) * 255
+                    let yb: Double = (0.5 * (r + g) - b) * 255
+                    rgSum += rg
+                    rgSq += rg * rg
+                    ybSum += yb
+                    ybSq += yb * yb
+                    let hr: Int = Int(px[i]) >> 4
+                    let hg: Int = Int(px[i + 1]) >> 4
+                    let hb: Int = Int(px[i + 2]) >> 4
+                    let bin: Int = (hr << 8) | (hg << 4) | hb
+                    hist[bin] += 1
+                    if x + 1 < w && y + 1 < h {
+                        let j: Int = i + 4
+                        let k: Int = i + w * 4
+                        let rx: Double = 0.2126 * Double(px[j])
+                        let gx: Double = 0.7152 * Double(px[j + 1])
+                        let bx: Double = 0.0722 * Double(px[j + 2])
+                        let lx: Double = (rx + gx + bx) / 255
+                        let ry: Double = 0.2126 * Double(px[k])
+                        let gy: Double = 0.7152 * Double(px[k + 1])
+                        let by: Double = 0.0722 * Double(px[k + 2])
+                        let ly: Double = (ry + gy + by) / 255
+                        gradient += Swift.abs(lx - l) + Swift.abs(ly - l)
+                        gradientCount += 1
                     }
-                    y += step
+                    n += 1
+                    x += step
                 }
+                y += step
             }
         }
+        image.rgba.withUnsafeBufferPointer { (px: UnsafeBufferPointer<UInt8>) -> Void in bins.withUnsafeMutableBufferPointer { (hist: inout UnsafeMutableBufferPointer<Int>) -> Void in measurePixels(px, &hist) } }
         let count: Double = Double(Swift.max(n, 1))
         let mean: Double = sum / count
         let variance: Double = Swift.max(sumSq / count - mean * mean, 0)

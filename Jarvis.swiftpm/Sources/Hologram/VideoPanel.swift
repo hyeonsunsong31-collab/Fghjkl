@@ -155,26 +155,34 @@ struct VideoPanel: View {
 
     private var progressCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                ProgressView().controlSize(.small)
-                Text(stageName).font(Holo.mono(11, .bold)).foregroundStyle(Holo.cyan)
-                Spacer()
-                Button(korean ? "중지" : "Stop") { studio.cancel() }
-                    .font(Holo.mono(11, .bold))
-                    .foregroundStyle(Holo.amber)
-            }
+            progressHeader
             ProgressView(value: studio.progress).tint(Holo.cyan)
             Text(remaining).font(Holo.mono(10)).foregroundStyle(Holo.ice.opacity(0.7))
-            if let image = studio.preview {
-                Image(uiImage: image)
-                    .resizable()
-                    .interpolation(studio.plan?.style == .pixel2D ? .none : .medium)
-                    .aspectRatio(contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-            }
+            if let image = studio.preview { previewImage(image) }
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.04)))
+    }
+
+    private var progressHeader: some View {
+        HStack {
+            ProgressView().controlSize(.small)
+            Text(stageName).font(Holo.mono(11, .bold)).foregroundStyle(Holo.cyan)
+            Spacer()
+            Button(korean ? "중지" : "Stop") { studio.cancel() }
+                .font(Holo.mono(11, .bold))
+                .foregroundStyle(Holo.amber)
+        }
+    }
+
+    private func previewImage(_ image: UIImage) -> some View {
+        let pixelArt: Bool = studio.plan?.style == .pixel2D
+        let quality: Image.Interpolation = pixelArt ? .none : .medium
+        return Image(uiImage: image)
+            .resizable()
+            .interpolation(quality)
+            .aspectRatio(contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
     // MARK: Result

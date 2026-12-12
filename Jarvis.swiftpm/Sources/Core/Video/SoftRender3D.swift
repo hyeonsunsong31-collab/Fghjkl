@@ -287,7 +287,10 @@ final class SoftRaster3D {
             let threshold: Float = 1 - l.clouds * 0.62
             let cover: Float = SoftRaster3D.smooth(threshold, threshold + 0.16, n) * SoftRaster3D.smooth(0.015, 0.2, e)
             if cover > 0 {
-                let lit: SIMD3<Float> = l.skyHorizon * 0.35 + l.sun * 0.45 + l.skyAmbient * 0.35
+                let litHorizon: SIMD3<Float> = l.skyHorizon * 0.35
+                let litSun: SIMD3<Float> = l.sun * 0.45
+                let litAmbient: SIMD3<Float> = l.skyAmbient * 0.35
+                let lit: SIMD3<Float> = litHorizon + litSun + litAmbient
                 let shade: SIMD3<Float> = lit * (0.78 + 0.22 * SoftRaster3D.smooth(threshold, threshold + 0.4, n))
                 c = c + (shade - c) * (cover * 0.9)
             }

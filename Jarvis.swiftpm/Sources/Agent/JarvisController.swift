@@ -1420,41 +1420,44 @@ final class JarvisController {
 
     /// CI: type into the real text field through UIKit (focus, keystrokes, Return) and report each step.
     private func runTypeTest(_ text: String) {
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
-            guard let self else { return }
-            guard let field = Self.findTextField() else {
-                Log.agent.error("Type test: field=false")
-                return
-            }
-            let window = field.window
-            let center: CGPoint = field.convert(CGPoint(x: field.bounds.midX, y: field.bounds.midY), to: window)
-            let hit: UIView? = window?.hitTest(center, with: nil)
-            let tappable: Bool = hit.map { $0 === field || $0.isDescendant(of: field) } ?? false
-            self.worstStall = 0   // count stalls while interacting, not during launch
-            let focused: Bool = field.becomeFirstResponder()
-            try? await Task.sleep(nanoseconds: 700_000_000)
-            field.insertText(text)
-            try? await Task.sleep(nanoseconds: 500_000_000)
-            let typed: Bool = (field.text ?? "") == text
-            _ = field.delegate?.textFieldShouldReturn?(field)
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
-            var submitted: Bool = self.messages.contains { $0.role == .user && $0.text == text }
-            var method = "return key"
-            if !submitted {
-                field.sendActions(for: .editingDidEndOnExit)
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                submitted = self.messages.contains { $0.role == .user && $0.text == text }
-                method = "end-on-exit"
-            }
-            let key: Bool = window?.isKeyWindow ?? false
-            let hitName: String = hit.map { String(describing: type(of: $0)) } ?? "nil"
-            let width = Int(field.bounds.width.rounded())
-            Log.agent.info("Type test: field=true tappable=\(tappable, privacy: .public) hit=\(hitName, privacy: .public) keyWindow=\(key, privacy: .public) focused=\(focused, privacy: .public) typed=\(typed, privacy: .public) submitted=\(submitted, privacy: .public) via=\(method, privacy: .public) width=\(width, privacy: .public)")
-            try? await Task.sleep(nanoseconds: 6_000_000_000)
-            let worst = String(format: "%.2f", self.worstStall)
-            Log.agent.info("Main thread: worst stall \(worst, privacy: .public)s")
+        Task { @MainActor [weak self] in await self?.typeTestSteps(text) }
+    }
+
+    /// The steps of `runTypeTest` (a method, not one long closure: Swift Playground's type checker
+    /// has a memory limit per expression).
+    private func typeTestSteps(_ text: String) async {
+        try? await Task.sleep(nanoseconds: 5_000_000_000)
+        guard let field = Self.findTextField() else {
+            Log.agent.error("Type test: field=false")
+            return
         }
+        let window = field.window
+        let center: CGPoint = field.convert(CGPoint(x: field.bounds.midX, y: field.bounds.midY), to: window)
+        let hit: UIView? = window?.hitTest(center, with: nil)
+        let tappable: Bool = hit.map { $0 === field || $0.isDescendant(of: field) } ?? false
+        self.worstStall = 0   // count stalls while interacting, not during launch
+        let focused: Bool = field.becomeFirstResponder()
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        field.insertText(text)
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        let typed: Bool = (field.text ?? "") == text
+        _ = field.delegate?.textFieldShouldReturn?(field)
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        var submitted: Bool = self.messages.contains { $0.role == .user && $0.text == text }
+        var method = "return key"
+        if !submitted {
+            field.sendActions(for: .editingDidEndOnExit)
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            submitted = self.messages.contains { $0.role == .user && $0.text == text }
+            method = "end-on-exit"
+        }
+        let key: Bool = window?.isKeyWindow ?? false
+        let hitName: String = hit.map { String(describing: type(of: $0)) } ?? "nil"
+        let width = Int(field.bounds.width.rounded())
+        Log.agent.info("Type test: field=true tappable=\(tappable, privacy: .public) hit=\(hitName, privacy: .public) keyWindow=\(key, privacy: .public) focused=\(focused, privacy: .public) typed=\(typed, privacy: .public) submitted=\(submitted, privacy: .public) via=\(method, privacy: .public) width=\(width, privacy: .public)")
+        try? await Task.sleep(nanoseconds: 6_000_000_000)
+        let worst = String(format: "%.2f", self.worstStall)
+        Log.agent.info("Main thread: worst stall \(worst, privacy: .public)s")
     }
 
     /// CI: where to touch (window points = simulator screen points) for the real-touch test,
@@ -1494,62 +1497,66 @@ final class JarvisController {
     /// Korean (composed into syllables) through its keys' own code, sends; then the same in the
     /// studio's request field (the vibe-coding input).
     private func runKeyboardTest() {
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 6_000_000_000)
-            guard let self, let field = Self.findTextField() else {
-                Log.agent.error("Keyboard test: no text field")
-                return
-            }
-            let router = KeyboardRouter.shared
-            _ = field.becomeFirstResponder()
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            let shown: Bool = router.visible && router.targetID == "chat"
-            router.setLayout(.english)
-            for ch in "make a red cube" {
-                if ch == " " { router.space() } else { router.press(ch) }
-            }
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            let typed: String = field.text ?? ""
-            router.submit()
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
-            let sent: Bool = self.messages.contains { $0.role == .user && $0.text == "make a red cube" }
-            Log.agent.info("Keyboard test: shown=\(shown, privacy: .public) typed='\(typed, privacy: .public)' sent=\(sent, privacy: .public)")
-            // Korean, jamo by jamo, as the keys send them.
-            router.setLayout(.korean)
-            let korean = "파란 공 만들어"
-            for key in KeyboardLayouts.jamoKeys(for: korean) {
-                if key == " " { router.space() } else { router.press(key) }
-            }
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            let koreanTyped: String = field.text ?? ""
-            router.submit()
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
-            let koreanSent: Bool = self.messages.contains { $0.role == .user && $0.text == korean }
-            Log.agent.info("Keyboard test: korean='\(koreanTyped, privacy: .public)' ok=\(koreanTyped == korean, privacy: .public) sent=\(koreanSent, privacy: .public)")
-            // The studio's request field (the panel focuses it under this test, as a tap would).
-            self.showPanel(.studio)
-            var waitedForStudio = 0
-            while router.targetID != "studio" && waitedForStudio < 50 {
-                try? await Task.sleep(nanoseconds: 100_000_000)
-                waitedForStudio += 1
-            }
-            var studioFocused: Bool = router.targetID == "studio"
-            if !studioFocused, let studioField = Self.findResponder(identifier: "studio-request") {
-                studioFocused = studioField.becomeFirstResponder()
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-            }
-            try? await Task.sleep(nanoseconds: 500_000_000)
-            let studioTarget: Bool = router.targetID == "studio" && router.visible
-            let before: Int = StudioController.shared.active?.requests.count ?? 0
-            router.setLayout(.english)
-            for ch in "make a snake game" {
-                if ch == " " { router.space() } else { router.press(ch) }
-            }
-            router.submit()
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            let after: Int = StudioController.shared.active?.requests.count ?? 0
-            Log.agent.info("Keyboard test: studio focused=\(studioFocused, privacy: .public) target=\(studioTarget, privacy: .public) queued=\(after > before, privacy: .public)")
+        Task { @MainActor [weak self] in await self?.keyboardTestSteps() }
+    }
+
+    /// The steps of `runKeyboardTest` (a method, not one long closure: Swift Playground's type checker
+    /// has a memory limit per expression).
+    private func keyboardTestSteps() async {
+        try? await Task.sleep(nanoseconds: 6_000_000_000)
+        guard let self, let field = Self.findTextField() else {
+            Log.agent.error("Keyboard test: no text field")
+            return
         }
+        let router = KeyboardRouter.shared
+        _ = field.becomeFirstResponder()
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        let shown: Bool = router.visible && router.targetID == "chat"
+        router.setLayout(.english)
+        for ch in "make a red cube" {
+            if ch == " " { router.space() } else { router.press(ch) }
+        }
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        let typed: String = field.text ?? ""
+        router.submit()
+        try? await Task.sleep(nanoseconds: 2_500_000_000)
+        let sent: Bool = self.messages.contains { $0.role == .user && $0.text == "make a red cube" }
+        Log.agent.info("Keyboard test: shown=\(shown, privacy: .public) typed='\(typed, privacy: .public)' sent=\(sent, privacy: .public)")
+        // Korean, jamo by jamo, as the keys send them.
+        router.setLayout(.korean)
+        let korean = "파란 공 만들어"
+        for key in KeyboardLayouts.jamoKeys(for: korean) {
+            if key == " " { router.space() } else { router.press(key) }
+        }
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        let koreanTyped: String = field.text ?? ""
+        router.submit()
+        try? await Task.sleep(nanoseconds: 2_500_000_000)
+        let koreanSent: Bool = self.messages.contains { $0.role == .user && $0.text == korean }
+        Log.agent.info("Keyboard test: korean='\(koreanTyped, privacy: .public)' ok=\(koreanTyped == korean, privacy: .public) sent=\(koreanSent, privacy: .public)")
+        // The studio's request field (the panel focuses it under this test, as a tap would).
+        self.showPanel(.studio)
+        var waitedForStudio = 0
+        while router.targetID != "studio" && waitedForStudio < 50 {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            waitedForStudio += 1
+        }
+        var studioFocused: Bool = router.targetID == "studio"
+        if !studioFocused, let studioField = Self.findResponder(identifier: "studio-request") {
+            studioFocused = studioField.becomeFirstResponder()
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        let studioTarget: Bool = router.targetID == "studio" && router.visible
+        let before: Int = StudioController.shared.active?.requests.count ?? 0
+        router.setLayout(.english)
+        for ch in "make a snake game" {
+            if ch == " " { router.space() } else { router.press(ch) }
+        }
+        router.submit()
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        let after: Int = StudioController.shared.active?.requests.count ?? 0
+        Log.agent.info("Keyboard test: studio focused=\(studioFocused, privacy: .public) target=\(studioTarget, privacy: .public) queued=\(after > before, privacy: .public)")
     }
 
     /// A view (text field or text view) by its accessibility identifier, in any window.
@@ -1586,102 +1593,108 @@ final class JarvisController {
     /// CI: feed recognised speech through the same gate as the microphone: a command, Kyora's own
     /// echo, and a command addressed by name while asleep.
     private func runVoiceTest(_ text: String) {
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 16_000_000_000)
-            guard let self else { return }
-            if !self.isAwake { self.wake(source: .button, speak: false) }
-            self.speechInput.mode = .conversation
-            // Like a person, let Kyora finish its sentence first (at most 15 s).
-            var waited = 0
-            while (self.speech.isSpeaking || self.busy) && waited < 150 {
-                try? await Task.sleep(nanoseconds: 100_000_000)
-                waited += 1
-            }
-            try? await Task.sleep(nanoseconds: 800_000_000)
-            self.speechInput.simulateHeard(text, language: .english)
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
-            let heard: Bool = self.messages.contains { $0.role == .user && $0.text == text }
-            Log.agent.info("Voice test: command delivered=\(heard, privacy: .public)")
-            // Talking over Kyora with a different sentence is the user, not an echo.
-            self.speech.stop()
-            let talk = "The forecast for tomorrow is cloudy with light rain, sir."
-            self.speech.speak(talk, language: .english)
-            try? await Task.sleep(nanoseconds: 400_000_000)
-            let over = "make a green cone"
-            let speakingThen: Bool = self.speech.isSpeaking
-            self.speechInput.simulateHeard(over, language: .english)
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
-            let overHeard: Bool = self.messages.contains { $0.role == .user && $0.text == over }
-            Log.agent.info("Voice test: command while speaking delivered=\(overHeard, privacy: .public) (speaking=\(speakingThen, privacy: .public))")
-            waited = 0
-            while (self.speech.isSpeaking || self.busy) && waited < 150 {
-                try? await Task.sleep(nanoseconds: 100_000_000)
-                waited += 1
-            }
-            // Kyora's own words coming back through the microphone must be ignored.
-            let echo = "I have finished the task you asked for, sir."
-            self.speech.speak(echo, language: .english)
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            let before = self.messages.count
-            self.speechInput.simulateHeard(echo, language: .english)
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            let echoIgnored: Bool = !self.messages.dropFirst(before).contains { $0.role == .user }
-            Log.agent.info("Voice test: echo ignored=\(echoIgnored, privacy: .public)")
-            self.speech.stop()
-            // Asleep, "Kyora, …" still works.
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            self.sleep()
-            let named = "Kyora open the 3D space"
-            self.speechInput.simulateHeard(named, language: .english)
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
-            let woke: Bool = self.isAwake && self.spaceOpen
-            Log.agent.info("Voice test: named command while asleep=\(woke, privacy: .public)")
+        Task { @MainActor [weak self] in await self?.voiceTestSteps(text) }
+    }
+
+    /// The steps of `runVoiceTest` (a method, not one long closure: Swift Playground's type checker
+    /// has a memory limit per expression).
+    private func voiceTestSteps(_ text: String) async {
+        try? await Task.sleep(nanoseconds: 16_000_000_000)
+        if !self.isAwake { self.wake(source: .button, speak: false) }
+        self.speechInput.mode = .conversation
+        // Like a person, let Kyora finish its sentence first (at most 15 s).
+        var waited = 0
+        while (self.speech.isSpeaking || self.busy) && waited < 150 {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            waited += 1
         }
+        try? await Task.sleep(nanoseconds: 800_000_000)
+        self.speechInput.simulateHeard(text, language: .english)
+        try? await Task.sleep(nanoseconds: 4_000_000_000)
+        let heard: Bool = self.messages.contains { $0.role == .user && $0.text == text }
+        Log.agent.info("Voice test: command delivered=\(heard, privacy: .public)")
+        // Talking over Kyora with a different sentence is the user, not an echo.
+        self.speech.stop()
+        let talk = "The forecast for tomorrow is cloudy with light rain, sir."
+        self.speech.speak(talk, language: .english)
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        let over = "make a green cone"
+        let speakingThen: Bool = self.speech.isSpeaking
+        self.speechInput.simulateHeard(over, language: .english)
+        try? await Task.sleep(nanoseconds: 4_000_000_000)
+        let overHeard: Bool = self.messages.contains { $0.role == .user && $0.text == over }
+        Log.agent.info("Voice test: command while speaking delivered=\(overHeard, privacy: .public) (speaking=\(speakingThen, privacy: .public))")
+        waited = 0
+        while (self.speech.isSpeaking || self.busy) && waited < 150 {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            waited += 1
+        }
+        // Kyora's own words coming back through the microphone must be ignored.
+        let echo = "I have finished the task you asked for, sir."
+        self.speech.speak(echo, language: .english)
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        let before = self.messages.count
+        self.speechInput.simulateHeard(echo, language: .english)
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        let echoIgnored: Bool = !self.messages.dropFirst(before).contains { $0.role == .user }
+        Log.agent.info("Voice test: echo ignored=\(echoIgnored, privacy: .public)")
+        self.speech.stop()
+        // Asleep, "Kyora, …" still works.
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        self.sleep()
+        let named = "Kyora open the 3D space"
+        self.speechInput.simulateHeard(named, language: .english)
+        try? await Task.sleep(nanoseconds: 4_000_000_000)
+        let woke: Bool = self.isAwake && self.spaceOpen
+        Log.agent.info("Voice test: named command while asleep=\(woke, privacy: .public)")
     }
 
     /// CI: talking to Kyora vs to someone else. Speech to other people is set aside, commands are
     /// carried out, "I was talking to you" replays what was set aside (and is remembered), and
     /// "I wasn't talking to you" stops Kyora.
     private func runAddresseeTest() {
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 14_000_000_000)
-            guard let self else { return }
-            if !self.isAwake { self.wake(source: .button, speak: false) }
-            self.speechInput.mode = .conversation
-            await self.waitUntilQuiet(16)
-            let korean = await self.testHeard("민수야 밥 먹었어?")
-            Log.agent.info("Addressee test: korean name ignored=\(!korean, privacy: .public)")
-            let english = await self.testHeard("Mom, I'll be home late tonight")
-            Log.agent.info("Addressee test: english title ignored=\(!english, privacy: .public)")
-            let chat = await self.testHeard("haha did you see that, it was so funny")
-            Log.agent.info("Addressee test: small talk ignored=\(!chat, privacy: .public)")
-            let command = await self.testHeard("make a green cone")
-            Log.agent.info("Addressee test: command delivered=\(command, privacy: .public)")
-            await self.waitUntilQuiet(16)
-            let plain = await self.testHeard("I'm home")
-            Log.agent.info("Addressee test: plain remark ignored=\(!plain, privacy: .public)")
-            let before = self.messages.count
-            self.speechInput.simulateHeard("I was talking to you", language: .english)
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            let replayed: Bool = self.messages.dropFirst(before).contains { $0.role == .user && $0.text == "I'm home" }
-            Log.agent.info("Addressee test: correction replayed=\(replayed, privacy: .public)")
-            await self.waitUntilQuiet(16)
-            let remembered = await self.testHeard("I'm home")
-            Log.agent.info("Addressee test: correction remembered=\(remembered, privacy: .public)")
-            let named = await self.testHeard("Kyora, I'm bored")
-            Log.agent.info("Addressee test: named delivered=\(named, privacy: .public)")
-            await self.waitUntilQuiet(2)
-            let request = await self.testHeard("tell me about the weather tomorrow")
-            let n0 = self.messages.count
-            self.speechInput.simulateHeard("I wasn't talking to you", language: .english)
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            let stopped: Bool = self.messages.dropFirst(n0).contains { $0.role == .assistant && ($0.text.contains("stay out of it") || $0.text.contains("끼어들지")) }
-            Log.agent.info("Addressee test: not-for-me handled=\(stopped, privacy: .public) (request delivered=\(request, privacy: .public))")
-            let corrections: Int = self.addressee.correctionCount
-            // Later CI phases start from the default model.
-            self.addressee.resetLearning()
-            Log.agent.info("Addressee test: done corrections=\(corrections, privacy: .public)")
-        }
+        Task { @MainActor [weak self] in await self?.addresseeTestSteps() }
+    }
+
+    /// The steps of `runAddresseeTest` (a method, not one long closure: Swift Playground's type checker
+    /// has a memory limit per expression).
+    private func addresseeTestSteps() async {
+        try? await Task.sleep(nanoseconds: 14_000_000_000)
+        if !self.isAwake { self.wake(source: .button, speak: false) }
+        self.speechInput.mode = .conversation
+        await self.waitUntilQuiet(16)
+        let korean = await self.testHeard("민수야 밥 먹었어?")
+        Log.agent.info("Addressee test: korean name ignored=\(!korean, privacy: .public)")
+        let english = await self.testHeard("Mom, I'll be home late tonight")
+        Log.agent.info("Addressee test: english title ignored=\(!english, privacy: .public)")
+        let chat = await self.testHeard("haha did you see that, it was so funny")
+        Log.agent.info("Addressee test: small talk ignored=\(!chat, privacy: .public)")
+        let command = await self.testHeard("make a green cone")
+        Log.agent.info("Addressee test: command delivered=\(command, privacy: .public)")
+        await self.waitUntilQuiet(16)
+        let plain = await self.testHeard("I'm home")
+        Log.agent.info("Addressee test: plain remark ignored=\(!plain, privacy: .public)")
+        let before = self.messages.count
+        self.speechInput.simulateHeard("I was talking to you", language: .english)
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        let replayed: Bool = self.messages.dropFirst(before).contains { $0.role == .user && $0.text == "I'm home" }
+        Log.agent.info("Addressee test: correction replayed=\(replayed, privacy: .public)")
+        await self.waitUntilQuiet(16)
+        let remembered = await self.testHeard("I'm home")
+        Log.agent.info("Addressee test: correction remembered=\(remembered, privacy: .public)")
+        let named = await self.testHeard("Kyora, I'm bored")
+        Log.agent.info("Addressee test: named delivered=\(named, privacy: .public)")
+        await self.waitUntilQuiet(2)
+        let request = await self.testHeard("tell me about the weather tomorrow")
+        let n0 = self.messages.count
+        self.speechInput.simulateHeard("I wasn't talking to you", language: .english)
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        let stopped: Bool = self.messages.dropFirst(n0).contains { $0.role == .assistant && ($0.text.contains("stay out of it") || $0.text.contains("끼어들지")) }
+        Log.agent.info("Addressee test: not-for-me handled=\(stopped, privacy: .public) (request delivered=\(request, privacy: .public))")
+        let corrections: Int = self.addressee.correctionCount
+        // Later CI phases start from the default model.
+        self.addressee.resetLearning()
+        Log.agent.info("Addressee test: done corrections=\(corrections, privacy: .public)")
     }
 
     /// CI: wait until Kyora has been silent (and awake) for `seconds`, at most 40 s.
@@ -1707,75 +1720,81 @@ final class JarvisController {
     /// CI: real speech recognition. A sentence spoken by the system voice is fed to the
     /// recognisers in place of the microphone; it must come out as a command that runs.
     private func runAudioTest(_ text: String) {
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 6_000_000_000)
-            guard let self else { return }
-            if !self.isAwake { self.wake(source: .button, speak: false) }
-            self.speechInput.mode = .conversation
-            guard await self.speechInput.startFeedOnly() else {
-                Log.agent.info("Audio test: recognition not authorised here")
-                return
-            }
-            self.speechInput.onTestHeard = { heard in
-                Log.agent.info("Audio test: the recognisers heard '\(heard, privacy: .public)'")
-            }
-            let clip = await AudioTestSupport.microphoneLikeClip(text, language: .english)
-            let secs = String(format: "%.1f", clip.speechSeconds)
-            Log.agent.info("Audio test: rendered \(secs, privacy: .public)s of speech in \(clip.buffers.count, privacy: .public) buffers")
-            // Room noise first, as a live microphone would give, so the recognisers settle.
-            let quiet = await AudioTestSupport.microphoneLikeClip("", language: .english, quietSeconds: 3)
-            await self.speechInput.feedTestAudio(quiet.buffers)
-            let before = self.messages.count
-            let fed = Date()
-            await self.speechInput.feedTestAudio(clip.buffers)
-            let feedSecs = String(format: "%.1f", Date().timeIntervalSince(fed))
-            Log.agent.info("Audio test: fed the speech in \(feedSecs, privacy: .public)s")
-            var waited = 0
-            while waited < 120 && !self.messages.dropFirst(before).contains(where: { $0.role == .user }) {
-                try? await Task.sleep(nanoseconds: 100_000_000)
-                waited += 1
-            }
-            let heard: String = self.messages.dropFirst(before).first(where: { $0.role == .user })?.text ?? ""
-            let key: String = text.split(separator: " ").last.map { String($0).lowercased() } ?? text
-            let delivered: Bool = heard.lowercased().contains(key)
-            Log.agent.info("Audio test: recognised '\(heard, privacy: .public)' delivered=\(delivered, privacy: .public)")
+        Task { @MainActor [weak self] in await self?.audioTestSteps(text) }
+    }
+
+    /// The steps of `runAudioTest` (a method, not one long closure: Swift Playground's type checker
+    /// has a memory limit per expression).
+    private func audioTestSteps(_ text: String) async {
+        try? await Task.sleep(nanoseconds: 6_000_000_000)
+        if !self.isAwake { self.wake(source: .button, speak: false) }
+        self.speechInput.mode = .conversation
+        guard await self.speechInput.startFeedOnly() else {
+            Log.agent.info("Audio test: recognition not authorised here")
+            return
         }
+        self.speechInput.onTestHeard = { heard in
+            Log.agent.info("Audio test: the recognisers heard '\(heard, privacy: .public)'")
+        }
+        let clip = await AudioTestSupport.microphoneLikeClip(text, language: .english)
+        let secs = String(format: "%.1f", clip.speechSeconds)
+        Log.agent.info("Audio test: rendered \(secs, privacy: .public)s of speech in \(clip.buffers.count, privacy: .public) buffers")
+        // Room noise first, as a live microphone would give, so the recognisers settle.
+        let quiet = await AudioTestSupport.microphoneLikeClip("", language: .english, quietSeconds: 3)
+        await self.speechInput.feedTestAudio(quiet.buffers)
+        let before = self.messages.count
+        let fed = Date()
+        await self.speechInput.feedTestAudio(clip.buffers)
+        let feedSecs = String(format: "%.1f", Date().timeIntervalSince(fed))
+        Log.agent.info("Audio test: fed the speech in \(feedSecs, privacy: .public)s")
+        var waited = 0
+        while waited < 120 && !self.messages.dropFirst(before).contains(where: { $0.role == .user }) {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            waited += 1
+        }
+        let heard: String = self.messages.dropFirst(before).first(where: { $0.role == .user })?.text ?? ""
+        let key: String = text.split(separator: " ").last.map { String($0).lowercased() } ?? text
+        let delivered: Bool = heard.lowercased().contains(key)
+        Log.agent.info("Audio test: recognised '\(heard, privacy: .public)' delivered=\(delivered, privacy: .public)")
     }
 
     /// CI: the studio end to end, driven like a user — a typed request builds a product that is
     /// checked in WebKit and served on the local link; a stacked adjustment rebuilds it; it is
     /// exported as a Windows program.
     private func runStudioTest(_ text: String) {
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
-            guard let self else { return }
-            let studio = StudioController.shared
-            let ws = studio.newWorkspace("CI \(Int(Date().timeIntervalSince1970) % 100000)")
-            self.submit(text, modality: .text)
-            let first = await Self.waitForRequest(studio, ws.id, index: 0)
-            let link: URL? = studio.shareLink
-            var served = false
-            if let link, let (data, response) = try? await URLSession.shared.data(from: link) {
-                let code: Int = (response as? HTTPURLResponse)?.statusCode ?? 0
-                served = code == 200 && String(decoding: data, as: UTF8.self).lowercased().contains("<html")
-            }
-            let status1: String = first?.status.rawValue ?? "none"
-            let linkText: String = link?.absoluteString ?? "none"
-            let panelOpen: Bool = self.activePanel == .studio
-            Log.agent.info("Studio test: status=\(status1, privacy: .public) version=\(first?.version ?? 0, privacy: .public) panel=\(panelOpen, privacy: .public) served=\(served, privacy: .public) link=\(linkText, privacy: .public)")
-            Log.agent.info("Studio test: checks \((first?.checks ?? []).joined(separator: " | "), privacy: .public)")
-            // A stacked adjustment, said the way a user would while the studio is open.
-            self.submit("make the snake faster and add a timer", modality: .text)
-            let second = await Self.waitForRequest(studio, ws.id, index: 1)
-            let status2: String = second?.status.rawValue ?? "none"
-            let config: String = (try? studio.store.files(ws.id).readText("/config.js")) ?? ""
-            let adjusted: Bool = config.contains("\"timer\": true") && config.contains("\"speed\": 1.")
-            Log.agent.info("Studio test: adjustment status=\(status2, privacy: .public) version=\(second?.version ?? 0, privacy: .public) applied=\(adjusted, privacy: .public)")
-            await studio.deliver(as: "exe")
-            let exeBytes: Int = studio.delivery.flatMap { try? Data(contentsOf: $0.url).count } ?? 0
-            let starts: Bool = studio.delivery.flatMap { try? Data(contentsOf: $0.url).prefix(2) } == Data("MZ".utf8)
-            Log.agent.info("Studio test: exe=\(studio.delivery?.title ?? "none", privacy: .public) bytes=\(exeBytes, privacy: .public) windowsProgram=\(starts, privacy: .public)")
+        Task { @MainActor [weak self] in await self?.studioTestSteps(text) }
+    }
+
+    /// The steps of `runStudioTest` (a method, not one long closure: Swift Playground's type checker
+    /// has a memory limit per expression).
+    private func studioTestSteps(_ text: String) async {
+        try? await Task.sleep(nanoseconds: 4_000_000_000)
+        let studio = StudioController.shared
+        let ws = studio.newWorkspace("CI \(Int(Date().timeIntervalSince1970) % 100000)")
+        self.submit(text, modality: .text)
+        let first = await Self.waitForRequest(studio, ws.id, index: 0)
+        let link: URL? = studio.shareLink
+        var served = false
+        if let link, let (data, response) = try? await URLSession.shared.data(from: link) {
+            let code: Int = (response as? HTTPURLResponse)?.statusCode ?? 0
+            served = code == 200 && String(decoding: data, as: UTF8.self).lowercased().contains("<html")
         }
+        let status1: String = first?.status.rawValue ?? "none"
+        let linkText: String = link?.absoluteString ?? "none"
+        let panelOpen: Bool = self.activePanel == .studio
+        Log.agent.info("Studio test: status=\(status1, privacy: .public) version=\(first?.version ?? 0, privacy: .public) panel=\(panelOpen, privacy: .public) served=\(served, privacy: .public) link=\(linkText, privacy: .public)")
+        Log.agent.info("Studio test: checks \((first?.checks ?? []).joined(separator: " | "), privacy: .public)")
+        // A stacked adjustment, said the way a user would while the studio is open.
+        self.submit("make the snake faster and add a timer", modality: .text)
+        let second = await Self.waitForRequest(studio, ws.id, index: 1)
+        let status2: String = second?.status.rawValue ?? "none"
+        let config: String = (try? studio.store.files(ws.id).readText("/config.js")) ?? ""
+        let adjusted: Bool = config.contains("\"timer\": true") && config.contains("\"speed\": 1.")
+        Log.agent.info("Studio test: adjustment status=\(status2, privacy: .public) version=\(second?.version ?? 0, privacy: .public) applied=\(adjusted, privacy: .public)")
+        await studio.deliver(as: "exe")
+        let exeBytes: Int = studio.delivery.flatMap { try? Data(contentsOf: $0.url).count } ?? 0
+        let starts: Bool = studio.delivery.flatMap { try? Data(contentsOf: $0.url).prefix(2) } == Data("MZ".utf8)
+        Log.agent.info("Studio test: exe=\(studio.delivery?.title ?? "none", privacy: .public) bytes=\(exeBytes, privacy: .public) windowsProgram=\(starts, privacy: .public)")
     }
 
     private static func waitForRequest(_ studio: StudioController, _ id: String, index: Int) async -> WorkRequest? {
