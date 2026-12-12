@@ -399,7 +399,13 @@ struct SetupGuideView: View {
 struct OnboardingPanel: View {
     @Environment(JarvisController.self) private var jarvis
     @State private var step = 0
-    private var ko: Bool { jarvis.currentLanguage == .korean || Locale.preferredLanguages.first?.hasPrefix("ko") == true }
+    /// Korean when Kyora speaks Korean or the device's first language is Korean. (Statements,
+    /// not one expression: Swift Playground's type-checker memory limit.)
+    private var ko: Bool {
+        if case .korean = jarvis.currentLanguage { return true }
+        guard let first = Locale.preferredLanguages.first else { return false }
+        return first.hasPrefix("ko")
+    }
 
     // Small named parts: Swift Playground type-checks each expression under a tight memory limit.
     var body: some View {

@@ -294,7 +294,14 @@ final class SpeechInputService {
 
     var mode: ListeningMode = .wakeOnly { didSet { if oldValue != mode && isRunning { restartAll() } } }
     var languageMode: LanguageMode = .auto { didSet { if oldValue != languageMode && isRunning { restartAll() } } }
-    var preferredLanguage: DetectedLanguage = Locale.preferredLanguages.first?.hasPrefix("ko") == true ? .korean : .english
+    var preferredLanguage: DetectedLanguage = SpeechInputService.deviceLanguage()
+
+    /// Korean when the device's first language is Korean (statements, not one expression: Swift
+    /// Playground's type-checker memory limit).
+    nonisolated static func deviceLanguage() -> DetectedLanguage {
+        guard let first = Locale.preferredLanguages.first, first.hasPrefix("ko") else { return .english }
+        return .korean
+    }
     var contextualStrings: [String] = ["Kyora", "쿄라", "wake up Kyora", "hologram", "torus", "3D"]
 
     private(set) var isRunning = false

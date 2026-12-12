@@ -86,8 +86,16 @@ final class AttentionService: @unchecked Sendable {
         let now: Double = Date().timeIntervalSinceReferenceDate
         lock.lock()
         samples.append((now, state))
-        samples.removeAll { (s: Sample) -> Bool in now - s.time > 15 }
+        samples = Self.recent(samples, since: now - 15)
         lock.unlock()
+    }
+
+    /// The samples of the last 15 s (a loop: Swift Playground's type-checker memory limit).
+    private static func recent(_ all: [Sample], since cutoff: Double) -> [Sample] {
+        var kept: [Sample] = []
+        kept.reserveCapacity(all.count)
+        for s in all where s.time >= cutoff { kept.append(s) }
+        return kept
     }
 
     private static func smallerFace(_ a: VNFaceObservation, _ b: VNFaceObservation) -> Bool {
