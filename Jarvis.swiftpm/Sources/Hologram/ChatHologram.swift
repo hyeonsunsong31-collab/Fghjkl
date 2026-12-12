@@ -96,49 +96,107 @@ struct ChatHologram: View {
     /// Attach files, photos, the pasteboard or the camera's view; camera vision; screen sharing.
     private var plusMenu: some View {
         let ko: Bool = jarvis.currentLanguage == .korean
-        let cameraOn: Bool = jarvis.vision.isOn
-        let sharing: Bool = jarvis.screenShare.isSharing
+        let hint: String = ko ? "첨부와 비전" : "Attachments and vision"
         return Menu {
-            Button { pickingFiles = true } label: { Label(ko ? "파일 첨부" : "Attach files", systemImage: "doc.badge.plus") }
-            Button { pickingPhotos = true } label: { Label(ko ? "사진·동영상 첨부" : "Attach photos or videos", systemImage: "photo.on.rectangle") }
-            Button { AttachmentDrop.paste(into: jarvis, draft: $draft) } label: { Label(ko ? "붙여넣기" : "Paste", systemImage: "doc.on.clipboard") }
-            Button { Task { await jarvis.attachCameraPhoto() } } label: { Label(ko ? "카메라 화면 첨부" : "Attach what the camera sees", systemImage: "camera") }
+            attachItems(ko)
             Divider()
-            Button {
-                jarvis.submit(cameraOn ? (ko ? "카메라 꺼" : "turn off the camera") : (ko ? "카메라 켜" : "turn on the camera"), modality: .button)
-            } label: {
-                Label(cameraOn ? (ko ? "카메라 끄기" : "Turn the camera off") : (ko ? "실시간 카메라 비전" : "Live camera vision"),
-                      systemImage: cameraOn ? "eye.slash" : "eye")
-            }
-            Button {
-                jarvis.submit(sharing ? (ko ? "화면 공유 중지" : "stop sharing") : (ko ? "화면 공유해줘" : "share my screen"), modality: .button)
-            } label: {
-                Label(sharing ? (ko ? "화면 공유 중지" : "Stop screen sharing") : (ko ? "화면 공유" : "Share screen"),
-                      systemImage: sharing ? "rectangle.slash" : "rectangle.on.rectangle")
-            }
+            cameraItem(ko)
+            sharingItem(ko)
             if sizeClass == .compact {
                 Divider()
-                Button { jarvis.setSpaceOpen(!jarvis.spaceOpen) } label: {
-                    Label(jarvis.spaceOpen ? (ko ? "3D 공간 닫기" : "Close the 3D space") : (ko ? "3D 공간" : "3D space"), systemImage: "cube.transparent")
-                }
-                Button { jarvis.showPanel(jarvis.activePanel == .studio ? nil : .studio) } label: {
-                    Label(ko ? "스튜디오" : "Studio", systemImage: "hammer.fill")
-                }
-                Button { jarvis.showPanel(jarvis.activePanel == .video ? nil : .video) } label: {
-                    Label(ko ? "영상 스튜디오" : "Video studio", systemImage: "film")
-                }
+                phoneItems(ko)
             }
         } label: {
-            VStack(spacing: 2) {
-                Image(systemName: "plus.circle.fill").font(.system(size: 19, weight: .semibold))
-                Text(ko ? "첨부" : "ADD").font(Holo.mono(7, .bold))
-            }
-            .foregroundStyle(cameraOn || sharing || !jarvis.attachments.isEmpty ? Holo.green : Holo.cyan)
-            .frame(width: 44, height: 42)
-            .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.03)))
-            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Holo.cyan.opacity(0.3)).allowsHitTesting(false))
+            plusLabel(ko)
         }
-        .accessibilityLabel(ko ? "첨부와 비전" : "Attachments and vision")
+        .accessibilityLabel(hint)
+    }
+
+    private func menuButton(_ title: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+        }
+    }
+
+    @ViewBuilder
+    private func attachItems(_ ko: Bool) -> some View {
+        menuButton(ko ? "파일 첨부" : "Attach files", "doc.badge.plus", pickFiles)
+        menuButton(ko ? "사진·동영상 첨부" : "Attach photos or videos", "photo.on.rectangle", pickPhotos)
+        menuButton(ko ? "붙여넣기" : "Paste", "doc.on.clipboard", pasteIn)
+        menuButton(ko ? "카메라 화면 첨부" : "Attach what the camera sees", "camera", attachCamera)
+    }
+
+    private func cameraItem(_ ko: Bool) -> some View {
+        let on: Bool = jarvis.vision.isOn
+        let command: String = on ? (ko ? "카메라 꺼" : "turn off the camera") : (ko ? "카메라 켜" : "turn on the camera")
+        let title: String = on ? (ko ? "카메라 끄기" : "Turn the camera off") : (ko ? "실시간 카메라 비전" : "Live camera vision")
+        let icon: String = on ? "eye.slash" : "eye"
+        return menuButton(title, icon) { () -> Void in
+            jarvis.submit(command, modality: .button)
+        }
+    }
+
+    private func sharingItem(_ ko: Bool) -> some View {
+        let on: Bool = jarvis.screenShare.isSharing
+        let command: String = on ? (ko ? "화면 공유 중지" : "stop sharing") : (ko ? "화면 공유해줘" : "share my screen")
+        let title: String = on ? (ko ? "화면 공유 중지" : "Stop screen sharing") : (ko ? "화면 공유" : "Share screen")
+        let icon: String = on ? "rectangle.slash" : "rectangle.on.rectangle"
+        return menuButton(title, icon) { () -> Void in
+            jarvis.submit(command, modality: .button)
+        }
+    }
+
+    /// On a phone the 3D and studio buttons live in the + menu.
+    @ViewBuilder
+    private func phoneItems(_ ko: Bool) -> some View {
+        menuButton(spaceTitle(ko), "cube.transparent", toggleSpace)
+        menuButton(ko ? "스튜디오" : "Studio", "hammer.fill", toggleStudio)
+        menuButton(ko ? "영상 스튜디오" : "Video studio", "film", toggleVideo)
+    }
+
+    private func spaceTitle(_ ko: Bool) -> String {
+        if jarvis.spaceOpen { return ko ? "3D 공간 닫기" : "Close the 3D space" }
+        return ko ? "3D 공간" : "3D space"
+    }
+
+    private func plusLabel(_ ko: Bool) -> some View {
+        let lit: Bool = jarvis.vision.isOn || jarvis.screenShare.isSharing || !jarvis.attachments.isEmpty
+        let tint: Color = lit ? Holo.green : Holo.cyan
+        let caption: String = ko ? "첨부" : "ADD"
+        let shape: RoundedRectangle = RoundedRectangle(cornerRadius: 9)
+        return VStack(spacing: 2) {
+            Image(systemName: "plus.circle.fill").font(.system(size: 19, weight: .semibold))
+            Text(caption).font(Holo.mono(7, .bold))
+        }
+        .foregroundStyle(tint)
+        .frame(width: 44, height: 42)
+        .background(shape.fill(Color.white.opacity(0.03)))
+        .overlay(shape.strokeBorder(Holo.cyan.opacity(0.3)).allowsHitTesting(false))
+    }
+
+    private func pickFiles() { pickingFiles = true }
+
+    private func pickPhotos() { pickingPhotos = true }
+
+    private func pasteIn() { AttachmentDrop.paste(into: jarvis, draft: $draft) }
+
+    private func attachCamera() {
+        let controller: JarvisController = jarvis
+        Task { @MainActor in
+            await controller.attachCameraPhoto()
+        }
+    }
+
+    private func toggleSpace() { jarvis.setSpaceOpen(!jarvis.spaceOpen) }
+
+    private func toggleStudio() {
+        let open: Bool = jarvis.activePanel == .studio
+        jarvis.showPanel(open ? nil : .studio)
+    }
+
+    private func toggleVideo() {
+        let open: Bool = jarvis.activePanel == .video
+        jarvis.showPanel(open ? nil : .video)
     }
 
     /// Two rows, so the text field always has room: the field with send and TALK on top, the
@@ -146,33 +204,36 @@ struct ChatHologram: View {
     /// (the Swift Playground preview pane, Split View, a phone) squeezed the field to nothing.
     private var inputBar: some View {
         VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                plusMenu
-                inputField
-                keyboardButton
-                sendButton
-                TalkButton()
-            }
-            if !jarvis.typing {
-                HStack(spacing: 8) {
-                    micToggle
-                    voiceToggle
-                    Spacer(minLength: 0)
-                    // On a phone the 3D and studio buttons live in the + menu.
-                    if sizeClass != .compact {
-                        HoloIconToggle(icon: "cube.transparent", active: jarvis.spaceOpen, tint: Holo.amber, label: "3D") {
-                            jarvis.setSpaceOpen(!jarvis.spaceOpen)
-                        }
-                        HoloIconToggle(icon: "hammer.fill", active: jarvis.activePanel == .studio, tint: Holo.green, label: "STUDIO") {
-                            jarvis.showPanel(jarvis.activePanel == .studio ? nil : .studio)
-                        }
-                        HoloIconToggle(icon: "film", active: jarvis.activePanel == .video, tint: Holo.cyan, label: "VIDEO") {
-                            jarvis.showPanel(jarvis.activePanel == .video ? nil : .video)
-                        }
-                    }
-                }
-            }
+            inputRow
+            if !jarvis.typing { toggleRow }
         }
+    }
+
+    private var inputRow: some View {
+        HStack(spacing: 8) {
+            plusMenu
+            inputField
+            keyboardButton
+            sendButton
+            TalkButton()
+        }
+    }
+
+    private var toggleRow: some View {
+        HStack(spacing: 8) {
+            micToggle
+            voiceToggle
+            Spacer(minLength: 0)
+            // On a phone the 3D and studio buttons live in the + menu.
+            if sizeClass != .compact { panelToggles }
+        }
+    }
+
+    @ViewBuilder
+    private var panelToggles: some View {
+        HoloIconToggle(icon: "cube.transparent", active: jarvis.spaceOpen, tint: Holo.amber, label: "3D", action: toggleSpace)
+        HoloIconToggle(icon: "hammer.fill", active: jarvis.activePanel == .studio, tint: Holo.green, label: "STUDIO", action: toggleStudio)
+        HoloIconToggle(icon: "film", active: jarvis.activePanel == .video, tint: Holo.cyan, label: "VIDEO", action: toggleVideo)
     }
 
     private var micToggle: some View {
@@ -196,26 +257,52 @@ struct ChatHologram: View {
     }
 
     private var inputField: some View {
+        fieldBox
+            .onTapGesture { () -> Void in
+                focused = true
+            }
+            .onChange(of: focused) { (_: Bool, on: Bool) -> Void in
+                focusChanged(on)
+            }
+            .onChange(of: KeyboardRouter.shared.visible) { (_: Bool, _: Bool) -> Void in
+                updateTyping()
+            }
+            .onChange(of: draft) { (_: String, text: String) -> Void in
+                draftChanged(text)
+            }
+            .layoutPriority(1)
+    }
+
+    private var fieldBox: some View {
         let border: Color = Holo.cyan.opacity(focused ? 0.8 : 0.3)
-        // A UIKit text field: Return (software or hardware keyboard) sends exactly what is in it.
-        return JarvisTextField(text: $draft, focused: $focused, placeholder: placeholder) { text in send(text) }
+        let shape: RoundedRectangle = RoundedRectangle(cornerRadius: 10)
+        return textField
             .frame(height: JarvisTextField.lineHeight)
             .frame(minWidth: 96, maxWidth: .infinity)
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.35)))
+            .background(shape.fill(Color.black.opacity(0.35)))
             // Decoration only: it must never take the taps meant for the text field.
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(border).allowsHitTesting(false))
-            .contentShape(RoundedRectangle(cornerRadius: 10))
-            .onTapGesture { focused = true }
-            .onChange(of: focused) { _, on in
-                // Kyora's own keyboard follows the field (it appears if the system keyboard does not).
-                if on { KeyboardRouter.shared.focus(chatTarget) } else { KeyboardRouter.shared.blur("chat") }
-                updateTyping()
-            }
-            .onChange(of: KeyboardRouter.shared.visible) { _, _ in updateTyping() }
-            .onChange(of: draft) { _, text in jarvis.noteTyping(hasText: !text.trimmingCharacters(in: .whitespaces).isEmpty) }
-            .layoutPriority(1)
+            .overlay(shape.strokeBorder(border).allowsHitTesting(false))
+            .contentShape(shape)
+    }
+
+    /// A UIKit text field: Return (software or hardware keyboard) sends exactly what is in it.
+    private var textField: JarvisTextField {
+        JarvisTextField(text: $draft, focused: $focused, placeholder: placeholder) { (text: String) -> Void in
+            send(text)
+        }
+    }
+
+    private func focusChanged(_ on: Bool) {
+        // Kyora's own keyboard follows the field (it appears if the system keyboard does not).
+        if on { KeyboardRouter.shared.focus(chatTarget) } else { KeyboardRouter.shared.blur("chat") }
+        updateTyping()
+    }
+
+    private func draftChanged(_ text: String) {
+        let hasText: Bool = !text.trimmingCharacters(in: .whitespaces).isEmpty
+        jarvis.noteTyping(hasText: hasText)
     }
 
     /// What Kyora's own keyboard types into, and what its send key does.
@@ -298,24 +385,36 @@ struct HoloIconToggle: View {
     var tint: Color = Holo.cyan
     var label: String = ""
     let action: () -> Void
+
     var body: some View {
-        Button(action: {
-            UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-            action()
-        }) {
-            VStack(spacing: 2) {
-                Image(systemName: icon).font(.system(size: 17, weight: .semibold))
-                if !label.isEmpty { Text(label).font(Holo.mono(7, .bold)) }
-            }
-            .foregroundStyle(active ? tint : Holo.ice.opacity(0.7))
-            .frame(width: 50, height: 42)
-            .background(RoundedRectangle(cornerRadius: 9).fill(active ? tint.opacity(0.16) : Color.white.opacity(0.03)))
-            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(tint.opacity(active ? 0.85 : 0.3)))
-            .holoGlow(active ? tint : .clear, radius: 4)
+        Button(action: tapped) {
+            face
         }
         .buttonStyle(.plain)
         .hoverEffect(.highlight)
         .accessibilityLabel(label)
+    }
+
+    private func tapped() {
+        UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+        action()
+    }
+
+    private var face: some View {
+        let fg: Color = active ? tint : Holo.ice.opacity(0.7)
+        let fill: Color = active ? tint.opacity(0.16) : Color.white.opacity(0.03)
+        let edge: Color = tint.opacity(active ? 0.85 : 0.3)
+        let glow: Color = active ? tint : Color.clear
+        let shape: RoundedRectangle = RoundedRectangle(cornerRadius: 9)
+        return VStack(spacing: 2) {
+            Image(systemName: icon).font(.system(size: 17, weight: .semibold))
+            if !label.isEmpty { Text(label).font(Holo.mono(7, .bold)) }
+        }
+        .foregroundStyle(fg)
+        .frame(width: 50, height: 42)
+        .background(shape.fill(fill))
+        .overlay(shape.strokeBorder(edge))
+        .holoGlow(glow, radius: 4)
     }
 }
 
@@ -478,36 +577,56 @@ struct InputStatusLine: View {
     }
 
     var body: some View {
-        let st = status
-        HStack(spacing: 6) {
-            // Tap: the input check (microphone, recogniser, keyboard and text field, right now).
-            HStack(spacing: 6) {
-                Image(systemName: st.icon).font(.system(size: 11, weight: .semibold))
-                Text(st.text).font(Holo.mono(11)).lineLimit(1).truncationMode(.tail)
-                Spacer(minLength: 4)
-                Image(systemName: "stethoscope").font(.system(size: 11, weight: .semibold)).opacity(0.7)
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { jarvis.showInputCheck = true }
-            .onGeometryChange(for: CGRect.self) { proxy in proxy.frame(in: .global) } action: { frame in
-                InputDiagnostics.shared.statusFrame = frame
-            }
-            if st.fixSettings, let url = URL(string: UIApplication.openSettingsURLString) {
-                let label: String = jarvis.currentLanguage == .korean ? "설정 열기" : "Open Settings"
-                Link(label, destination: url)
-                    .font(Holo.mono(11, .bold))
-            }
+        let st: Status = status
+        return HStack(spacing: 6) {
+            statusTap(st)
+            if st.fixSettings { settingsLink }
             // Set aside as someone else's but meant for Kyora: one tap carries it out (and teaches Kyora).
-            if jarvis.recentlyIgnored?.reason == "someone else" {
-                let label: String = jarvis.currentLanguage == .korean ? "제게 하신 말" : "That was for you"
-                Button(label) { jarvis.claimIgnoredSpeech() }
-                    .font(Holo.mono(11, .bold))
-                    .accessibilityIdentifier("claim-ignored")
-            }
+            if jarvis.recentlyIgnored?.reason == "someone else" { claimButton }
         }
         .foregroundStyle(st.color)
         .padding(.horizontal, 4)
         .accessibilityElement(children: .combine)
+    }
+
+    /// Tap: the input check (microphone, recogniser, keyboard and text field, right now).
+    private func statusTap(_ st: Status) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: st.icon).font(.system(size: 11, weight: .semibold))
+            Text(st.text).font(Holo.mono(11)).lineLimit(1).truncationMode(.tail)
+            Spacer(minLength: 4)
+            Image(systemName: "stethoscope").font(.system(size: 11, weight: .semibold)).opacity(0.7)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { () -> Void in
+            jarvis.showInputCheck = true
+        }
+        .onGeometryChange(for: CGRect.self) { (proxy: GeometryProxy) -> CGRect in
+            proxy.frame(in: .global)
+        } action: { (frame: CGRect) -> Void in
+            InputDiagnostics.shared.statusFrame = frame
+        }
+    }
+
+    @ViewBuilder
+    private var settingsLink: some View {
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+            Link(settingsTitle, destination: url)
+                .font(Holo.mono(11, .bold))
+        }
+    }
+
+    private var settingsTitle: String {
+        jarvis.currentLanguage == .korean ? "설정 열기" : "Open Settings"
+    }
+
+    private var claimButton: some View {
+        let label: String = jarvis.currentLanguage == .korean ? "제게 하신 말" : "That was for you"
+        return Button(label) { () -> Void in
+            jarvis.claimIgnoredSpeech()
+        }
+        .font(Holo.mono(11, .bold))
+        .accessibilityIdentifier("claim-ignored")
     }
 }
 
@@ -522,13 +641,38 @@ struct TalkButton: View {
 
     var body: some View {
         let ko: Bool = jarvis.currentLanguage == .korean
-        let live: Bool = jarvis.pushToTalkActive || (jarvis.voiceState == .listening && jarvis.isAwake && !jarvis.micMuted)
-        let tint: Color = live ? Holo.green : Holo.cyan
-        let fill: Color = tint.opacity(live ? 0.22 : 0.08)
+        let hint: String = ko ? "누르면 듣기 시작 · 길게 누르면 누르는 동안 듣기" : "Tap to listen · hold to talk while held"
+        return face
+            .contentShape(Rectangle())
+            .gesture(pressGesture)
+            .accessibilityLabel(hint)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { () -> Void in
+                jarvis.listenNow()
+            }
+            .onGeometryChange(for: CGRect.self) { (proxy: GeometryProxy) -> CGRect in
+                proxy.frame(in: .global)
+            } action: { (frame: CGRect) -> Void in
+                InputDiagnostics.shared.talkFrame = frame
+            }
+    }
+
+    /// Listening right now (held, or hands-free listening while awake).
+    private var live: Bool {
+        if jarvis.pushToTalkActive { return true }
+        return jarvis.voiceState == .listening && jarvis.isAwake && !jarvis.micMuted
+    }
+
+    private var face: some View {
+        let ko: Bool = jarvis.currentLanguage == .korean
+        let on: Bool = live
+        let tint: Color = on ? Holo.green : Holo.cyan
+        let fill: Color = tint.opacity(on ? 0.22 : 0.08)
         let edge: Color = tint.opacity(0.5)
-        let icon: String = jarvis.pushToTalkActive ? "mic.circle.fill" : (live ? "waveform.circle.fill" : "mic.circle")
-        let label: String = live ? (ko ? "듣는 중" : "LIVE") : (ko ? "말하기" : "TALK")
-        VStack(spacing: 2) {
+        let icon: String = jarvis.pushToTalkActive ? "mic.circle.fill" : (on ? "waveform.circle.fill" : "mic.circle")
+        let label: String = on ? (ko ? "듣는 중" : "LIVE") : (ko ? "말하기" : "TALK")
+        let shape: RoundedRectangle = RoundedRectangle(cornerRadius: 10)
+        return VStack(spacing: 2) {
             Image(systemName: icon)
                 .font(.system(size: 24, weight: .semibold))
             Text(label)
@@ -536,20 +680,18 @@ struct TalkButton: View {
         }
         .foregroundStyle(tint)
         .frame(width: 52, height: 44)
-        .background(RoundedRectangle(cornerRadius: 10).fill(fill))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(edge))
-        .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { _ in pressBegan() }
-                .onEnded { _ in pressEnded() }
-        )
-        .accessibilityLabel(ko ? "누르면 듣기 시작 · 길게 누르면 누르는 동안 듣기" : "Tap to listen · hold to talk while held")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { jarvis.listenNow() }
-        .onGeometryChange(for: CGRect.self) { proxy in proxy.frame(in: .global) } action: { frame in
-            InputDiagnostics.shared.talkFrame = frame
-        }
+        .background(shape.fill(fill))
+        .overlay(shape.strokeBorder(edge))
+    }
+
+    private var pressGesture: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { (_: DragGesture.Value) -> Void in
+                pressBegan()
+            }
+            .onEnded { (_: DragGesture.Value) -> Void in
+                pressEnded()
+            }
     }
 
     private func pressBegan() {

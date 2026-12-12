@@ -17,29 +17,49 @@ struct AttachmentChips: View {
         }
     }
 
+    // Small named parts keep each expression within Swift Playground's type-checker limit.
     private func chip(_ item: ChatAttachment) -> some View {
+        chipContent(item)
+            .foregroundStyle(Holo.ice)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(Holo.green.opacity(0.12)))
+            .overlay(Capsule().strokeBorder(Holo.green.opacity(0.5)).allowsHitTesting(false))
+            .frame(maxWidth: 240)
+    }
+
+    private func chipContent(_ item: ChatAttachment) -> some View {
         let reading: Bool = item.state == .reading
-        let detail: String = item.content?.summary ?? item.sizeText
         return HStack(spacing: 6) {
-            Image(systemName: Self.icon(item))
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Holo.green)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(item.name).font(Holo.mono(10, .bold)).lineLimit(1)
-                Text(detail).font(Holo.mono(8)).lineLimit(1).opacity(0.7)
-            }
+            chipIcon(item)
+            chipLabels(item)
             if reading { ProgressView().controlSize(.mini).tint(Holo.green) }
-            Button { jarvis.removeAttachment(item.id) } label: {
-                Image(systemName: "xmark.circle.fill").font(.system(size: 13))
-            }
-            .buttonStyle(.plain)
+            removeButton(item)
         }
-        .foregroundStyle(Holo.ice)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
-        .background(Capsule().fill(Holo.green.opacity(0.12)))
-        .overlay(Capsule().strokeBorder(Holo.green.opacity(0.5)).allowsHitTesting(false))
-        .frame(maxWidth: 240)
+    }
+
+    private func chipIcon(_ item: ChatAttachment) -> some View {
+        Image(systemName: Self.icon(item))
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(Holo.green)
+    }
+
+    private func chipLabels(_ item: ChatAttachment) -> some View {
+        let detail: String = item.content?.summary ?? item.sizeText
+        return VStack(alignment: .leading, spacing: 1) {
+            Text(item.name).font(Holo.mono(10, .bold)).lineLimit(1)
+            Text(detail).font(Holo.mono(8)).lineLimit(1).opacity(0.7)
+        }
+    }
+
+    private func removeButton(_ item: ChatAttachment) -> some View {
+        let id: UUID = item.id
+        return Button { () -> Void in
+            jarvis.removeAttachment(id)
+        } label: {
+            Image(systemName: "xmark.circle.fill").font(.system(size: 13))
+        }
+        .buttonStyle(.plain)
     }
 
     static func icon(_ item: ChatAttachment) -> String {

@@ -6,79 +6,81 @@ import os
 /// (launch arguments -JarvisVisionTest YES and -JarvisAttachmentTest YES).
 extension JarvisController {
     func runVisionTest() {
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
-            guard let self else { return }
-            // 1) A picture with Korean and English text, a QR code and colours, understood on device.
-            if let image = VisionTestImage.make() {
-                let box = ImageBox(image)
-                let summary = await Task.detached { VisionEngine.analyze(cgImage: box.image, source: "image") }.value
-                let text = summary.allText.replacingOccurrences(of: "\n", with: " ")
-                let codes = summary.barcodes.joined(separator: " | ")
-                let colours = summary.colors.joined(separator: ",")
-                let labels = summary.labels.prefix(4).map { $0.name }.joined(separator: ",")
-                Log.agent.info("Vision test: text='\(text, privacy: .public)' codes='\(codes, privacy: .public)' colours=\(colours, privacy: .public) labels=\(labels, privacy: .public)")
-            }
-            // 2) "What's on my screen?" reads Kyora's own screen.
-            let reply1 = await self.ask("what's on my screen")
-            Log.agent.info("Vision test: screen reply='\(String(reply1.prefix(200)), privacy: .public)'")
-            // 3) Screen sharing during the conversation (window snapshots in CI: no system prompt).
-            let shareStarted = Date()
-            _ = await self.ask("share my screen")
-            // A frame of the shared screen understood after sharing began (simulators read slowly).
-            var live = false
-            for _ in 0..<200 {
-                if let latest = self.screenShare.latest, latest.date > shareStarted { live = true; break }
-                try? await Task.sleep(nanoseconds: 200_000_000)
-            }
-            let sharing = self.screenShare.isSharing
-            let watching = self.screenShare.watchingScreenshots
-            Log.agent.info("Vision test: sharing=\(sharing, privacy: .public) live=\(live, privacy: .public) watching=\(watching, privacy: .public)")
-            _ = await self.ask("stop sharing")
-            Log.agent.info("Vision test: stopped=\(!self.screenShare.isSharing, privacy: .public)")
-            // 4) The camera: the simulator has none, so Kyora must say so (not fail silently).
-            let reply2 = await self.ask("what do you see?")
-            Log.agent.info("Vision test: camera reply='\(String(reply2.prefix(200)), privacy: .public)'")
-            // 5) The self-check: everything Kyora depends on, repaired where possible.
-            let spoken = await self.ask("run a self check")
-            let report: String = self.messages.last(where: { $0.role == .assistant && $0.text.hasPrefix("Self-check:") })?.text ?? ""
-            let lines: Int = report.split(separator: "\n").count
-            Log.agent.info("Vision test: self-check lines=\(lines, privacy: .public) spoken='\(String(spoken.prefix(160)), privacy: .public)'")
+        Task { @MainActor [weak self] in await self?.visionTestSteps() }
+    }
+
+    private func visionTestSteps() async {
+        try? await Task.sleep(nanoseconds: 4_000_000_000)
+        // 1) A picture with Korean and English text, a QR code and colours, understood on device.
+        if let image = VisionTestImage.make() {
+            let box = ImageBox(image)
+            let summary = await Task.detached { VisionEngine.analyze(cgImage: box.image, source: "image") }.value
+            let text = summary.allText.replacingOccurrences(of: "\n", with: " ")
+            let codes = summary.barcodes.joined(separator: " | ")
+            let colours = summary.colors.joined(separator: ",")
+            let labels = summary.labels.prefix(4).map { $0.name }.joined(separator: ",")
+            Log.agent.info("Vision test: text='\(text, privacy: .public)' codes='\(codes, privacy: .public)' colours=\(colours, privacy: .public) labels=\(labels, privacy: .public)")
         }
+        // 2) "What's on my screen?" reads Kyora's own screen.
+        let reply1 = await self.ask("what's on my screen")
+        Log.agent.info("Vision test: screen reply='\(String(reply1.prefix(200)), privacy: .public)'")
+        // 3) Screen sharing during the conversation (window snapshots in CI: no system prompt).
+        let shareStarted = Date()
+        _ = await self.ask("share my screen")
+        // A frame of the shared screen understood after sharing began (simulators read slowly).
+        var live = false
+        for _ in 0..<200 {
+            if let latest = self.screenShare.latest, latest.date > shareStarted { live = true; break }
+            try? await Task.sleep(nanoseconds: 200_000_000)
+        }
+        let sharing = self.screenShare.isSharing
+        let watching = self.screenShare.watchingScreenshots
+        Log.agent.info("Vision test: sharing=\(sharing, privacy: .public) live=\(live, privacy: .public) watching=\(watching, privacy: .public)")
+        _ = await self.ask("stop sharing")
+        Log.agent.info("Vision test: stopped=\(!self.screenShare.isSharing, privacy: .public)")
+        // 4) The camera: the simulator has none, so Kyora must say so (not fail silently).
+        let reply2 = await self.ask("what do you see?")
+        Log.agent.info("Vision test: camera reply='\(String(reply2.prefix(200)), privacy: .public)'")
+        // 5) The self-check: everything Kyora depends on, repaired where possible.
+        let spoken = await self.ask("run a self check")
+        let report: String = self.messages.last(where: { $0.role == .assistant && $0.text.hasPrefix("Self-check:") })?.text ?? ""
+        let lines: Int = report.split(separator: "\n").count
+        Log.agent.info("Vision test: self-check lines=\(lines, privacy: .public) spoken='\(String(spoken.prefix(160)), privacy: .public)'")
     }
 
     func runAttachmentTest() {
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
-            guard let self else { return }
-            let files = AttachmentTestFiles.make()
-            self.attach(urls: files.questionFiles)
-            await self.waitForReading()
-            for a in self.attachments {
-                let summary = a.content?.summary ?? "unread"
-                let excerpt = SceneSummary.excerpt(a.content?.text ?? "", 140)
-                Log.agent.info("Attachment test: \(a.name, privacy: .public) → \(summary, privacy: .public) | \(excerpt, privacy: .public)")
-            }
-            let reply = await self.ask("what's in these files?")
-            Log.agent.info("Attachment test: reply='\(SceneSummary.excerpt(reply, 300), privacy: .public)'")
-            // Work on a file goes to the studio: an INI file converted to JSON.
-            self.attach(urls: [files.ini])
-            await self.waitForReading()
-            _ = await self.ask("convert this to json")
-            var converted = false
-            var name = "none"
-            var json = ""
-            for _ in 0..<100 {
-                if let d = StudioController.shared.delivery, d.title.hasSuffix(".json") {
-                    name = d.title
-                    json = (try? String(contentsOf: d.url, encoding: .utf8)) ?? ""
-                    converted = json.contains("\"width\"") && json.contains("800")
-                    break
-                }
-                try? await Task.sleep(nanoseconds: 200_000_000)
-            }
-            Log.agent.info("Attachment test: converted=\(converted, privacy: .public) file=\(name, privacy: .public) json=\(SceneSummary.excerpt(json, 120), privacy: .public)")
+        Task { @MainActor [weak self] in await self?.attachmentTestSteps() }
+    }
+
+    private func attachmentTestSteps() async {
+        try? await Task.sleep(nanoseconds: 4_000_000_000)
+        let files = AttachmentTestFiles.make()
+        self.attach(urls: files.questionFiles)
+        await self.waitForReading()
+        for a in self.attachments {
+            let summary = a.content?.summary ?? "unread"
+            let excerpt = SceneSummary.excerpt(a.content?.text ?? "", 140)
+            Log.agent.info("Attachment test: \(a.name, privacy: .public) → \(summary, privacy: .public) | \(excerpt, privacy: .public)")
         }
+        let reply = await self.ask("what's in these files?")
+        Log.agent.info("Attachment test: reply='\(SceneSummary.excerpt(reply, 300), privacy: .public)'")
+        // Work on a file goes to the studio: an INI file converted to JSON.
+        self.attach(urls: [files.ini])
+        await self.waitForReading()
+        _ = await self.ask("convert this to json")
+        var converted = false
+        var name = "none"
+        var json = ""
+        for _ in 0..<100 {
+            if let d = StudioController.shared.delivery, d.title.hasSuffix(".json") {
+                name = d.title
+                json = (try? String(contentsOf: d.url, encoding: .utf8)) ?? ""
+                converted = json.contains("\"width\"") && json.contains("800")
+                break
+            }
+            try? await Task.sleep(nanoseconds: 200_000_000)
+        }
+        Log.agent.info("Attachment test: converted=\(converted, privacy: .public) file=\(name, privacy: .public) json=\(SceneSummary.excerpt(json, 120), privacy: .public)")
     }
 
     /// Submit like the user and return Kyora's reply (waits up to 30 s).

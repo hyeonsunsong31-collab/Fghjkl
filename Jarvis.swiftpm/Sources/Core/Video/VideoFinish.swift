@@ -185,64 +185,80 @@ enum VideoFinish {
     static func boxBlur(_ img: inout [Float], width w: Int, height h: Int, radius r: Int) {
         guard r > 0, w > 0, h > 0 else { return }
         var tmp = [Float](repeating: 0, count: img.count)
+        // Named functions, not one big closure: Swift Playground type-checks a closure's whole
+        // body as one expression under a small memory limit.
+        func bothPasses(_ src: UnsafeMutableBufferPointer<Float>, _ dst: UnsafeMutableBufferPointer<Float>) {
+            blurRows(src, into: dst, width: w, height: h, radius: r)
+            blurColumns(dst, into: src, width: w, height: h, radius: r)
+        }
+        img.withUnsafeMutableBufferPointer { (src: inout UnsafeMutableBufferPointer<Float>) -> Void in
+            tmp.withUnsafeMutableBufferPointer { (dst: inout UnsafeMutableBufferPointer<Float>) -> Void in
+                bothPasses(src, dst)
+            }
+        }
+    }
+
+    /// The horizontal pass: each row of `src` blurred into `dst`.
+    private static func blurRows(_ src: UnsafeMutableBufferPointer<Float>, into dst: UnsafeMutableBufferPointer<Float>,
+                                 width w: Int, height h: Int, radius r: Int) {
         let span: Float = Float(2 * r + 1)
-        img.withUnsafeMutableBufferPointer { (src: inout UnsafeMutableBufferPointer<Float>) in
-            tmp.withUnsafeMutableBufferPointer { (dst: inout UnsafeMutableBufferPointer<Float>) in
-                // Rows into tmp.
-                var y: Int = 0
-                while y < h {
-                    var c: Int = 0
-                    while c < 3 {
-                        var sum: Float = 0
-                        var k: Int = -r
-                        while k <= r {
-                            let xx: Int = Swift.min(Swift.max(k, 0), w - 1)
-                            sum += src[(y * w + xx) * 3 + c]
-                            k += 1
-                        }
-                        var x: Int = 0
-                        while x < w {
-                            dst[(y * w + x) * 3 + c] = sum / span
-                            let out: Int = Swift.min(Swift.max(x - r, 0), w - 1)
-                            let inn: Int = Swift.min(Swift.max(x + r + 1, 0), w - 1)
-                            let ai: Int = (y * w + inn) * 3 + c
-                            let ao: Int = (y * w + out) * 3 + c
-                            let step: Float = src[ai] - src[ao]
-                            sum += step
-                            x += 1
-                        }
-                        c += 1
-                    }
-                    y += 1
+        var y: Int = 0
+        while y < h {
+            var c: Int = 0
+            while c < 3 {
+                var sum: Float = 0
+                var k: Int = -r
+                while k <= r {
+                    let xx: Int = Swift.min(Swift.max(k, 0), w - 1)
+                    sum += src[(y * w + xx) * 3 + c]
+                    k += 1
                 }
-                // Columns back into img.
                 var x: Int = 0
                 while x < w {
-                    var c: Int = 0
-                    while c < 3 {
-                        var sum: Float = 0
-                        var k: Int = -r
-                        while k <= r {
-                            let yy: Int = Swift.min(Swift.max(k, 0), h - 1)
-                            sum += dst[(yy * w + x) * 3 + c]
-                            k += 1
-                        }
-                        var y2: Int = 0
-                        while y2 < h {
-                            src[(y2 * w + x) * 3 + c] = sum / span
-                            let out: Int = Swift.min(Swift.max(y2 - r, 0), h - 1)
-                            let inn: Int = Swift.min(Swift.max(y2 + r + 1, 0), h - 1)
-                            let bi: Int = (inn * w + x) * 3 + c
-                            let bo: Int = (out * w + x) * 3 + c
-                            let step: Float = dst[bi] - dst[bo]
-                            sum += step
-                            y2 += 1
-                        }
-                        c += 1
-                    }
+                    dst[(y * w + x) * 3 + c] = sum / span
+                    let out: Int = Swift.min(Swift.max(x - r, 0), w - 1)
+                    let inn: Int = Swift.min(Swift.max(x + r + 1, 0), w - 1)
+                    let ai: Int = (y * w + inn) * 3 + c
+                    let ao: Int = (y * w + out) * 3 + c
+                    let step: Float = src[ai] - src[ao]
+                    sum += step
                     x += 1
                 }
+                c += 1
             }
+            y += 1
+        }
+    }
+
+    /// The vertical pass: each column of `dst` blurred back into `src`.
+    private static func blurColumns(_ dst: UnsafeMutableBufferPointer<Float>, into src: UnsafeMutableBufferPointer<Float>,
+                                    width w: Int, height h: Int, radius r: Int) {
+        let span: Float = Float(2 * r + 1)
+        var x: Int = 0
+        while x < w {
+            var c: Int = 0
+            while c < 3 {
+                var sum: Float = 0
+                var k: Int = -r
+                while k <= r {
+                    let yy: Int = Swift.min(Swift.max(k, 0), h - 1)
+                    sum += dst[(yy * w + x) * 3 + c]
+                    k += 1
+                }
+                var y2: Int = 0
+                while y2 < h {
+                    src[(y2 * w + x) * 3 + c] = sum / span
+                    let out: Int = Swift.min(Swift.max(y2 - r, 0), h - 1)
+                    let inn: Int = Swift.min(Swift.max(y2 + r + 1, 0), h - 1)
+                    let bi: Int = (inn * w + x) * 3 + c
+                    let bo: Int = (out * w + x) * 3 + c
+                    let step: Float = dst[bi] - dst[bo]
+                    sum += step
+                    y2 += 1
+                }
+                c += 1
+            }
+            x += 1
         }
     }
 

@@ -444,7 +444,11 @@ enum Gzip {
             let (member, used) = try Inflate.inflatePortable(bytes, start: p)
             p += used
             guard p + 8 <= bytes.count else { throw ArchiveError.truncated }
-            let crc = UInt32(bytes[p]) | UInt32(bytes[p + 1]) << 8 | UInt32(bytes[p + 2]) << 16 | UInt32(bytes[p + 3]) << 24
+            let c0: UInt32 = UInt32(bytes[p])
+            let c1: UInt32 = UInt32(bytes[p + 1]) << 8
+            let c2: UInt32 = UInt32(bytes[p + 2]) << 16
+            let c3: UInt32 = UInt32(bytes[p + 3]) << 24
+            let crc: UInt32 = c0 | c1 | c2 | c3
             guard crc == CRC32.checksum(member) else { throw ArchiveError.checksumMismatch("gzip CRC") }
             p += 8
             out.append(contentsOf: member)

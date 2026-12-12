@@ -145,47 +145,11 @@ final class PerceptronPopulation {
         precondition(input.count == inputSize, "\(name): input \(input.count) ≠ \(inputSize)")
         lastInput = input
         let gain = modulators.outputGain / NeuromodulatorState().outputGain
-        var branchSums = [Float](repeating: 0, count: branchCount)
-
-        input.withUnsafeBufferPointer { x in
-            weight.withUnsafeBufferPointer { w in
-                for i in 0..<size {
-                    let start = Int(rowStart[i]), end = Int(rowStart[i + 1])
-                    for b in 0..<branchCount { branchSums[b] = 0 }
-                    var k = start
-                    var local = 0
-                    while k < end {
-                        let pre = x[Int(column[k])]
-                        var eff: Float = 1
-                        if stpEnabled {
-                            release[k] += (baselineRelease - release[k]) / tauFacilitation
-                            resources[k] += (1 - resources[k]) / tauDepression
-                            eff = (release[k] * resources[k]) / baselineRelease
-                            let used = release[k] * resources[k] * pre
-                            release[k] += baselineRelease * (1 - release[k]) * pre
-                            resources[k] = max(0, resources[k] - used)
-                        }
-                        branchSums[local % branchCount] += Float(sign[k]) * w[k] * eff * pre
-                        k += 1
-                        local += 1
-                    }
-                    var drive: Float = 0
-                    if branchCount == 1 {
-                        drive = branchSums[0]
-                    } else {
-                        for b in 0..<branchCount {
-                            drive += NeuroMath.sigmoid(branchSlope * (branchSums[b] - branchThreshold))
-                        }
-                    }
-                    if let extra = extraDrive { drive += extra[i] }
-                    potential[i] = leak * potential[i] + drive + bias[i]
-                    let pre = potential[i] - threshold[i]
-                    preActivation[i] = pre
-                    var y = activation.apply(pre) * gain
-                    if activation == .spiking && y > 0 { potential[i] = 0 }
-                    if y.isNaN { y = 0 }
-                    output[i] = y
-                }
+        // A method, not one big closure: Swift Playground type-checks a closure's whole body as a
+        // single expression under a small memory limit.
+        input.withUnsafeBufferPointer { (x: UnsafeBufferPointer<Float>) -> Void in
+            weight.withUnsafeBufferPointer { (w: UnsafeBufferPointer<Float>) -> Void in
+                forwardRows(x, w, gain: gain, extraDrive: extraDrive)
             }
         }
 
@@ -211,6 +175,48 @@ final class PerceptronPopulation {
         return output
     }
 
+    /// The forward pass of every neuron: short-term plasticity, dendritic branches, leak, activation.
+    private func forwardRows(_ x: UnsafeBufferPointer<Float>, _ w: UnsafeBufferPointer<Float>, gain: Float, extraDrive: [Float]?) {
+        var branchSums = [Float](repeating: 0, count: branchCount)
+        for i in 0..<size {
+            let start = Int(rowStart[i]), end = Int(rowStart[i + 1])
+            for b in 0..<branchCount { branchSums[b] = 0 }
+            var k = start
+            var local = 0
+            while k < end {
+                let pre = x[Int(column[k])]
+                var eff: Float = 1
+                if stpEnabled {
+                    release[k] += (baselineRelease - release[k]) / tauFacilitation
+                    resources[k] += (1 - resources[k]) / tauDepression
+                    eff = (release[k] * resources[k]) / baselineRelease
+                    let used = release[k] * resources[k] * pre
+                    release[k] += baselineRelease * (1 - release[k]) * pre
+                    resources[k] = max(0, resources[k] - used)
+                }
+                branchSums[local % branchCount] += Float(sign[k]) * w[k] * eff * pre
+                k += 1
+                local += 1
+            }
+            var drive: Float = 0
+            if branchCount == 1 {
+                drive = branchSums[0]
+            } else {
+                for b in 0..<branchCount {
+                    drive += NeuroMath.sigmoid(branchSlope * (branchSums[b] - branchThreshold))
+                }
+            }
+            if let extra = extraDrive { drive += extra[i] }
+            potential[i] = leak * potential[i] + drive + bias[i]
+            let pre = potential[i] - threshold[i]
+            preActivation[i] = pre
+            var y = activation.apply(pre) * gain
+            if activation == .spiking && y > 0 { potential[i] = 0 }
+            if y.isNaN { y = 0 }
+            output[i] = y
+        }
+    }
+
     private func applyKWinners(_ k: Int) {
         guard k > 0 else {
             for i in 0..<size { output[i] = 0 }
@@ -233,7 +239,8 @@ final class PerceptronPopulation {
     static func kthLargest(_ a: inout [Float], _ k: Int) -> Float {
         var lo = 0, hi = a.count - 1
         let target = k - 1
-        var rng = SplitMix64(seed: UInt64(a.count &* 2654435761))
+        let count: UInt64 = UInt64(a.count)
+        var rng = SplitMix64(seed: count &* 2654435761)
         while lo < hi {
             let pivotIndex = lo + Int(rng.next() % UInt64(hi - lo + 1))
             let pivot = a[pivotIndex]

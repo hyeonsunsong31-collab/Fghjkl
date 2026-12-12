@@ -170,16 +170,18 @@ jobs:
         run: |
           # Swift Playground's compiler extension sets a low -solver-memory-threshold: an expression
           # whose type-checking needs more memory fails with "unable to type-check this expression
-          # in reasonable time". List what fails at each limit (in MB).
+          # in reasonable time". List what fails at each limit (in KB; passing at a limit means
+          # passing at every higher one, so 4 MB and up are not repeated).
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           find Sources -name "*.swift" | sort > ../solver-files.txt
-          for MB in 16 8 4 2 1; do
+          for KB in 4096 2048 1024 768 512; do
             xcrun --sdk iphoneos swiftc -target arm64-apple-ios26.0 -sdk "$SDK" -swift-version 5 -wmo \
               -parse-as-library -module-name AppModule -typecheck \
-              -Xfrontend -solver-memory-threshold -Xfrontend $((MB * 1024 * 1024)) \
-              $(cat ../solver-files.txt) > ../solver-$MB.txt 2>&1 || true
-            echo "== limit ${MB} MB: $(grep -c 'error: the compiler is unable' ../solver-$MB.txt) expressions fail"
-            grep 'error: the compiler is unable' ../solver-$MB.txt | grep -v '^ ' | sed -E 's/^.*Sources\///; s/: error:.*//' | sort -u | head -60
+              -Xfrontend -solver-memory-threshold -Xfrontend $((KB * 1024)) \
+              $(cat ../solver-files.txt) > ../solver-$KB.txt 2>&1 || true
+            SITES=$(grep -E '^/.*: error: the compiler is unable' ../solver-$KB.txt | sed -E 's/^.*Sources\///; s/: error:.*//' | sort -u)
+            echo "== limit ${KB} KB: $(printf '%s' "$SITES" | grep -c . || true) expressions fail"
+            printf '%s\n' "$SITES" | head -80
           done
       - name: Slowest expressions to type-check (risk on older compilers)
         if: always()

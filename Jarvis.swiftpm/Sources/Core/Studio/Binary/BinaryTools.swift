@@ -115,7 +115,16 @@ enum BinaryTools {
 
     /// Text in a program or ROM as bytes: ASCII/UTF-8, or UTF-16LE when asked (Windows resources).
     static func encode(_ text: String, utf16: Bool) -> [UInt8] {
-        utf16 ? Array(text.utf16).flatMap { [UInt8($0 & 0xFF), UInt8($0 >> 8)] } : Array(text.utf8)
+        guard utf16 else { return Array(text.utf8) }
+        var out: [UInt8] = []
+        out.reserveCapacity(text.utf16.count * 2)
+        for unit in text.utf16 {
+            let low: UInt8 = UInt8(truncatingIfNeeded: unit)
+            let high: UInt8 = UInt8(truncatingIfNeeded: unit >> 8)
+            out.append(low)
+            out.append(high)
+        }
+        return out
     }
 
     /// Byte-for-byte comparison summary of two files.

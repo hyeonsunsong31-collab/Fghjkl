@@ -150,25 +150,40 @@ extension WakeWordMatcher {
     /// "Kyora, open YouTube" / "Hey Kyora …" / "쿄라 음악 틀어줘": a command addressed by name,
     /// accepted even while Kyora is asleep (only the name and at least one more word).
     func matchNamePrefix(_ transcript: String) -> Match? {
-        let original = transcript.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        // Typed steps: Swift Playground type-checks each expression under a small memory limit.
+        let original: [String] = transcript.split(whereSeparator: { (c: Character) -> Bool in c.isWhitespace }).map(String.init)
         guard !original.isEmpty else { return nil }
         var i = 0
         let lead: Set<String> = ["hey", "ok", "okay", "hi", "yo", "oi"]
-        while i < original.count - 1 && lead.contains(original[i].lowercased().filter { $0.isLetter }) { i += 1 }
-        let first = original[i]
-        let letters = first.lowercased().filter { $0.isLetter }
+        while i < original.count - 1 {
+            let word: String = Self.lettersOnly(original[i])
+            if !lead.contains(word) { break }
+            i += 1
+        }
+        let first: String = original[i]
+        let letters: String = Self.lettersOnly(first)
         // Korean: "쿄라", "쿄라야", "쿄라," — possibly glued to the command ("쿄라음악틀어줘").
         for name in ["쿄라", "교라", "꾜라"] where first.hasPrefix(name) {
             var rest = String(first.dropFirst(name.count))
             for vocative in ["야", "아", "님"] where rest.hasPrefix(vocative) { rest.removeFirst(vocative.count) }
             rest = rest.trimmingCharacters(in: CharacterSet.punctuationCharacters)
-            let tail = ([rest] + original[(i + 1)...]).filter { !$0.isEmpty }.joined(separator: " ")
-                .trimmingCharacters(in: CharacterSet.punctuationCharacters.union(.whitespaces))
+            var parts: [String] = [rest]
+            parts.append(contentsOf: original[(i + 1)...])
+            let kept: [String] = parts.filter { (p: String) -> Bool in !p.isEmpty }
+            let tail: String = kept.joined(separator: " ").trimmingCharacters(in: Self.edgeTrim)
             return tail.count >= 2 ? Match(trailingCommand: tail, confidence: 0.8, language: .korean) : nil
         }
         guard Self.isAssistantName(letters), i + 1 < original.count else { return nil }
-        let tail = original[(i + 1)...].joined(separator: " ").trimmingCharacters(in: CharacterSet.punctuationCharacters.union(.whitespaces))
+        let tail: String = original[(i + 1)...].joined(separator: " ").trimmingCharacters(in: Self.edgeTrim)
         guard tail.count >= 2 else { return nil }
         return Match(trailingCommand: tail, confidence: 0.75, language: .english)
+    }
+
+    /// Punctuation and spaces trimmed from both ends of a command.
+    private static var edgeTrim: CharacterSet { CharacterSet.punctuationCharacters.union(.whitespaces) }
+
+    /// The word's letters only, lower-cased ("Kyora," → "kyora").
+    private static func lettersOnly(_ word: String) -> String {
+        word.lowercased().filter { (c: Character) -> Bool in c.isLetter }
     }
 }

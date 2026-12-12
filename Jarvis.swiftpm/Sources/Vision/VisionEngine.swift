@@ -200,12 +200,25 @@ enum VisionEngine {
         var counts: [String: Int] = [:]
         var light: Double = 0
         for (r, g, b) in samples {
-            counts[SceneSummary.colorName(r: r, g: g, b: b), default: 0] += 1
-            light += 0.2126 * r + 0.7152 * g + 0.0722 * b
+            let name: String = SceneSummary.colorName(r: r, g: g, b: b)
+            counts[name, default: 0] += 1
+            let lum: Double = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            light += lum
         }
-        let total = samples.count
-        let names = counts.sorted { $0.value > $1.value }.filter { Double($0.value) / Double(total) >= 0.12 }.prefix(3).map(\.key)
-        return (Array(names), light / Double(total))
+        let total: Double = Double(samples.count)
+        // The (up to) three colours covering at least 12% each, most common first. A loop, not a
+        // chain of closures: Swift Playground type-checks each expression under a small memory limit.
+        let ranked: [(key: String, value: Int)] = counts.sorted(by: Self.moreCommon)
+        var names: [String] = []
+        for entry in ranked where names.count < 3 {
+            let share: Double = Double(entry.value) / total
+            if share >= 0.12 { names.append(entry.key) }
+        }
+        return (names, light / total)
+    }
+
+    private static func moreCommon(_ a: (key: String, value: Int), _ b: (key: String, value: Int)) -> Bool {
+        a.value > b.value
     }
 }
 

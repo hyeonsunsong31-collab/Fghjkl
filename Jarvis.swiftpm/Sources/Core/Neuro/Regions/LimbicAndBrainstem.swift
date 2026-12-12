@@ -18,12 +18,24 @@ struct Amygdala {
 
     /// English cues match whole words/phrases; Korean cues match stems inside words.
     static func hits(_ cues: [String], in lower: String, tokens: Set<String>) -> Int {
-        cues.filter { cue in
-            if cue.unicodeScalars.allSatisfy({ $0.isASCII }) {
-                return cue.contains(" ") ? (" " + lower + " ").contains(" " + cue + " ") : tokens.contains(cue)
-            }
-            return lower.contains(cue)
-        }.count
+        // A loop and a function, not a multi-statement closure: Swift Playground type-checks a
+        // closure's whole body as one expression under a small memory limit.
+        let padded: String = " " + lower + " "
+        var count: Int = 0
+        for cue in cues where matches(cue, lower: lower, padded: padded, tokens: tokens) {
+            count += 1
+        }
+        return count
+    }
+
+    private static func matches(_ cue: String, lower: String, padded: String, tokens: Set<String>) -> Bool {
+        let ascii: Bool = cue.unicodeScalars.allSatisfy { (u: Unicode.Scalar) -> Bool in u.isASCII }
+        guard ascii else { return lower.contains(cue) }
+        if cue.contains(" ") {
+            let phrase: String = " " + cue + " "
+            return padded.contains(phrase)
+        }
+        return tokens.contains(cue)
     }
 
     func appraise(_ text: String) -> Appraisal {
@@ -32,12 +44,17 @@ struct Amygdala {
         let urgentHits = Self.hits(Self.urgentWords, in: lower, tokens: tokens)
         let neg = Self.hits(Self.negativeWords, in: lower, tokens: tokens)
         let pos = Self.hits(Self.positiveWords, in: lower, tokens: tokens)
-        let exclaim = Float(text.filter { $0 == "!" }.count)
-        let letters = text.filter { $0.isLetter }
-        let caps = letters.isEmpty ? 0 : Float(letters.filter { $0.isUppercase }.count) / Float(letters.count)
-        let urgency = NeuroMath.clamp(Float(urgentHits) * 0.35 + exclaim * 0.1 + (caps > 0.6 && letters.count > 3 ? 0.3 : 0), 0, 1)
-        let valence = NeuroMath.clamp(Float(pos - neg) * 0.4, -1, 1)
-        let salience = NeuroMath.clamp(0.3 + urgency * 0.5 + abs(valence) * 0.3, 0, 1)
+        let marks: Int = text.filter { (c: Character) -> Bool in c == "!" }.count
+        let exclaim: Float = Float(marks)
+        let letters: String = text.filter { (c: Character) -> Bool in c.isLetter }
+        let upper: Int = letters.filter { (c: Character) -> Bool in c.isUppercase }.count
+        let caps: Float = letters.isEmpty ? 0 : Float(upper) / Float(letters.count)
+        let shouting: Float = (caps > 0.6 && letters.count > 3) ? 0.3 : 0
+        let urgencyRaw: Float = Float(urgentHits) * 0.35 + exclaim * 0.1 + shouting
+        let urgency: Float = NeuroMath.clamp(urgencyRaw, 0, 1)
+        let valence: Float = NeuroMath.clamp(Float(pos - neg) * 0.4, -1, 1)
+        let salienceRaw: Float = 0.3 + urgency * 0.5 + abs(valence) * 0.3
+        let salience: Float = NeuroMath.clamp(salienceRaw, 0, 1)
         return Appraisal(salience: salience, urgency: urgency, valence: valence)
     }
 }

@@ -78,31 +78,55 @@ struct HistoryPanel: View {
             .jarvisKeyboard(id: "history-search", text: $search, focused: $searchFocused, submit: { _ in reload() })
     }
 
+    // Small named parts: Swift Playground type-checks each expression under a tight memory limit.
     private var recordList: some View {
         LazyVStack(alignment: .leading, spacing: 8) {
-            switch tab {
-            case 0:
-                ForEach(messages) { (m: RecordKeeper.MessageRecord) in
-                    HistoryMessageRow(message: m)
-                }
-            case 1:
-                ForEach(runs) { (r: RecordKeeper.RunRecord) in
-                    HistoryRunRow(run: r, expanded: selectedRun?.id == r.id, language: jarvis.currentLanguage) {
-                        selectedRun = (selectedRun?.id == r.id) ? nil : r
-                    }
-                }
-            default:
-                ForEach(artifacts) { (a: RecordKeeper.ArtifactRecord) in
-                    HistoryArtifactRow(artifact: a)
-                }
-            }
+            records
+        }
+    }
+
+    @ViewBuilder
+    private var records: some View {
+        switch tab {
+        case 0: messageRows
+        case 1: runRows
+        default: artifactRows
+        }
+    }
+
+    private var messageRows: some View {
+        ForEach(messages) { (m: RecordKeeper.MessageRecord) in
+            HistoryMessageRow(message: m)
+        }
+    }
+
+    private var runRows: some View {
+        ForEach(runs) { (r: RecordKeeper.RunRecord) in
+            runRow(r)
+        }
+    }
+
+    private func runRow(_ r: RecordKeeper.RunRecord) -> some View {
+        let expanded: Bool = selectedRun?.id == r.id
+        return HistoryRunRow(run: r, expanded: expanded, language: jarvis.currentLanguage) { () -> Void in
+            toggleRun(r)
+        }
+    }
+
+    private func toggleRun(_ r: RecordKeeper.RunRecord) {
+        let open: Bool = selectedRun?.id == r.id
+        selectedRun = open ? nil : r
+    }
+
+    private var artifactRows: some View {
+        ForEach(artifacts) { (a: RecordKeeper.ArtifactRecord) in
+            HistoryArtifactRow(artifact: a)
         }
     }
 
     private var footer: some View {
         HStack {
-            Button(ko ? "대화 내보내기" : "Export transcript") { exportedURL = RecordKeeper.shared.exportTranscript(); reload() }
-                .font(Holo.mono(11, .bold)).foregroundStyle(Holo.cyan)
+            exportButton
             if let url = exportedURL {
                 ShareLink(item: url) { Label(ko ? "공유" : "Share", systemImage: "square.and.arrow.up") }
                     .font(Holo.mono(11)).foregroundStyle(Holo.cyan)
@@ -110,6 +134,20 @@ struct HistoryPanel: View {
             Spacer()
             Text(ko ? "파일 앱 › Kyora 폴더에도 저장됩니다" : "Also saved in Files › Kyora").font(Holo.mono(9)).foregroundStyle(Holo.ice.opacity(0.5))
         }
+    }
+
+    private var exportButton: some View {
+        let title: String = ko ? "대화 내보내기" : "Export transcript"
+        return Button(title) { () -> Void in
+            exportTranscript()
+        }
+        .font(Holo.mono(11, .bold))
+        .foregroundStyle(Holo.cyan)
+    }
+
+    private func exportTranscript() {
+        exportedURL = RecordKeeper.shared.exportTranscript()
+        reload()
     }
 
     private func reload() {

@@ -366,26 +366,48 @@ final class SoftRaster3D {
         let near: Float = camera.near
         let slopeX: Float = Float(width) * 0.5 / focal + 0.05
         let slopeY: Float = Float(height) * 0.5 / focal + 0.05
-        mesh.indices.withUnsafeBufferPointer { idx in
-            var t: Int = 0
-            while t + 2 < idx.count {
-                let a: CV = cvs[Int(idx[t])]
-                let bb: CV = cvs[Int(idx[t + 1])]
-                let c: CV = cvs[Int(idx[t + 2])]
-                t += 3
-                // Off to one side of the view: skip.
-                if a.c.z < near && bb.c.z < near && c.c.z < near { continue }
-                if a.c.x > a.c.z * slopeX && bb.c.x > bb.c.z * slopeX && c.c.x > c.c.z * slopeX { continue }
-                if a.c.x < -a.c.z * slopeX && bb.c.x < -bb.c.z * slopeX && c.c.x < -c.c.z * slopeX { continue }
-                if a.c.y > a.c.z * slopeY && bb.c.y > bb.c.z * slopeY && c.c.y > c.c.z * slopeY { continue }
-                if a.c.y < -a.c.z * slopeY && bb.c.y < -bb.c.z * slopeY && c.c.y < -c.c.z * slopeY { continue }
-                clipAndRaster(a, bb, c, item: item)
-            }
+        // A method, not one big closure: Swift Playground type-checks a closure's whole body as a
+        // single expression under a small memory limit.
+        mesh.indices.withUnsafeBufferPointer { (idx: UnsafeBufferPointer<UInt32>) -> Void in
+            drawTriangles(idx, cvs, near: near, slopeX: slopeX, slopeY: slopeY, item: item)
         }
     }
 
+    private func drawTriangles(_ idx: UnsafeBufferPointer<UInt32>, _ cvs: [CV], near: Float, slopeX: Float, slopeY: Float, item: Draw3D) {
+        var t: Int = 0
+        while t + 2 < idx.count {
+            let a: CV = cvs[Int(idx[t])]
+            let bb: CV = cvs[Int(idx[t + 1])]
+            let c: CV = cvs[Int(idx[t + 2])]
+            t += 3
+            // Off to one side of the view: skip.
+            if Self.culled(a.c, bb.c, c.c, near: near, slopeX: slopeX, slopeY: slopeY) { continue }
+            clipAndRaster(a, bb, c, item: item)
+        }
+    }
+
+    /// The whole triangle (camera space) lies behind the camera or beyond one side of the view.
+    static func culled(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>, near: Float, slopeX: Float, slopeY: Float) -> Bool {
+        if a.z < near && b.z < near && c.z < near { return true }
+        let ax: Float = a.z * slopeX
+        let bx: Float = b.z * slopeX
+        let cx: Float = c.z * slopeX
+        if a.x > ax && b.x > bx && c.x > cx { return true }
+        if a.x < -ax && b.x < -bx && c.x < -cx { return true }
+        let ay: Float = a.z * slopeY
+        let by: Float = b.z * slopeY
+        let cy: Float = c.z * slopeY
+        if a.y > ay && b.y > by && c.y > cy { return true }
+        if a.y < -ay && b.y < -by && c.y < -cy { return true }
+        return false
+    }
+
     func lerp(_ p: CV, _ q: CV, _ t: Float) -> CV {
-        CV(c: p.c + (q.c - p.c) * t, w: p.w + (q.w - p.w) * t, n: p.n + (q.n - p.n) * t, col: p.col + (q.col - p.col) * t)
+        let c: SIMD3<Float> = p.c + (q.c - p.c) * t
+        let w: SIMD3<Float> = p.w + (q.w - p.w) * t
+        let n: SIMD3<Float> = p.n + (q.n - p.n) * t
+        let col: SIMD3<Float> = p.col + (q.col - p.col) * t
+        return CV(c: c, w: w, n: n, col: col)
     }
 
     func clipAndRaster(_ a: CV, _ b: CV, _ c: CV, item: Draw3D) {
@@ -784,60 +806,68 @@ final class SoftRaster3D {
         }
         var img = PixelImage(width: w, height: h)
         let exposure: Float = light.exposure * meteredExposure()
+        // A method, not one big closure (Swift Playground's type-checker memory limit).
+        img.rgba.withUnsafeMutableBufferPointer { (out: inout UnsafeMutableBufferPointer<UInt8>) -> Void in
+            toneMap(into: out, exposure: exposure, fade: fade, fadeWhite: fadeWhite, seed: seed)
+        }
+        return img
+    }
+
+    /// Exposure, tone curve, saturation, contrast, vignette, grain and fade, into RGBA bytes.
+    private func toneMap(into out: UnsafeMutableBufferPointer<UInt8>, exposure: Float, fade: Float, fadeWhite: Bool, seed: UInt64) {
+        let w: Int = width
+        let h: Int = height
         let sat: Float = look.saturation
         let contrast: Float = look.contrast
         let lin: Bool = light.linear
-        img.rgba.withUnsafeMutableBufferPointer { (out: inout UnsafeMutableBufferPointer<UInt8>) in
-            for y in 0..<h {
-                for x in 0..<w {
-                    let i: Int = y * w + x
-                    var r: Float = rgb[i * 3] * exposure
-                    var g: Float = rgb[i * 3 + 1] * exposure
-                    var b: Float = rgb[i * 3 + 2] * exposure
-                    if lin {
-                        // Filmic curve, then back to display gamma.
-                        r = SoftRaster3D.filmic(r)
-                        g = SoftRaster3D.filmic(g)
-                        b = SoftRaster3D.filmic(b)
-                        r = powf(r, 1 / 2.2)
-                        g = powf(g, 1 / 2.2)
-                        b = powf(b, 1 / 2.2)
-                    } else {
-                        // Roll the brightest colours off instead of clipping them flat.
-                        r = SoftRaster3D.shoulder(r)
-                        g = SoftRaster3D.shoulder(g)
-                        b = SoftRaster3D.shoulder(b)
-                    }
-                    let lum: Float = 0.2126 * r + 0.7152 * g + 0.0722 * b
-                    r = lum + (r - lum) * sat
-                    g = lum + (g - lum) * sat
-                    b = lum + (b - lum) * sat
-                    r = (r - 0.5) * contrast + 0.5
-                    g = (g - 0.5) * contrast + 0.5
-                    b = (b - 0.5) * contrast + 0.5
-                    if look.vignette > 0 {
-                        let dx: Float = (Float(x) / Float(w) - 0.5) * 1.6
-                        let dy: Float = Float(y) / Float(h) - 0.5
-                        let v: Float = 1 - look.vignette * SoftRaster3D.smooth(0.25, 0.75, dx * dx + dy * dy)
-                        r *= v; g *= v; b *= v
-                    }
-                    if look.grain > 0 {
-                        let n: Float = (Float(VideoRandom.hash(x, y, seed)) - 0.5) * look.grain * 2
-                        r += n; g += n; b += n
-                    }
-                    if fade > 0 {
-                        let t: Float = fadeWhite ? 1 : 0
-                        r += (t - r) * fade; g += (t - g) * fade; b += (t - b) * fade
-                    }
-                    let o: Int = i * 4
-                    out[o] = unitByte(r)
-                    out[o + 1] = unitByte(g)
-                    out[o + 2] = unitByte(b)
-                    out[o + 3] = 255
+        for y in 0..<h {
+            for x in 0..<w {
+                let i: Int = y * w + x
+                var r: Float = rgb[i * 3] * exposure
+                var g: Float = rgb[i * 3 + 1] * exposure
+                var b: Float = rgb[i * 3 + 2] * exposure
+                if lin {
+                    // Filmic curve, then back to display gamma.
+                    r = SoftRaster3D.filmic(r)
+                    g = SoftRaster3D.filmic(g)
+                    b = SoftRaster3D.filmic(b)
+                    r = powf(r, 1 / 2.2)
+                    g = powf(g, 1 / 2.2)
+                    b = powf(b, 1 / 2.2)
+                } else {
+                    // Roll the brightest colours off instead of clipping them flat.
+                    r = SoftRaster3D.shoulder(r)
+                    g = SoftRaster3D.shoulder(g)
+                    b = SoftRaster3D.shoulder(b)
                 }
+                let lum: Float = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                r = lum + (r - lum) * sat
+                g = lum + (g - lum) * sat
+                b = lum + (b - lum) * sat
+                r = (r - 0.5) * contrast + 0.5
+                g = (g - 0.5) * contrast + 0.5
+                b = (b - 0.5) * contrast + 0.5
+                if look.vignette > 0 {
+                    let dx: Float = (Float(x) / Float(w) - 0.5) * 1.6
+                    let dy: Float = Float(y) / Float(h) - 0.5
+                    let v: Float = 1 - look.vignette * SoftRaster3D.smooth(0.25, 0.75, dx * dx + dy * dy)
+                    r *= v; g *= v; b *= v
+                }
+                if look.grain > 0 {
+                    let n: Float = (Float(VideoRandom.hash(x, y, seed)) - 0.5) * look.grain * 2
+                    r += n; g += n; b += n
+                }
+                if fade > 0 {
+                    let t: Float = fadeWhite ? 1 : 0
+                    r += (t - r) * fade; g += (t - g) * fade; b += (t - b) * fade
+                }
+                let o: Int = i * 4
+                out[o] = unitByte(r)
+                out[o + 1] = unitByte(g)
+                out[o + 2] = unitByte(b)
+                out[o + 3] = 255
             }
         }
-        return img
     }
 
     /// The exposure correction for the frame: its brightness is metered like a camera

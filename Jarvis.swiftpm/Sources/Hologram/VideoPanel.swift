@@ -187,48 +187,96 @@ struct VideoPanel: View {
 
     // MARK: Result
 
+    // Small named parts: Swift Playground type-checks each expression under a tight memory limit.
     @ViewBuilder
     private var resultCard: some View {
         if let r = studio.current, !studio.isWorking {
-            VStack(alignment: .leading, spacing: 8) {
-                if let p = player {
-                    VideoPlayer(player: p)
-                        .aspectRatio(CGFloat(r.width) / CGFloat(Swift.max(r.height, 1)), contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                }
-                Text(r.title).font(Holo.mono(13, .bold)).foregroundStyle(Holo.ice)
-                Text(details(r)).font(Holo.mono(10)).foregroundStyle(Holo.ice.opacity(0.7))
-                Text(r.report).font(Holo.mono(10)).foregroundStyle(r.passed ? Holo.green : Holo.amber)
-                HStack(spacing: 14) {
-                    Button {
-                        Task { note = await studio.saveToPhotos(r) }
-                    } label: {
-                        Label(korean ? "사진에 저장" : "Save to Photos", systemImage: "square.and.arrow.down")
-                    }
-                    ShareLink(item: r.url) {
-                        Label(korean ? "공유" : "Share", systemImage: "square.and.arrow.up")
-                    }
-                    Button(role: .destructive) { studio.delete(r) } label: {
-                        Label(korean ? "삭제" : "Delete", systemImage: "trash")
-                    }
-                }
-                .font(Holo.mono(11, .bold))
-                .foregroundStyle(Holo.cyan)
-                if !note.isEmpty { Text(note).font(Holo.mono(10)).foregroundStyle(Holo.amber) }
-                if !r.credits.isEmpty {
-                    Text(korean ? "출처" : "Credits").font(Holo.mono(10, .bold)).foregroundStyle(Holo.ice.opacity(0.8))
-                    ForEach(r.credits, id: \.self) { line in
-                        Text(line).font(Holo.mono(9)).foregroundStyle(Holo.ice.opacity(0.6))
-                    }
-                }
-            }
+            resultBody(r)
         } else if studio.phase == .failed || studio.phase == .cancelled {
             Text(studio.message).font(Holo.mono(11)).foregroundStyle(Holo.amber)
         } else if studio.current == nil && !studio.isWorking {
-            Text(korean ? "말이나 글로 영상을 요청하세요. 인터넷 없이 기기에서 바로 만듭니다." : "Ask for a video by voice or text. It's made right here on the device, no internet needed.")
-                .font(Holo.mono(11))
-                .foregroundStyle(Holo.ice.opacity(0.6))
+            emptyHint
         }
+    }
+
+    private func resultBody(_ r: VideoResult) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let p = player { videoView(p, r) }
+            Text(r.title).font(Holo.mono(13, .bold)).foregroundStyle(Holo.ice)
+            Text(details(r)).font(Holo.mono(10)).foregroundStyle(Holo.ice.opacity(0.7))
+            reportLine(r)
+            actions(r)
+            if !note.isEmpty { Text(note).font(Holo.mono(10)).foregroundStyle(Holo.amber) }
+            credits(r)
+        }
+    }
+
+    private func videoView(_ p: AVPlayer, _ r: VideoResult) -> some View {
+        let ratio: CGFloat = CGFloat(r.width) / CGFloat(Swift.max(r.height, 1))
+        return VideoPlayer(player: p)
+            .aspectRatio(ratio, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func reportLine(_ r: VideoResult) -> some View {
+        let tint: Color = r.passed ? Holo.green : Holo.amber
+        return Text(r.report).font(Holo.mono(10)).foregroundStyle(tint)
+    }
+
+    private func actions(_ r: VideoResult) -> some View {
+        HStack(spacing: 14) {
+            saveButton(r)
+            shareButton(r)
+            deleteButton(r)
+        }
+        .font(Holo.mono(11, .bold))
+        .foregroundStyle(Holo.cyan)
+    }
+
+    private func saveButton(_ r: VideoResult) -> some View {
+        Button { () -> Void in
+            save(r)
+        } label: {
+            Label(korean ? "사진에 저장" : "Save to Photos", systemImage: "square.and.arrow.down")
+        }
+    }
+
+    private func save(_ r: VideoResult) {
+        Task { @MainActor in
+            note = await studio.saveToPhotos(r)
+        }
+    }
+
+    private func shareButton(_ r: VideoResult) -> some View {
+        ShareLink(item: r.url) {
+            Label(korean ? "공유" : "Share", systemImage: "square.and.arrow.up")
+        }
+    }
+
+    private func deleteButton(_ r: VideoResult) -> some View {
+        Button(role: .destructive) { () -> Void in
+            studio.delete(r)
+        } label: {
+            Label(korean ? "삭제" : "Delete", systemImage: "trash")
+        }
+    }
+
+    @ViewBuilder
+    private func credits(_ r: VideoResult) -> some View {
+        if !r.credits.isEmpty {
+            Text(korean ? "출처" : "Credits").font(Holo.mono(10, .bold)).foregroundStyle(Holo.ice.opacity(0.8))
+            ForEach(r.credits, id: \.self) { (line: String) in
+                Text(line).font(Holo.mono(9)).foregroundStyle(Holo.ice.opacity(0.6))
+            }
+        }
+    }
+
+    private var emptyHint: some View {
+        let text: String = korean ? "말이나 글로 영상을 요청하세요. 인터넷 없이 기기에서 바로 만듭니다."
+                                  : "Ask for a video by voice or text. It's made right here on the device, no internet needed."
+        return Text(text)
+            .font(Holo.mono(11))
+            .foregroundStyle(Holo.ice.opacity(0.6))
     }
 
     private func details(_ r: VideoResult) -> String {

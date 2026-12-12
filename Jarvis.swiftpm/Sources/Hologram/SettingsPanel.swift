@@ -199,39 +199,99 @@ struct SettingsPanel: View {
 
     // MARK: Vibe-coding stats (measured)
 
+    // Small named parts: Swift Playground type-checks each expression under a tight memory limit.
     private var codingStatsSection: some View {
-        let stats: CodingStats = CodingStats.shared
-        return group(ko ? "바이브 코딩 스탯 (기기에서 실측)" : "Vibe-coding stats (measured on this device)") {
-            if let run = stats.last {
-                let pct: Int = Int((run.rate * 100).rounded())
-                Text(ko ? "통과 \(run.passed)/\(run.total) 과제 · \(pct)%" : "Passed \(run.passed)/\(run.total) tasks · \(pct)%")
-                    .font(Holo.mono(15, .bold)).foregroundStyle(Holo.cyan)
-                Text(ko ? "첫 답에 바로 통과 \(run.firstTry)/\(run.total) · 엔진: \(run.engine)" : "Right on the first answer \(run.firstTry)/\(run.total) · engine: \(run.engine)")
-                    .font(Holo.mono(11)).foregroundStyle(Holo.ice.opacity(0.85))
-                ForEach(BenchTask.Tier.allCases, id: \.self) { (tier: BenchTask.Tier) in
-                    let t = run.tier(tier)
-                    Text("\(tierName(tier)) \(t.passed)/\(t.total)").font(Holo.mono(11)).foregroundStyle(Holo.ice.opacity(0.8))
-                }
-                Text(run.date.formatted(date: .abbreviated, time: .shortened)).font(Holo.mono(10)).foregroundStyle(Holo.ice.opacity(0.55))
-            } else if !stats.running {
-                Text(ko ? "아직 측정 결과가 없습니다." : "Not measured yet.").font(Holo.mono(11)).foregroundStyle(Holo.ice.opacity(0.7))
-            }
-            if stats.running {
-                ProgressView(value: Double(stats.done), total: Double(CodingBench.tasks.count)).tint(Holo.cyan)
-                Text(ko ? "측정 중 \(stats.done)/\(CodingBench.tasks.count) · \(stats.current)" : "Measuring \(stats.done)/\(CodingBench.tasks.count) · \(stats.current)")
-                    .font(Holo.mono(10)).foregroundStyle(Holo.ice.opacity(0.7))
-            } else {
-                Button(stats.last == nil ? (ko ? "측정" : "Measure") : (ko ? "다시 측정" : "Measure again")) {
-                    stats.measure(deepThink: jarvis.deepThink, korean: ko)
-                }
-                .font(Holo.mono(11, .bold)).buttonStyle(.bordered).tint(Holo.cyan)
-            }
-            if !stats.message.isEmpty { Text(stats.message).font(Holo.mono(10)).foregroundStyle(Holo.amber) }
-            Text(ko ? "JavaScript 과제 24개(쉬움·보통·어려움 각 8개)를 기기 안 모델이 직접 풀고, 모델이 보지 못한 숨겨진 테스트 146개로 채점합니다. 모델은 문제와 예시만 보며, 틀리면 예시로만 다섯 번까지 고칩니다(스튜디오 코딩 에이전트와 같은 최대 6번). 숫자는 이 측정에서만 나오며 손으로 넣은 값이 없습니다. Opus 5.5 같은 클라우드 모델은 실행하지 않으므로 비교 수치는 표시하지 않습니다."
-                    : "24 JavaScript tasks (8 easy, 8 medium, 8 hard) are solved by the on-device model and scored by 146 hidden tests it never sees. It gets the task and examples only, and may fix its answer up to five times from the examples (the same six-answer budget as the studio's coding agent). Every number comes from this measurement; none is written in by hand. No cloud model such as Opus 5.5 is run, so no comparison with one is shown.")
-                .font(.system(size: 11, design: .rounded)).foregroundStyle(Holo.ice.opacity(0.6))
+        let title: String = ko ? "바이브 코딩 스탯 (기기에서 실측)" : "Vibe-coding stats (measured on this device)"
+        return group(title) {
+            statsHeadline
+            statsActivity
+            statsNote
+            statsExplanation
         }
-        .onAppear { stats.measureIfNeeded(deepThink: jarvis.deepThink, korean: ko) }
+        .onAppear { () -> Void in
+            CodingStats.shared.measureIfNeeded(deepThink: jarvis.deepThink, korean: ko)
+        }
+    }
+
+    @ViewBuilder
+    private var statsHeadline: some View {
+        if let run = CodingStats.shared.last {
+            statsResult(run)
+        } else if !CodingStats.shared.running {
+            Text(ko ? "아직 측정 결과가 없습니다." : "Not measured yet.").font(Holo.mono(11)).foregroundStyle(Holo.ice.opacity(0.7))
+        }
+    }
+
+    private func statsResult(_ run: CodingBench.Run) -> some View {
+        let pct: Int = Int((run.rate * 100).rounded())
+        let passed: String = ko ? "통과 \(run.passed)/\(run.total) 과제 · \(pct)%" : "Passed \(run.passed)/\(run.total) tasks · \(pct)%"
+        let first: String = ko ? "첫 답에 바로 통과 \(run.firstTry)/\(run.total) · 엔진: \(run.engine)"
+                               : "Right on the first answer \(run.firstTry)/\(run.total) · engine: \(run.engine)"
+        let when: String = run.date.formatted(date: .abbreviated, time: .shortened)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(passed).font(Holo.mono(15, .bold)).foregroundStyle(Holo.cyan)
+            Text(first).font(Holo.mono(11)).foregroundStyle(Holo.ice.opacity(0.85))
+            ForEach(BenchTask.Tier.allCases, id: \.self) { (tier: BenchTask.Tier) in
+                tierLine(run, tier)
+            }
+            Text(when).font(Holo.mono(10)).foregroundStyle(Holo.ice.opacity(0.55))
+        }
+    }
+
+    private func tierLine(_ run: CodingBench.Run, _ tier: BenchTask.Tier) -> some View {
+        let t: (passed: Int, total: Int) = run.tier(tier)
+        let line: String = "\(tierName(tier)) \(t.passed)/\(t.total)"
+        return Text(line).font(Holo.mono(11)).foregroundStyle(Holo.ice.opacity(0.8))
+    }
+
+    @ViewBuilder
+    private var statsActivity: some View {
+        if CodingStats.shared.running {
+            statsProgress
+        } else {
+            measureButton
+        }
+    }
+
+    private var statsProgress: some View {
+        let stats: CodingStats = CodingStats.shared
+        let count: Int = CodingBench.tasks.count
+        let line: String = ko ? "측정 중 \(stats.done)/\(count) · \(stats.current)" : "Measuring \(stats.done)/\(count) · \(stats.current)"
+        return VStack(alignment: .leading, spacing: 8) {
+            ProgressView(value: Double(stats.done), total: Double(count)).tint(Holo.cyan)
+            Text(line).font(Holo.mono(10)).foregroundStyle(Holo.ice.opacity(0.7))
+        }
+    }
+
+    private var measureButton: some View {
+        let again: Bool = CodingStats.shared.last != nil
+        let title: String
+        if again {
+            title = ko ? "다시 측정" : "Measure again"
+        } else {
+            title = ko ? "측정" : "Measure"
+        }
+        return Button(title) { () -> Void in
+            CodingStats.shared.measure(deepThink: jarvis.deepThink, korean: ko)
+        }
+        .font(Holo.mono(11, .bold))
+        .buttonStyle(.bordered)
+        .tint(Holo.cyan)
+    }
+
+    @ViewBuilder
+    private var statsNote: some View {
+        if !CodingStats.shared.message.isEmpty {
+            Text(CodingStats.shared.message).font(Holo.mono(10)).foregroundStyle(Holo.amber)
+        }
+    }
+
+    private var statsExplanation: some View {
+        let text: String = ko ? "JavaScript 과제 24개(쉬움·보통·어려움 각 8개)를 기기 안 모델이 직접 풀고, 모델이 보지 못한 숨겨진 테스트 146개로 채점합니다. 모델은 문제와 예시만 보며, 틀리면 예시로만 다섯 번까지 고칩니다(스튜디오 코딩 에이전트와 같은 최대 6번). 숫자는 이 측정에서만 나오며 손으로 넣은 값이 없습니다. Opus 5.5 같은 클라우드 모델은 실행하지 않으므로 비교 수치는 표시하지 않습니다."
+                    : "24 JavaScript tasks (8 easy, 8 medium, 8 hard) are solved by the on-device model and scored by 146 hidden tests it never sees. It gets the task and examples only, and may fix its answer up to five times from the examples (the same six-answer budget as the studio's coding agent). Every number comes from this measurement; none is written in by hand. No cloud model such as Opus 5.5 is run, so no comparison with one is shown."
+        return Text(text)
+            .font(.system(size: 11, design: .rounded))
+            .foregroundStyle(Holo.ice.opacity(0.6))
     }
 
     private func tierName(_ tier: BenchTask.Tier) -> String {

@@ -111,6 +111,15 @@ enum TextDiff {
         }
     }
 
+    /// "@@ -12,5 +12,6 @@" → 12 (1 when the header has no number).
+    private static func oldStart(_ header: String) -> Int {
+        let fields: [Substring] = header.dropFirst(3).split(separator: " ")
+        guard let range = fields.first else { return 1 }
+        let parts: [Substring] = range.dropFirst().split(separator: ",")
+        guard let first = parts.first, let n = Int(first) else { return 1 }
+        return n
+    }
+
     static func hunks(_ patch: String) -> [Hunk] {
         var out: [Hunk] = []
         var current: Hunk?
@@ -118,8 +127,7 @@ enum TextDiff {
         for line in body.components(separatedBy: "\n") {
             if line.hasPrefix("@@") {
                 if let c = current { out.append(c) }
-                let nums = line.dropFirst(3).split(separator: " ").first?.dropFirst().split(separator: ",").first.flatMap { Int($0) } ?? 1
-                current = Hunk(oldStart: nums, lines: [])
+                current = Hunk(oldStart: Self.oldStart(line), lines: [])
             } else if current != nil, let first = line.first, first == " " || first == "+" || first == "-" {
                 if line.hasPrefix("---") || line.hasPrefix("+++") { continue }
                 current!.lines.append(line)

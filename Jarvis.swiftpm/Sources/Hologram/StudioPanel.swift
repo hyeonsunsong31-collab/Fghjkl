@@ -184,42 +184,73 @@ private struct WorkspaceBar: View {
         KeyboardRouter.shared.hide(resign: true)
     }
 
+    // Small named parts: Swift Playground type-checks each expression under a tight memory limit.
     private var chips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                ForEach(studio.workspaces) { ws in
+                ForEach(studio.workspaces) { (ws: Workspace) in
                     chip(ws)
                 }
-                Button { studio.newWorkspace() } label: {
-                    Image(systemName: "plus").font(.system(size: 12, weight: .bold))
-                        .frame(width: 30, height: 26)
-                        .background(Capsule().strokeBorder(Holo.cyan.opacity(0.5)))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Holo.cyan)
+                addButton
             }
         }
     }
 
-    private func chip(_ ws: Workspace) -> some View {
-        let selected: Bool = ws.id == studio.activeID
-        let pending: Int = ws.pending.count
-        return Button { studio.select(ws.id) } label: {
-            HStack(spacing: 4) {
-                Text(ws.name).lineLimit(1)
-                if pending > 0 { Text("\(pending)").foregroundStyle(Holo.amber) }
-            }
-            .font(Holo.mono(11, selected ? .bold : .medium))
-            .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(Capsule().fill(selected ? Holo.cyan.opacity(0.22) : Color.white.opacity(0.05)))
-            .overlay(Capsule().strokeBorder(Holo.cyan.opacity(selected ? 0.8 : 0.25)))
+    private var addButton: some View {
+        Button { () -> Void in
+            studio.newWorkspace()
+        } label: {
+            Image(systemName: "plus").font(.system(size: 12, weight: .bold))
+                .frame(width: 30, height: 26)
+                .background(Capsule().strokeBorder(Holo.cyan.opacity(0.5)))
         }
         .buttonStyle(.plain)
-        .foregroundStyle(selected ? Holo.cyan : Holo.ice)
-        .contextMenu {
-            Button(korean ? "이름 바꾸기" : "Rename") { newName = ws.name; renaming = ws }
-            Button(korean ? "삭제" : "Delete", role: .destructive) { studio.delete(ws.id) }
+        .foregroundStyle(Holo.cyan)
+    }
+
+    private func chip(_ ws: Workspace) -> some View {
+        let selected: Bool = ws.id == studio.activeID
+        let id: String = ws.id
+        let tint: Color = selected ? Holo.cyan : Holo.ice
+        return Button { () -> Void in
+            studio.select(id)
+        } label: {
+            chipLabel(ws, selected: selected)
         }
+        .buttonStyle(.plain)
+        .foregroundStyle(tint)
+        .contextMenu { chipMenu(ws) }
+    }
+
+    private func chipLabel(_ ws: Workspace, selected: Bool) -> some View {
+        let pending: Int = ws.pending.count
+        let fill: Color = selected ? Holo.cyan.opacity(0.22) : Color.white.opacity(0.05)
+        let edge: Color = Holo.cyan.opacity(selected ? 0.8 : 0.25)
+        let weight: Font.Weight = selected ? .bold : .medium
+        return HStack(spacing: 4) {
+            Text(ws.name).lineLimit(1)
+            if pending > 0 { Text("\(pending)").foregroundStyle(Holo.amber) }
+        }
+        .font(Holo.mono(11, weight))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(Capsule().fill(fill))
+        .overlay(Capsule().strokeBorder(edge))
+    }
+
+    @ViewBuilder
+    private func chipMenu(_ ws: Workspace) -> some View {
+        Button(korean ? "이름 바꾸기" : "Rename") { () -> Void in
+            startRename(ws)
+        }
+        Button(korean ? "삭제" : "Delete", role: .destructive) { () -> Void in
+            studio.delete(ws.id)
+        }
+    }
+
+    private func startRename(_ ws: Workspace) {
+        newName = ws.name
+        renaming = ws
     }
 }
 
@@ -232,37 +263,67 @@ private struct RequestList: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 6) {
-                if let product = workspace?.product {
-                    Text("\(product.title) · \(product.kind) · v\(workspace?.latestVersion ?? 0)")
-                        .font(Holo.mono(11, .bold)).foregroundStyle(Holo.cyan)
-                }
-                ForEach((workspace?.requests ?? []).reversed()) { r in
-                    row(r)
-                }
-                if (workspace?.requests ?? []).isEmpty {
-                    Text(korean ? "요청을 여러 개 쌓아 두면 순서대로 모두 적용합니다." : "Stack as many requests as you like; they are applied one after another.")
-                        .font(Holo.mono(10)).foregroundStyle(Holo.ice.opacity(0.55))
-                }
+                header
+                rows
+                emptyHint
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
+    @ViewBuilder
+    private var header: some View {
+        if let ws = workspace, let product = ws.product {
+            let line: String = "\(product.title) · \(product.kind) · v\(ws.latestVersion)"
+            Text(line).font(Holo.mono(11, .bold)).foregroundStyle(Holo.cyan)
+        }
+    }
+
+    private var rows: some View {
+        let requests: [WorkRequest] = Array((workspace?.requests ?? []).reversed())
+        return ForEach(requests) { (r: WorkRequest) in
+            row(r)
+        }
+    }
+
+    @ViewBuilder
+    private var emptyHint: some View {
+        if (workspace?.requests ?? []).isEmpty {
+            Text(korean ? "요청을 여러 개 쌓아 두면 순서대로 모두 적용합니다." : "Stack as many requests as you like; they are applied one after another.")
+                .font(Holo.mono(10)).foregroundStyle(Holo.ice.opacity(0.55))
+        }
+    }
+
     private func row(_ r: WorkRequest) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .top, spacing: 6) {
-                Image(systemName: icon(r.status)).foregroundStyle(color(r.status))
-                Text(r.text).font(Holo.mono(11)).foregroundStyle(Holo.ice)
-            }
+            rowTitle(r)
             if let summary = r.summary {
                 Text(summary).font(Holo.mono(10)).foregroundStyle(Holo.ice.opacity(0.65))
             }
-            ForEach(r.checks.prefix(8), id: \.self) { check in
-                Text(check).font(Holo.mono(9)).foregroundStyle(check.hasPrefix("✗") ? Holo.red : Holo.green.opacity(0.85))
-            }
+            checkLines(r)
         }
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.04)))
+    }
+
+    private func rowTitle(_ r: WorkRequest) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Image(systemName: icon(r.status)).foregroundStyle(color(r.status))
+            Text(r.text).font(Holo.mono(11)).foregroundStyle(Holo.ice)
+        }
+    }
+
+    private func checkLines(_ r: WorkRequest) -> some View {
+        let checks: [String] = Array(r.checks.prefix(8))
+        return ForEach(checks, id: \.self) { (check: String) in
+            checkLine(check)
+        }
+    }
+
+    private func checkLine(_ check: String) -> some View {
+        let failed: Bool = check.hasPrefix("✗")
+        let tint: Color = failed ? Holo.red : Holo.green.opacity(0.85)
+        return Text(check).font(Holo.mono(9)).foregroundStyle(tint)
     }
 
     private func icon(_ s: WorkRequest.Status) -> String {

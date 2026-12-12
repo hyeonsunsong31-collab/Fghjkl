@@ -86,60 +86,134 @@ struct StatusBar: View {
 }
 
 /// Hand-tracking overlay: fingertip dots and the manipulation reticle.
+/// (Small named parts: Swift Playground type-checks each expression under a tight memory limit.)
 struct HandOverlay: View {
     @Environment(JarvisController.self) private var jarvis
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                ForEach(Array(jarvis.hands.overlayPoints.enumerated()), id: \.offset) { i, p in
-                    Circle()
-                        .fill(i % 4 < 2 ? Holo.cyan : Holo.ice.opacity(0.4))
-                        .frame(width: i % 4 < 2 ? 12 : 7, height: i % 4 < 2 ? 12 : 7)
-                        .position(x: p.x * geo.size.width, y: p.y * geo.size.height)
-                        .holoGlow(Holo.cyan, radius: 6)
-                }
-                if let r = jarvis.scene.reticle {
-                    ZStack {
-                        Circle().strokeBorder(jarvis.scene.reticlePinching ? Holo.amber : Holo.cyan, lineWidth: 2).frame(width: 44, height: 44)
-                        Circle().fill((jarvis.scene.reticlePinching ? Holo.amber : Holo.cyan).opacity(0.35)).frame(width: 10, height: 10)
-                        CornerBrackets(length: 8).stroke(Holo.cyan, lineWidth: 1.5).frame(width: 60, height: 60)
-                    }
-                    .position(r)
-                    .holoGlow(jarvis.scene.reticlePinching ? Holo.amber : Holo.cyan, radius: 8)
-                }
-            }
+        GeometryReader { (geo: GeometryProxy) in
+            overlay(geo.size)
         }
         .allowsHitTesting(false)
+    }
+
+    private func overlay(_ size: CGSize) -> some View {
+        let points: [CGPoint] = jarvis.hands.overlayPoints
+        return ZStack {
+            ForEach(0..<points.count, id: \.self) { (i: Int) in
+                fingertip(i, points[i], size)
+            }
+            reticle
+        }
+    }
+
+    private func fingertip(_ i: Int, _ p: CGPoint, _ size: CGSize) -> some View {
+        let tip: Bool = i % 4 < 2
+        let side: CGFloat = tip ? 12 : 7
+        let colour: Color = tip ? Holo.cyan : Holo.ice.opacity(0.4)
+        let x: CGFloat = p.x * size.width
+        let y: CGFloat = p.y * size.height
+        return Circle()
+            .fill(colour)
+            .frame(width: side, height: side)
+            .position(x: x, y: y)
+            .holoGlow(Holo.cyan, radius: 6)
+    }
+
+    @ViewBuilder
+    private var reticle: some View {
+        if let r = jarvis.scene.reticle {
+            reticleMark(at: r)
+        }
+    }
+
+    private func reticleMark(at r: CGPoint) -> some View {
+        let colour: Color = jarvis.scene.reticlePinching ? Holo.amber : Holo.cyan
+        return ZStack {
+            Circle().strokeBorder(colour, lineWidth: 2).frame(width: 44, height: 44)
+            Circle().fill(colour.opacity(0.35)).frame(width: 10, height: 10)
+            CornerBrackets(length: 8).stroke(Holo.cyan, lineWidth: 1.5).frame(width: 60, height: 60)
+        }
+        .position(r)
+        .holoGlow(colour, radius: 8)
     }
 }
 
 /// Small music mini-player card (also keeps the web player alive in the view hierarchy).
 struct MiniPlayer: View {
     @Environment(JarvisController.self) private var jarvis
+
     var body: some View {
+        let playing: Bool = jarvis.music.nowPlaying != nil
+        return content
+            .padding(playing ? 8 : 0)
+            .background(backdrop(playing))
+    }
+
+    private func backdrop(_ playing: Bool) -> AnyView {
+        playing ? AnyView(Color.clear.holoPanel(corner: 10)) : AnyView(Color.clear)
+    }
+
+    private var content: some View {
         HStack(spacing: 10) {
-            // The web player stays in the window (WebKit needs that for playback) but is
-            // shrunk to a single invisible point while nothing is playing.
-            MusicPlayerHost(music: jarvis.music)
-                .frame(width: jarvis.music.nowPlaying == nil ? 1 : 96, height: jarvis.music.nowPlaying == nil ? 1 : 54)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .opacity(jarvis.music.nowPlaying == nil ? 0.01 : 1)
-                .allowsHitTesting(jarvis.music.nowPlaying != nil)
+            player
             if let song = jarvis.music.nowPlaying {
-                VStack(alignment: .leading, spacing: 2) {
-                    HUDLabel(text: jarvis.currentLanguage == .korean ? "재생 중" : "Now playing", color: Holo.cyan, size: 8)
-                    Text(song).font(.system(size: 12, design: .rounded)).foregroundStyle(.white).lineLimit(2)
-                }
-                Button { Task { _ = jarvis.music.isPlaying ? await jarvis.music.pause() : await jarvis.music.resume() } } label: {
-                    Image(systemName: jarvis.music.isPlaying ? "pause.fill" : "play.fill").foregroundStyle(Holo.cyan)
-                }
-                .buttonStyle(.plain)
-                Button { Task { _ = await jarvis.music.next() } } label: { Image(systemName: "forward.fill").foregroundStyle(Holo.cyan) }
-                    .buttonStyle(.plain)
+                songInfo(song)
+                playPauseButton
+                nextButton
             }
         }
-        .padding(jarvis.music.nowPlaying == nil ? 0 : 8)
-        .background(jarvis.music.nowPlaying == nil ? AnyView(Color.clear) : AnyView(Color.clear.holoPanel(corner: 10)))
+    }
+
+    /// The web player stays in the window (WebKit needs that for playback) but is
+    /// shrunk to a single invisible point while nothing is playing.
+    private var player: some View {
+        let playing: Bool = jarvis.music.nowPlaying != nil
+        return MusicPlayerHost(music: jarvis.music)
+            .frame(width: playing ? 96 : 1, height: playing ? 54 : 1)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .opacity(playing ? 1 : 0.01)
+            .allowsHitTesting(playing)
+    }
+
+    private func songInfo(_ song: String) -> some View {
+        let title: String = jarvis.currentLanguage == .korean ? "재생 중" : "Now playing"
+        return VStack(alignment: .leading, spacing: 2) {
+            HUDLabel(text: title, color: Holo.cyan, size: 8)
+            Text(song).font(.system(size: 12, design: .rounded)).foregroundStyle(.white).lineLimit(2)
+        }
+    }
+
+    private var playPauseButton: some View {
+        let icon: String = jarvis.music.isPlaying ? "pause.fill" : "play.fill"
+        return Button { () -> Void in
+            togglePlay()
+        } label: {
+            Image(systemName: icon).foregroundStyle(Holo.cyan)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var nextButton: some View {
+        Button { () -> Void in
+            nextSong()
+        } label: {
+            Image(systemName: "forward.fill").foregroundStyle(Holo.cyan)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func togglePlay() {
+        let music: MusicService = jarvis.music
+        Task { @MainActor in
+            if music.isPlaying { _ = await music.pause() } else { _ = await music.resume() }
+        }
+    }
+
+    private func nextSong() {
+        let music: MusicService = jarvis.music
+        Task { @MainActor in
+            _ = await music.next()
+        }
     }
 }

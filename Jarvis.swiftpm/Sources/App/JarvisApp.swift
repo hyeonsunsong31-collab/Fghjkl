@@ -16,47 +16,80 @@ struct JarvisApp: App {
         LaunchTimer.markAppStart()
     }
 
+    // Small named parts: Swift Playground type-checks each expression under a tight memory
+    // limit, and one big Scene body with closures inside does not fit it.
     var body: some Scene {
         WindowGroup {
-            Group {
-                if let jarvis {
-                    RootView()
-                        // CI: emulate a narrow window (the Swift Playground preview pane, Split View).
-                        .frame(maxWidth: Self.testWidth)
-                        .environment(jarvis)
-                        // The hidden system volume slider (the only way an app can set the volume) needs
-                        // a window: the app's own one. No other window is ever created.
-                        .background(WindowReader { window in
-                            DeviceControls.installVolumeView(in: window)
-                            KeyboardWatcher.shared.start(window: window)
-                            let size = window.bounds.size
-                            InputDiagnostics.shared.note("Window \(Int(size.width))×\(Int(size.height)) pt")
-                        })
-                        .onAppear {
-                            jarvis.start()
-                            LaunchTimer.markReady()
-                        }
-                } else {
-                    LaunchView()
-                        .task { await buildController() }
-                }
-            }
-            .onOpenURL { url in
-                if let jarvis { handle(url, jarvis: jarvis) } else { pendingURL = url }
-            }
+            rootContent
         }
-        .onChange(of: scenePhase) { _, phase in
-            guard let jarvis else { return }
-            switch phase {
-            case .active:
-                // First launch starts everything; every return to the foreground re-checks listening.
-                jarvis.appBecameActive()
-            case .background:
-                jarvis.saveBrain()
-                jarvis.scene.save()
-            default:
-                break
+        .onChange(of: scenePhase) { (_: ScenePhase, phase: ScenePhase) -> Void in
+            phaseChanged(phase)
+        }
+    }
+
+    private var rootContent: some View {
+        Group { mainOrLaunch }
+            .onOpenURL { (url: URL) -> Void in
+                openLink(url)
             }
+    }
+
+    @ViewBuilder
+    private var mainOrLaunch: some View {
+        if let jarvis {
+            mainView(jarvis)
+        } else {
+            launchView
+        }
+    }
+
+    private var launchView: some View {
+        LaunchView()
+            .task { await buildController() }
+    }
+
+    private func mainView(_ jarvis: JarvisController) -> some View {
+        let root: some View = RootView()
+            // CI: emulate a narrow window (the Swift Playground preview pane, Split View).
+            .frame(maxWidth: Self.testWidth)
+            .environment(jarvis)
+        // The hidden system volume slider (the only way an app can set the volume) needs
+        // a window: the app's own one. No other window is ever created.
+        let reader: WindowReader = WindowReader(onWindow: Self.windowReady)
+        return root
+            .background(reader)
+            .onAppear { () -> Void in
+                Self.started(jarvis)
+            }
+    }
+
+    private static func windowReady(_ window: UIWindow) {
+        DeviceControls.installVolumeView(in: window)
+        KeyboardWatcher.shared.start(window: window)
+        let size: CGSize = window.bounds.size
+        InputDiagnostics.shared.note("Window \(Int(size.width))×\(Int(size.height)) pt")
+    }
+
+    private static func started(_ jarvis: JarvisController) {
+        jarvis.start()
+        LaunchTimer.markReady()
+    }
+
+    private func openLink(_ url: URL) {
+        if let jarvis { handle(url, jarvis: jarvis) } else { pendingURL = url }
+    }
+
+    private func phaseChanged(_ phase: ScenePhase) {
+        guard let jarvis else { return }
+        switch phase {
+        case .active:
+            // First launch starts everything; every return to the foreground re-checks listening.
+            jarvis.appBecameActive()
+        case .background:
+            jarvis.saveBrain()
+            jarvis.scene.save()
+        default:
+            break
         }
     }
 
