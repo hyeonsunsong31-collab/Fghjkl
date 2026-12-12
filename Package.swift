@@ -16,7 +16,7 @@ let package = Package(
     targets: [
         .target(
             name: "JarvisCore",
-            path: "Jarvis.swiftpm/Sources/Core"
+            path: "Jarvis.swiftpm/Sources/KyoraCore"
         ),
         .testTarget(
             name: "JarvisCoreTests",

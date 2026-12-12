@@ -72,12 +72,13 @@
 ```
 Jarvis.swiftpm/                 ← Swift Playgrounds에서 여는 앱 (iPad·iPhone 겸용, iOS 26+)
   Package.swift, Info-Extra.plist
-  Sources/Core/                 플랫폼 독립 핵심(리눅스·macOS에서 단위 테스트)
+  Sources/KyoraCore/            모듈 1: 플랫폼 독립 핵심(리눅스·macOS에서 단위 테스트)
     Neuro/                      시냅스 퍼셉트론, 3D 격자, 절차적 연결, 뇌 영역, 출력 제어기
     Language/                   한/영 명령 문법, 웨이크워드, 언어 감지, 숫자·시간 파싱
     Agent/  Gesture/  Audio/    워크플로·페르소나·추천, 손동작 해석, 음성 활동 감지
     TTS/  LM/  Space/           영국식 G2P, Qwen3 런타임(CPU·Metal), 3D 메시·장면
-  Sources/App · Agent · LLM · Voice · Tools · Memory · Hologram · Space3D · Presence · Support
+  Sources/AppModule/            모듈 2: 앱(KyoraCore를 import)
+    App · Agent · LLM · Voice · Tools · Memory · Hologram · Space3D · Presence · Support …
 Package.swift, Tests/           개발용 테스트 패키지 (swift test)
 tools/reference/                NumPy·HF tokenizers 참조 데이터 생성 스크립트
 docs/                           아키텍처·설정·단축어·제약 문서

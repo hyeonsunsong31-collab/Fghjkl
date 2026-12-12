@@ -29,7 +29,7 @@ jobs:
         run: |
           apt-get install -y -qq mingw-w64 > /dev/null
           sh tools/exe-stub/build.sh
-          embedded=$(grep -o 'sha256 = "[0-9a-f]*"' Jarvis.swiftpm/Sources/Core/Studio/Convert/ExeStub.swift | cut -d'"' -f2)
+          embedded=$(grep -o 'sha256 = "[0-9a-f]*"' Jarvis.swiftpm/Sources/KyoraCore/Studio/Convert/ExeStub.swift | cut -d'"' -f2)
           rebuilt=$(sha256sum tools/exe-stub/stub.exe | cut -d' ' -f1)
           echo "embedded $embedded"; echo "rebuilt  $rebuilt"
           if [ "$embedded" = "$rebuilt" ]; then echo "LAUNCHER IS REPRODUCIBLE FROM SOURCE ✅"; else echo "::warning::rebuilt launcher differs from the embedded one (toolchain version?)"; fi
@@ -148,23 +148,36 @@ jobs:
             OTHER_SWIFT_FLAGS='$(inherited) -continue-building-after-errors -Xfrontend -warn-long-expression-type-checking=100 -Xfrontend -warn-long-function-bodies=200' \
             build 2>&1 | tee device-build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" | sort -u | head -200 || true
           grep -q "BUILD SUCCEEDED" device-build.log
-      - name: Swift Playground-style compile (whole module at once) - memory, time, Swift 6 errors
+      - name: Swift Playground-style compile (each module at once) - memory, time, Swift 6 errors
         if: always() && matrix.xcode == 'newest'
         working-directory: Jarvis.swiftpm
         run: |
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          find Sources -name "*.swift" | sort > ../wmo-files.txt
-          echo "files: $(wc -l < ../wmo-files.txt)  lines: $(cat $(cat ../wmo-files.txt) | wc -l)"
-          # One compiler process for the whole app, debug, with debug info (as an on-device build).
-          /usr/bin/time -l xcrun --sdk iphoneos swiftc -target arm64-apple-ios26.0 -sdk "$SDK" -swift-version 5 \
-            -wmo -Onone -g -parse-as-library -module-name AppModule -c $(cat ../wmo-files.txt) -o ../app-wmo.o > ../wmo.txt 2>&1 || true
-          grep -E " error: |maximum resident set size|real " ../wmo.txt | tail -12
+          MODS="$RUNNER_TEMP/wmo-mods"; mkdir -p "$MODS"
+          find Sources/KyoraCore -name "*.swift" | sort > ../wmo-core.txt
+          find Sources/AppModule -name "*.swift" | sort > ../wmo-app.txt
+          echo "KyoraCore: $(wc -l < ../wmo-core.txt) files, $(cat $(cat ../wmo-core.txt) | wc -l) lines"
+          echo "AppModule: $(wc -l < ../wmo-app.txt) files, $(cat $(cat ../wmo-app.txt) | wc -l) lines"
+          SWIFTC="xcrun --sdk iphoneos swiftc -target arm64-apple-ios26.0 -sdk $SDK -wmo -Onone -parse-as-library"
+          # The app imports the core: emit the core's module first.
+          $SWIFTC -swift-version 5 -module-name KyoraCore -emit-module -emit-module-path "$MODS/KyoraCore.swiftmodule" \
+            $(cat ../wmo-core.txt) > ../wmo-module.txt 2>&1 || true
+          grep " error: " ../wmo-module.txt | head -20
+          # One compiler process per module, debug, with debug info (as an on-device build).
+          for MOD in KyoraCore AppModule; do
+            if [ "$MOD" = KyoraCore ]; then LIST=../wmo-core.txt; else LIST=../wmo-app.txt; fi
+            /usr/bin/time -l $SWIFTC -swift-version 5 -g -module-name $MOD -I "$MODS" -c $(cat $LIST) -o ../$MOD-wmo.o > ../wmo-$MOD.txt 2>&1 || true
+            echo "== $MOD"; grep -E " error: |maximum resident set size|real " ../wmo-$MOD.txt | tail -12
+          done
           # The same in Swift 6 language mode (type-check only): errors a stricter compiler would report.
-          xcrun --sdk iphoneos swiftc -target arm64-apple-ios26.0 -sdk "$SDK" -swift-version 6 \
-            -wmo -Onone -parse-as-library -module-name AppModule -typecheck $(cat ../wmo-files.txt) > ../swift6.txt 2>&1 || true
+          for MOD in KyoraCore AppModule; do
+            if [ "$MOD" = KyoraCore ]; then LIST=../wmo-core.txt; else LIST=../wmo-app.txt; fi
+            $SWIFTC -swift-version 6 -module-name $MOD -I "$MODS" -typecheck $(cat $LIST) > ../swift6-$MOD.txt 2>&1 || true
+          done
+          cat ../swift6-KyoraCore.txt ../swift6-AppModule.txt > ../swift6.txt
           echo "Swift 6 mode errors: $(grep -c ' error: ' ../swift6.txt)"
           grep ' error: ' ../swift6.txt | sed -E 's/^.*Sources\///' | awk -F: '{print $1}' | sort | uniq -c | sort -rn | head -40
-      - name: Swift Playground's solver memory limit (whole app, type-check at low limits)
+      - name: Swift Playground's solver memory limit (each module, type-check at low limits)
         if: always() && (matrix.xcode == 'newest' || matrix.xcode == '26.2')
         working-directory: Jarvis.swiftpm
         run: |
@@ -173,19 +186,30 @@ jobs:
           # in reasonable time". List what fails at each limit (in KB; passing at a limit means
           # passing at every higher one, so 4 MB and up are not repeated).
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          find Sources -name "*.swift" | sort > ../solver-files.txt
+          MODS="$RUNNER_TEMP/solver-mods"; mkdir -p "$MODS"
+          find Sources/KyoraCore -name "*.swift" | sort > ../solver-core.txt
+          find Sources/AppModule -name "*.swift" | sort > ../solver-app.txt
+          SWIFTC="xcrun --sdk iphoneos swiftc -target arm64-apple-ios26.0 -sdk $SDK -swift-version 5 -wmo -parse-as-library"
+          # The app imports the core: emit the core's module once (no limit), then check both modules.
+          $SWIFTC -module-name KyoraCore -emit-module -emit-module-path "$MODS/KyoraCore.swiftmodule" \
+            $(cat ../solver-core.txt) > ../solver-module.txt 2>&1 || true
+          grep " error: " ../solver-module.txt | head -20
           for KB in 4096 2048 1024 768 512; do
-            xcrun --sdk iphoneos swiftc -target arm64-apple-ios26.0 -sdk "$SDK" -swift-version 5 -wmo \
-              -parse-as-library -module-name AppModule -typecheck \
-              -Xfrontend -solver-memory-threshold -Xfrontend $((KB * 1024)) \
-              $(cat ../solver-files.txt) > ../solver-$KB.txt 2>&1 || true
+            : > ../solver-$KB.txt
+            for MOD in KyoraCore AppModule; do
+              if [ "$MOD" = KyoraCore ]; then LIST=../solver-core.txt; else LIST=../solver-app.txt; fi
+              $SWIFTC -module-name $MOD -I "$MODS" -typecheck \
+                -Xfrontend -solver-memory-threshold -Xfrontend $((KB * 1024)) \
+                $(cat $LIST) >> ../solver-$KB.txt 2>&1 || true
+            done
             # Diagnostic lines start with the file's path (as given: Sources/...); the indented
             # copies under the code excerpt are skipped.
             SITES=$(grep -E '^[^ ].*\.swift:[0-9]+:[0-9]+: error: the compiler is unable' ../solver-$KB.txt | sed -E 's/^.*Sources\///; s/: error:.*//' | sort -u)
-            echo "   (raw lines mentioning the limit: $(grep -c 'error: the compiler is unable' ../solver-$KB.txt || true))"
+            echo "   (raw lines mentioning the limit: $(grep -c 'error: the compiler is unable' ../solver-$KB.txt || true); other errors: $(grep -v 'the compiler is unable' ../solver-$KB.txt | grep -c ' error: ' || true))"
             echo "== limit ${KB} KB: $(printf '%s' "$SITES" | grep -c . || true) expressions fail"
             printf '%s\n' "$SITES" | head -80
           done
+          grep ' error: ' ../solver-4096.txt | grep -v 'the compiler is unable' | sed -E 's/^.*Sources\///' | sort -u | head -40
       - name: Slowest expressions to type-check (risk on older compilers)
         if: always()
         working-directory: Jarvis.swiftpm
@@ -230,15 +254,13 @@ jobs:
           path: Jarvis.swiftpm/device-build.log
 
   compile-footprint:
-    # How much a whole-app compile costs on Swift Playground's compiler generation (Xcode 26.2),
-    # now and just before the video feature (the last version known to build on the iPad):
-    # the iPad compiles inside an app extension with far less memory than a Mac.
-    name: Compile footprint, now vs. before the video feature (Xcode 26.2)
+    # How much each module's compile costs on Swift Playground's compiler generation (Xcode 26.2).
+    # The iPad compiles inside an app extension with far less memory than a Mac; it compiles
+    # KyoraCore and AppModule one after the other, so the larger of the two is what must fit.
+    name: Compile footprint per module (Xcode 26.2)
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - name: Select Xcode 26.2
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app
@@ -248,14 +270,14 @@ jobs:
           # A measurement, not a gate: keep going when a compile or a grep reports failure.
           set +e
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          git worktree add "$RUNNER_TEMP/before" 5e93169 > /dev/null 2>&1 || true
+          MODS="$RUNNER_TEMP/mods"; mkdir -p "$MODS"
           measure() {
-            LABEL="$1"; DIR=$(cd "$2" && pwd); shift 2
+            LABEL="$1"; MOD="$2"; DIR=$(cd "$3" && pwd); shift 3
             find "$DIR" -name "*.swift" | sort > "$RUNNER_TEMP/files.txt"
             LINES=$(cat $(cat "$RUNNER_TEMP/files.txt") | wc -l | tr -d ' ')
             rm -rf "$RUNNER_TEMP/out" && mkdir -p "$RUNNER_TEMP/out" && cd "$RUNNER_TEMP/out"
             /usr/bin/time -l xcrun --sdk iphoneos swiftc -target arm64-apple-ios26.0 -sdk "$SDK" -swift-version 5 \
-              -Onone -parse-as-library -module-name AppModule "$@" $(cat "$RUNNER_TEMP/files.txt") > "$RUNNER_TEMP/m.txt" 2>&1
+              -Onone -parse-as-library -module-name "$MOD" -I "$MODS" "$@" $(cat "$RUNNER_TEMP/files.txt") > "$RUNNER_TEMP/m.txt" 2>&1
             CODE=$?
             cd "$GITHUB_WORKSPACE"
             PEAK=$(grep "maximum resident set size" "$RUNNER_TEMP/m.txt" | awk '{printf "%.2f GB", $1/1073741824}')
@@ -264,24 +286,31 @@ jobs:
             echo "$LABEL | $LINES lines | exit $CODE | $REAL | peak $PEAK | errors $ERRS"
             grep " error: " "$RUNNER_TEMP/m.txt" | head -5
           }
-          # Measured at 5e93169 (the last version that built on the iPad): whole module with debug
-          # info 77.8 s, peak 1.68 GB; type-check only 34.3 s, 0.50 GB.
-          echo "reference (before the video feature): whole module with debug info 1.68 GB, type-check 0.50 GB"
-          D="Jarvis.swiftpm/Sources"
-          measure "now: whole module, type-check only" "$D" -wmo -typecheck
-          measure "now: whole module, compile with debug info" "$D" -wmo -g -c -o app.o
-          measure "now: whole module, compile with line tables only" "$D" -wmo -gline-tables-only -c -o app.o
-          measure "now: whole module, compile without debug info" "$D" -wmo -c -o app.o
+          # Measured at 5e93169 (the last version that built on the iPad, one module): whole module
+          # with debug info 77.8 s, peak 1.68 GB; type-check only 34.3 s, 0.50 GB. The one-module app
+          # before the split peaked at 2.01-2.32 GB and no longer built on the iPad.
+          echo "reference (one module, last version that built on the iPad): with debug info 1.68 GB, type-check 0.50 GB"
+          C="Jarvis.swiftpm/Sources/KyoraCore"; A="Jarvis.swiftpm/Sources/AppModule"
+          measure "KyoraCore: emit the module (the app imports it)" KyoraCore "$C" -wmo -emit-module -emit-module-path "$MODS/KyoraCore.swiftmodule"
+          measure "KyoraCore: type-check only" KyoraCore "$C" -wmo -typecheck
+          measure "KyoraCore: compile with debug info" KyoraCore "$C" -wmo -g -c -o core.o
+          measure "KyoraCore: compile with debug info and the module in one process" KyoraCore "$C" -wmo -g -c -o core.o -emit-module -emit-module-path "$RUNNER_TEMP/out/k.swiftmodule" -no-emit-module-separately-wmo
+          measure "AppModule: type-check only" AppModule "$A" -wmo -typecheck
+          measure "AppModule: compile with debug info" AppModule "$A" -wmo -g -c -o app.o
+          measure "AppModule: compile with line tables only" AppModule "$A" -wmo -gline-tables-only -c -o app.o
+          measure "AppModule: compile without debug info" AppModule "$A" -wmo -c -o app.o
           # Where the generated code comes from: LLVM IR (with debug info) per source file.
-          ABS=$(cd "$D" && pwd)
           rm -rf "$RUNNER_TEMP/ir" && mkdir -p "$RUNNER_TEMP/ir" && cd "$RUNNER_TEMP/ir"
-          # One .ll per source file, named after its path (an output file map).
-          python3 -c 'import json,os,sys; r=sys.argv[1]; o=sys.argv[2]; m={os.path.join(d,f): {"llvm-ir": os.path.join(o, os.path.relpath(os.path.join(d,f), r).replace("/","__")[:-6]+".ll")} for d,_,fs in os.walk(r) for f in fs if f.endswith(".swift")}; json.dump(m, open(os.path.join(o,"map.json"),"w"))' "$ABS" "$RUNNER_TEMP/ir"
-          xcrun --sdk iphoneos swiftc -target arm64-apple-ios26.0 -sdk "$SDK" -swift-version 5 -Onone -g \
-            -parse-as-library -module-name AppModule -emit-ir -enable-batch-mode -j 4 \
-            -output-file-map "$RUNNER_TEMP/ir/map.json" $(find "$ABS" -name "*.swift" | sort) > "$RUNNER_TEMP/ir.txt" 2>&1
-          head -c 400 "$RUNNER_TEMP/ir.txt"
-          echo "IR files: $(ls *.ll 2>/dev/null | wc -l | tr -d ' ')  total: $(cat *.ll 2>/dev/null | wc -c | awk '{printf "%.1f MB", $1/1048576}')"
+          for MOD in KyoraCore AppModule; do
+            ABS=$(cd "$GITHUB_WORKSPACE/Jarvis.swiftpm/Sources/$MOD" && pwd)
+            # One .ll per source file, named after its path (an output file map).
+            python3 -c 'import json,os,sys; r=sys.argv[1]; o=sys.argv[2]; p=sys.argv[3]; m={os.path.join(d,f): {"llvm-ir": os.path.join(o, p + "__" + os.path.relpath(os.path.join(d,f), r).replace("/","__")[:-6]+".ll")} for d,_,fs in os.walk(r) for f in fs if f.endswith(".swift")}; json.dump(m, open(os.path.join(o,p+"-map.json"),"w"))' "$ABS" "$RUNNER_TEMP/ir" "$MOD"
+            xcrun --sdk iphoneos swiftc -target arm64-apple-ios26.0 -sdk "$SDK" -swift-version 5 -Onone -g \
+              -parse-as-library -module-name $MOD -I "$MODS" -emit-ir -enable-batch-mode -j 4 \
+              -output-file-map "$RUNNER_TEMP/ir/$MOD-map.json" $(find "$ABS" -name "*.swift" | sort) > "$RUNNER_TEMP/ir-$MOD.txt" 2>&1
+            head -c 400 "$RUNNER_TEMP/ir-$MOD.txt"
+            echo "$MOD IR files: $(ls ${MOD}__*.ll 2>/dev/null | wc -l | tr -d ' ')  total: $(cat ${MOD}__*.ll 2>/dev/null | wc -c | awk '{printf "%.1f MB", $1/1048576}')"
+          done
           ls -l *.ll | awk '{printf "%8.2f MB  %s\n", $5/1048576, $9}' | sort -rn | head -45
           # The largest IR files, for a closer look.
           mkdir -p "$RUNNER_TEMP/ir-top" && ls -S *.ll | head -12 | xargs -I{} cp {} "$RUNNER_TEMP/ir-top/"

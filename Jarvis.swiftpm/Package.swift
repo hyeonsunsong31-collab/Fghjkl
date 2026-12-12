@@ -6,6 +6,10 @@
 // ("CouldNotFindNullRecordSeparator").
 // If Swift Playground rewrites this file after you edit the app settings, add the
 // additionalInfoPlistContentFilePath line back (background audio, kyora:// links).
+//
+// Two modules: KyoraCore (Sources/KyoraCore: the platform-independent core) and
+// AppModule (Sources/AppModule: the app). Swift Playground compiles each module on
+// its own, so no single compile has to hold the whole app in memory at once.
 
 import PackageDescription
 import AppleProductTypes
@@ -16,6 +20,10 @@ let package = Package(
         .iOS("26.0")
     ],
     products: [
+        .library(
+            name: "KyoraCore",
+            targets: ["KyoraCore"]
+        ),
         .iOSApplication(
             name: "Kyora",
             targets: ["AppModule"],
@@ -53,9 +61,13 @@ let package = Package(
         )
     ],
     targets: [
+        .target(
+            name: "KyoraCore",
+            dependencies: []
+        ),
         .executableTarget(
             name: "AppModule",
-            path: "Sources",
+            dependencies: ["KyoraCore"],
             resources: [
                 .process("Resources")
             ]

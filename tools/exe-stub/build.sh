@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rebuilds the Windows launcher embedded in Jarvis.swiftpm/Sources/Core/Studio/Convert/ExeStub.swift.
+# Rebuilds the Windows launcher embedded in Jarvis.swiftpm/Sources/KyoraCore/Studio/Convert/ExeStub.swift.
 # Needs mingw-w64 (Ubuntu: apt-get install mingw-w64). The output is deterministic.
 set -e
 cd "$(dirname "$0")"

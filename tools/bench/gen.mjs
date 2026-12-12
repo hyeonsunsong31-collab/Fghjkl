@@ -1,5 +1,5 @@
 // Computes every expected output from the reference solutions and writes
-//   Jarvis.swiftpm/Sources/Core/Studio/Bench/BenchTasks.swift   (tasks, examples, hidden tests)
+//   Jarvis.swiftpm/Sources/KyoraCore/Studio/Bench/BenchTasks.swift   (tasks, examples, hidden tests)
 //   Tests/JarvisCoreTests/BenchReference.swift                  (reference solutions, tests only)
 // Run from the repository root: node tools/bench/gen.mjs
 import { tasks } from './tasks.mjs';
@@ -30,7 +30,7 @@ for (const t of tasks) {
 }
 out += `\n    static let tasks: [BenchTask] = [${names.join(', ')}]\n}\n`;
 refs += `    ]\n}\n`;
-mkdirSync('Jarvis.swiftpm/Sources/Core/Studio/Bench', { recursive: true });
-writeFileSync('Jarvis.swiftpm/Sources/Core/Studio/Bench/BenchTasks.swift', out);
+mkdirSync('Jarvis.swiftpm/Sources/KyoraCore/Studio/Bench', { recursive: true });
+writeFileSync('Jarvis.swiftpm/Sources/KyoraCore/Studio/Bench/BenchTasks.swift', out);
 writeFileSync('Tests/JarvisCoreTests/BenchReference.swift', refs);
 console.log(`${tasks.length} tasks, ${tasks.reduce((n, t) => n + t.tests.length, 0)} hidden tests`);
