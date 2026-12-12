@@ -21,7 +21,8 @@ import { serveBrowser } from './tools/browserIPC';
 import { hasNvidiaGPU, ModelManager } from './runtime/ModelManager';
 import { FirstBoot, type Manifest } from './setup/FirstBoot';
 import { PerformanceProfile } from './support/PerformanceProfile';
-import { LocalLLMEngine } from './llm/LocalLLMEngine';
+import { LocalLLMEngine, generateStructured } from './llm/LocalLLMEngine';
+import { modelSpecInstructions, modelSpecSchema } from './llm/schemas';
 import { DeepThinkEngine } from './llm/DeepThinkEngine';
 import { FallbackEngine } from './llm/FallbackEngine';
 import { SpeechOutputService } from './voice/SpeechOutputService';
@@ -189,7 +190,7 @@ async function start() {
   controller = new JarvisController({
     core: api, records, speech, speechInput, addressee: new AddresseeService(api, records),
     localLLM, deepThink, fallback,
-    scene: new SceneController(), hands: new HandTrackingService(), vision, screenShare,
+    scene: new SceneController(api, records), hands: new HandTrackingService(), vision, screenShare,
     web: new WebAgent(records), music: new MusicService(api, records), personal: new PersonalDataTools(records),
     studio: new StudioController(), video: new VideoStudio(), performance: profile,
   });
@@ -199,6 +200,9 @@ async function start() {
   vision.korean = () => c.currentLanguage === 'ko';
   runtime.llama.on('status', (s: string) => { c.llmStatus = s; c.touch('deepThinkAvailable'); });
   core.on('lattice.tick', (tick: unknown) => broadcast(IPC.latticeTick, tick));
+  // The 3D project (Projects/current.json) opens in the core; designs ask the local model for parts.
+  void c.scene.open();
+  core.handle('host.designer', async (p: any) => designParts(runtime, String(p?.instructions ?? ''), String(p?.prompt ?? '')));
 
   // Pictures sent with a message: their size and a JPEG for the vision model (analysis arrives with vision).
   AttachmentReader.platform.image = async (file) => {
@@ -720,4 +724,20 @@ function serveKeyboard(api: CoreAPI) {
       default: return null;
     }
   });
+}
+
+/** The 3D designer's language model (AppleFMDesigner.design): the parts as GeneratedModelSpec JSON, at
+ *  temperature 0.35 within 2,400 tokens and 60 seconds; null when the model is not running or fails
+ *  (the parametric library takes over). */
+async function designParts(runtime: ModelManager, instructions: string, prompt: string): Promise<unknown> {
+  if (!runtime.llama.ready) return null;
+  try {
+    return await generateStructured(runtime.llama, {
+      instructions: instructions + '\n\n' + modelSpecInstructions(), prompt, schemaName: 'GeneratedModelSpec', schema: modelSpecSchema,
+      temperature: 0.35, maxTokens: 2400, signal: AbortSignal.timeout(60_000),
+    });
+  } catch (e: any) {
+    Log.space.error(`Design generation failed: ${e?.message ?? e}`);
+    return null;
+  }
 }
