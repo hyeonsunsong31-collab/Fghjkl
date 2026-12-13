@@ -43,6 +43,7 @@ const bridge: KyoraBridge = {
     reply: (reply) => ipcRenderer.send(IPC.visionReply, reply),
     hands: (hands) => ipcRenderer.send(IPC.visionHands, hands),
     scene: (scene) => ipcRenderer.send(IPC.visionScene, scene),
+    attention: (attention) => ipcRenderer.send(IPC.visionAttention, attention),
   },
   float: {
     hit: (inside) => ipcRenderer.send(IPC.floatHit, { inside }),

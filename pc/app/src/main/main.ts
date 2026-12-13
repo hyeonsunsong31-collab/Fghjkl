@@ -41,6 +41,8 @@ import { ScreenShareService } from './vision/ScreenShareService';
 import { VisionHub } from './vision/VisionHub';
 import { VisionAnalyzer } from './vision/VisionAnalyzer';
 import { OcrProcess } from './vision/OcrProcess';
+import { AttentionService } from './vision/AttentionService';
+import { mediaDuration, mediaFrame, mediaSamples } from './platform/Media';
 import { WebAgent } from './tools/WebAgent';
 import { MusicService } from './tools/MusicService';
 import { PersonalDataTools } from './tools/PersonalDataTools';
@@ -213,14 +215,6 @@ async function start() {
   void c.scene.open();
   core.handle('host.designer', async (p: any) => designParts(runtime, String(p?.instructions ?? ''), String(p?.prompt ?? '')));
 
-  // Pictures sent with a message: their size and a JPEG for the vision model (analysis arrives with vision).
-  AttachmentReader.platform.image = async (file) => {
-    const picture = nativeImage.createFromPath(file);
-    if (picture.isEmpty()) return null;
-    const { width, height } = picture.getSize();
-    const scaled = Math.max(width, height) > 1280 ? picture.resize(width >= height ? { width: 1280 } : { height: 1280 }) : picture;
-    return { width, height, dataURL: 'data:image/jpeg;base64,' + scaled.toJPEG(85).toString('base64'), scene: null };
-  };
 
   // "Open X" knows every installed app.
   AppCatalog.core = api;
@@ -294,6 +288,48 @@ async function start() {
   const analyzer = new VisionAnalyzer(camera, ocr, api);
   c.vision.hub = camera;
   c.screenShare.analyzer = analyzer;
+  // Files sent with a message (AttachmentReader): pictures understood as the camera is, PDFs read with
+  // pdf.js (a scan's first pages through the text reader), recordings and videos through FFmpeg and the
+  // speech recogniser (frames at 10 / 50 / 90 % looked at).
+  AttachmentReader.platform.image = async (file) => {
+    const picture = nativeImage.createFromPath(file);
+    if (picture.isEmpty()) return null;
+    const { width, height } = picture.getSize();
+    const scaled = Math.max(width, height) > 1280 ? picture.resize(width >= height ? { width: 1280 } : { height: 1280 }) : picture;
+    const dataURL = 'data:image/jpeg;base64,' + scaled.toJPEG(85).toString('base64');
+    const sharp = Math.max(width, height) > 2048 ? picture.resize(width >= height ? { width: 2048 } : { height: 2048 }) : picture;
+    const scene = await analyzer.analyze('data:image/png;base64,' + sharp.toPNG().toString('base64'), 'image')
+      .catch((e) => { Log.vision.error(`Attachment: the picture was not understood (${e?.message ?? e})`); return null; });
+    return { width, height, dataURL, scene };
+  };
+  AttachmentReader.platform.pdf = async (file) => camera.pdfText(new Uint8Array(fs.readFileSync(file)), 60);
+  AttachmentReader.platform.pdfScan = async (file, pages) => {
+    const renders = await camera.pdfRender(new Uint8Array(fs.readFileSync(file)), pages);
+    const out: (string | null)[] = [];
+    for (const page of renders) {
+      const image = nativeImage.createFromDataURL(page);
+      const { width, height } = image.getSize();
+      const lines = await ocr.read({ width, height, data: new Uint8Array(image.toBitmap()), order: 'bgra' }, { maxSide: 2048 }).catch(() => []);
+      out.push(lines.length ? lines.map((l) => l.text).join('\n') : null);
+    }
+    return out;
+  };
+  AttachmentReader.platform.duration = (file) => mediaDuration(file);
+  AttachmentReader.platform.transcribe = async (file, timeoutSeconds) => {
+    // At most ten minutes of a recording are listened to (the original's speech request had its own limit).
+    const samples = await mediaSamples(file, 600, timeoutSeconds * 1000);
+    if (samples.length < 16_000 / 2) return null;
+    const r = await runtime.whisper.transcribe(samples, { language: 'auto' });
+    const text = r.text.trim();
+    return text || null;
+  };
+  AttachmentReader.platform.frameScene = async (file, seconds) => {
+    const jpeg = await mediaFrame(file, seconds);
+    return jpeg ? analyzer.analyze('data:image/jpeg;base64,' + jpeg.toString('base64'), 'image') : null;
+  };
+  // The "look at me" cue for who Kyora is spoken to (Settings › attention; off by default).
+  c.addressee.attention = new AttentionService(camera);
+  c.addressee.updateAttention(c.phase !== 'asleep');
   sceneAnalyzer = analyzer;
   textReader = ocr;
   let gestures: string | null = null;

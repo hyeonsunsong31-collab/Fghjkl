@@ -7,7 +7,7 @@
 //
 // Frames are read straight from the camera's track (MediaStreamTrackProcessor), so nothing depends on
 // the window being shown or painted.
-import { HandLandmarker } from '@mediapipe/tasks-vision';
+import { FaceLandmarker, HandLandmarker } from '@mediapipe/tasks-vision';
 import type { VisionControl, VisionReply, VisionScene } from '../../shared/ipc';
 import { handPoints, type SeenHand } from '../../shared/vision';
 import { appAsset } from '../support/appAsset';
@@ -43,6 +43,11 @@ let sceneBusy = false;
 let lastScene = 0;
 let sceneWanted: ((scene: VisionScene | null) => void)[] = [];
 const SCENE_INTERVAL = 1500;
+/** The "look at me" cue (AttentionService): the nearest face, about five times a second. */
+let attentionOn = false;
+let lastAttention = 0;
+let faceModel: FaceLandmarker | null = null;
+let faceLoading: Promise<FaceLandmarker> | null = null;
 
 const reply = (r: VisionReply) => window.kyora.vision.reply(r);
 
@@ -139,6 +144,10 @@ async function pump(r: ReadableStreamDefaultReader<VideoFrame>, gen: number) {
       if (jpegWanted.length) await sendJPEG(frame);
       if (handsOn && landmarker) findHands(landmarker, frame);
       const now = performance.now();
+      if (attentionOn && faceModel && side === 'front' && now - lastAttention >= 200) {
+        lastAttention = now;
+        lookAtFace(faceModel, frame);
+      }
       if (!sceneBusy && (sceneWanted.length || (sceneOn && now - lastScene >= SCENE_INTERVAL))) {
         sceneBusy = true;
         lastScene = now;
@@ -185,6 +194,50 @@ async function sendJPEG(frame: VideoFrame) {
     url = null;
   }
   for (const w of waiting) w(url);
+}
+
+/** AttentionService.process: the largest face, where it turns (yaw) and tilts (pitch), and how wide it is. */
+function lookAtFace(model: FaceLandmarker, frame: VideoFrame) {
+  const at = Math.max(performance.now(), lastTimestamp + 1);
+  lastTimestamp = at;
+  const r = model.detectForVideo(frame, at);
+  let best = -1, bestArea = 0, bestWidth = 0;
+  r.faceLandmarks.forEach((points, i) => {
+    let x0 = 1, x1 = 0, y0 = 1, y1 = 0;
+    for (const p of points) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
+    const area = (x1 - x0) * (y1 - y0);
+    if (area > bestArea) { bestArea = area; best = i; bestWidth = x1 - x0; }
+  });
+  const m = best >= 0 ? r.facialTransformationMatrixes?.[best]?.data : undefined;
+  if (best < 0 || !m || m.length < 16) { window.kyora.vision.attention({ face: null }); return; }
+  // The head's rotation (MediaPipe's matrices are column-major): yaw about the vertical axis, pitch
+  // about the horizontal one.
+  const R = (i: number, j: number) => m[j * 4 + i];
+  const yaw = Math.atan2(R(0, 2), R(2, 2));
+  const pitch = Math.asin(Math.max(-1, Math.min(1, -R(1, 2))));
+  window.kyora.vision.attention({ face: { yaw, pitch, width: bestWidth } });
+}
+
+function faceLandmarker(): Promise<FaceLandmarker> {
+  faceLoading ??= (async () => {
+    const res = await fetch('kyora-app://models/mediapipe/face_landmarker.task').catch(() => null);
+    if (!res || !res.ok) throw new NoModel('the face model is not downloaded');
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    const wasm = { wasmLoaderPath: appAsset('mediapipe/vision_wasm_internal.js'), wasmBinaryPath: appAsset('mediapipe/vision_wasm_internal.wasm') };
+    const options = (delegate: 'GPU' | 'CPU') => ({
+      baseOptions: { modelAssetBuffer: bytes, delegate }, runningMode: 'VIDEO' as const, numFaces: 3,
+      outputFacialTransformationMatrixes: true, outputFaceBlendshapes: false,
+    });
+    try {
+      faceModel = await FaceLandmarker.createFromOptions(wasm, options('GPU'));
+    } catch {
+      faceModel = await FaceLandmarker.createFromOptions(wasm, options('CPU'));
+    }
+    console.info('camera: face model ready (look-at-me cue)');
+    return faceModel;
+  })();
+  faceLoading.catch(() => { faceLoading = null; });
+  return faceLoading;
 }
 
 /** FrameAnalyzer.analyze: one look at the camera, to whoever waits for it and (live vision) to main. */
@@ -272,7 +325,7 @@ async function handle(c: VisionControl): Promise<Omit<VisionReply, 'id'>> {
       return opened;
     }
     case 'hands': return setHands(c.on);
-    case 'close': closeCamera(); handsOn = false; sceneOn = false; return { ok: true };
+    case 'close': closeCamera(); handsOn = false; sceneOn = false; attentionOn = false; return { ok: true };
     case 'jpeg': {
       if (!stream) return { ok: false, error: 'no-camera' };
       const jpeg = await new Promise<string | null>((resolve) => jpegWanted.push(resolve));
@@ -294,6 +347,24 @@ async function handle(c: VisionControl): Promise<Omit<VisionReply, 'id'>> {
       } finally {
         picture.close();
       }
+    }
+    case 'pdfText': {
+      const { pdfText } = await import('./pdfReader');
+      return { ok: true, pdf: await pdfText(c.bytes, c.maxPages) };
+    }
+    case 'pdfRender': {
+      const { pdfRender } = await import('./pdfReader');
+      return { ok: true, renders: await pdfRender(c.bytes, c.pages) };
+    }
+    case 'attention': {
+      if (!c.on) { attentionOn = false; return { ok: true }; }
+      try {
+        await faceLandmarker();
+      } catch (e) {
+        return e instanceof NoModel ? { ok: false, error: 'no-model', message: e.message } : { ok: false, error: 'failed', message: String(e) };
+      }
+      attentionOn = true;
+      return { ok: true };
     }
   }
 }

@@ -4,14 +4,14 @@
 // it, switches sides, and passes the hands of every frame on. With nobody using the camera, the camera
 // is closed at once and the hidden window goes away after two minutes.
 import { BrowserWindow, ipcMain } from 'electron';
-import { IPC, type VisionControl, type VisionHands, type VisionReply, type VisionScene } from '../../shared/ipc';
+import { IPC, type VisionAttention, type VisionControl, type VisionHands, type VisionReply, type VisionScene } from '../../shared/ipc';
 import type { FrameAnalysis } from '../../shared/vision';
 import type { SceneSummary } from '../core/CoreAPI';
 import { Log } from '../support/log';
 import type { DesktopWindows } from '../windows/DesktopWindows';
-import type { CameraHub, CameraPosition } from './types';
+import type { CameraHub, CameraPosition, CameraUser } from './types';
 
-type Subscriber = 'vision' | 'hands';
+type Subscriber = CameraUser;
 /** A control without its id (each request gets one). */
 type Control = VisionControl extends infer C ? C extends { id: number } ? Omit<C, 'id'> : never : never;
 
@@ -31,6 +31,7 @@ export class VisionHub implements CameraHub {
   deviceId: string | null = null;
   onScene?: (summary: SceneSummary, imageDataURL: string | null) => void;
   onHands?: (hands: VisionHands['hands'], time: number) => void;
+  onAttention?: (face: VisionAttention['face']) => void;
   /** Turns a look at the camera into a SceneSummary (the analyzer: text, fingers, colours). */
   assemble?: (analysis: FrameAnalysis, jpeg: string | null) => Promise<SceneSummary>;
   /** Live vision: a look is being understood; the newest one that arrives meanwhile waits. */
@@ -49,6 +50,10 @@ export class VisionHub implements CameraHub {
       if (!this.subscribers.has('vision')) return;
       if (this.assembling) { this.nextScene = scene; return; }
       void this.understand(scene);
+    });
+    ipcMain.on(IPC.visionAttention, (e, a: VisionAttention) => {
+      if (!this.win || this.win.isDestroyed() || e.sender !== this.win.webContents) return;
+      if (this.subscribers.has('attention')) this.onAttention?.(a.face);
     });
     ipcMain.on(IPC.visionHands, (e, h: VisionHands) => {
       if (!this.win || this.win.isDestroyed() || e.sender !== this.win.webContents) return;
@@ -148,8 +153,17 @@ export class VisionHub implements CameraHub {
     this.lastError = null;
     this.deviceId = r.deviceId ?? this.deviceId;
     if (!before.size) Log.vision.info(`Camera open (${this.position}: ${r.camera ?? 'camera'}) for ${name}`);
-    // Live vision looks at the camera every 1.5 s.
+    // Live vision looks at the camera every 1.5 s; the "look at me" cue watches the nearest face.
     if (name === 'vision') void this.request({ op: 'scene', on: true });
+    if (name === 'attention') {
+      const a = await this.request({ op: 'attention', on: true });
+      if (!a.ok) {
+        this.unsubscribe('attention');
+        this.lastError = a.error ?? 'failed';
+        Log.vision.error(`Camera for attention: ${a.error}${a.message ? ` (${a.message})` : ''}`);
+        return false;
+      }
+    }
     return true;
   }
 
@@ -162,6 +176,8 @@ export class VisionHub implements CameraHub {
       this.closeLater();
     } else if (name === 'hands') {
       void this.request({ op: 'hands', on: false });
+    } else if (name === 'attention') {
+      void this.request({ op: 'attention', on: false });
     } else {
       void this.request({ op: 'scene', on: false });
     }
@@ -193,6 +209,20 @@ export class VisionHub implements CameraHub {
     const r = await this.request({ op: 'sceneNow' }, timeoutSeconds * 1000);
     if (!r.ok || !r.analysis) return null;
     return this.assemble(r.analysis, r.jpeg ?? null);
+  }
+
+  /** An attached PDF's pages as text (pdf.js in the camera page). */
+  async pdfText(bytes: Uint8Array, maxPages: number): Promise<{ pageCount: number; pages: (string | null)[] } | null> {
+    const r = await this.request({ op: 'pdfText', bytes, maxPages }, 120_000);
+    if (!this.subscribers.size) this.closeLater();
+    return r.ok && r.pdf ? r.pdf : null;
+  }
+
+  /** An attached scan's first pages drawn as PNG data URLs. */
+  async pdfRender(bytes: Uint8Array, pages: number): Promise<string[]> {
+    const r = await this.request({ op: 'pdfRender', bytes, pages }, 120_000);
+    if (!this.subscribers.size) this.closeLater();
+    return r.ok && r.renders ? r.renders : [];
   }
 
   /** The models' look at a picture (its encoded bytes): the camera page opens for it if needed. */

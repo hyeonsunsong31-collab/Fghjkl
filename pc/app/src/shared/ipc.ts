@@ -82,6 +82,8 @@ export const IPC = {
   visionHands: 'vision:hands',
   /** the camera's page → main: a look at the camera while live vision runs (VisionScene). */
   visionScene: 'vision:scene',
+  /** the camera's page → main: where the nearest face looks, while the "look at me" cue runs (VisionAttention). */
+  visionAttention: 'vision:attention',
   /** floating window → main: the pointer is over its button (it takes clicks) or not (they pass through). */
   floatHit: 'float:hit',
   /** floating window → main: it is being dragged ({ phase, dx, dy } from where the drag began). */
@@ -250,7 +252,13 @@ export type VisionControl =
   /** A look at the next camera frame now (answered with its analysis and JPEG). */
   | { id: number; op: 'sceneNow' }
   /** A look at a picture (a screen capture, an attached photo): its encoded bytes. */
-  | { id: number; op: 'analyze'; bytes: Uint8Array; type: string };
+  | { id: number; op: 'analyze'; bytes: Uint8Array; type: string }
+  /** The "look at me" cue: where the nearest face looks, five times a second (VisionAttention), or not. */
+  | { id: number; op: 'attention'; on: boolean }
+  /** An attached PDF: its page count and the text of its first `maxPages` pages (pdf.js). */
+  | { id: number; op: 'pdfText'; bytes: Uint8Array; maxPages: number }
+  /** An attached scan: its first `pages` pages drawn as PNG data URLs (to be read by the text reader). */
+  | { id: number; op: 'pdfRender'; bytes: Uint8Array; pages: number };
 export interface VisionReply {
   id: number;
   ok: boolean;
@@ -264,9 +272,15 @@ export interface VisionReply {
   deviceId?: string;
   /** sceneNow, analyze: what the models found. */
   analysis?: FrameAnalysis;
+  /** pdfText: the page count and each page's text (null where a page could not be read). */
+  pdf?: { pageCount: number; pages: (string | null)[] };
+  /** pdfRender: the pages drawn. */
+  renders?: string[];
 }
 /** A look at the camera while live vision runs: what the models found and the frame as a JPEG. */
 export interface VisionScene { analysis: FrameAnalysis; jpeg: string | null }
+/** The largest face in view (yaw and pitch in radians, its width a fraction of the picture's), or none. */
+export interface VisionAttention { face: { yaw: number; pitch: number; width: number } | null }
 /** The hands of one camera frame (time in seconds, as the frame was taken). */
 export interface VisionHands { hands: SeenHand[]; time: number }
 
@@ -385,6 +399,7 @@ export interface KyoraBridge {
     reply(reply: VisionReply): void;
     hands(hands: VisionHands): void;
     scene(scene: VisionScene): void;
+    attention(attention: VisionAttention): void;
   };
   /** The floating windows (the wake button, the hologram tile). */
   float: {
