@@ -67,7 +67,8 @@ export class VisionAnalyzer implements SceneAnalyzer {
     const s = emptyScene(source);
     s.textLines = textLines;
     if (!analysis) return s;
-    const words = sceneWords(analysis.objects, analysis.classes);
+    // On a screen the object detector sees things in icons and drawings: only its surest finds count.
+    const words = sceneWords(analysis.objects, analysis.classes, source === 'screen' ? 0.75 : 0.3);
     s.labels = words.labels;
     s.people = words.people;
     s.animals = words.animals;

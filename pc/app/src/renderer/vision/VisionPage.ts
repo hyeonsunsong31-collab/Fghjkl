@@ -27,6 +27,7 @@ let stream: MediaStream | null = null;
 let reader: ReadableStreamDefaultReader<VideoFrame> | null = null;
 let side: 'front' | 'back' | null = null;
 let cameraLabel = '';
+let cameraId = '';
 /** Bumped whenever the camera closes or changes: a running frame loop of an older one stops. */
 let generation = 0;
 let handsOn = false;
@@ -81,7 +82,7 @@ function closeCamera() {
 }
 
 async function openCamera(position: 'front' | 'back'): Promise<Omit<VisionReply, 'id'>> {
-  if (stream && side === position) return { ok: true, camera: cameraLabel };
+  if (stream && side === position) return { ok: true, camera: cameraLabel, deviceId: cameraId };
   let device: MediaDeviceInfo | null;
   try {
     device = await cameraFor(position);
@@ -103,11 +104,12 @@ async function openCamera(position: 'front' | 'back'): Promise<Omit<VisionReply,
   stream = next;
   side = position;
   cameraLabel = device.label || 'camera';
+  cameraId = next.getVideoTracks()[0]?.getSettings().deviceId ?? device.deviceId;
   const track = next.getVideoTracks()[0];
   const gen = generation;
   reader = new MediaStreamTrackProcessor({ track, maxBufferSize: 1 }).readable.getReader();
   void pump(reader, gen);
-  return { ok: true, camera: cameraLabel };
+  return { ok: true, camera: cameraLabel, deviceId: cameraId };
 }
 
 function failure(e: unknown): Omit<VisionReply, 'id'> {

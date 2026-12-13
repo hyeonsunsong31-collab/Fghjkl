@@ -421,13 +421,14 @@ export interface Named { name: string; score: number }
  *  kind) and the classifier's view (its classes that mean the same thing added up), the best twelve
  *  from 0.1 up; people and animals counted apart (animals the detector missed but the picture is plainly
  *  of — 0.5 — are listed too). */
-export function sceneWords(objects: Named[], classes: Named[]): { labels: { name: string; confidence: number }[]; people: number; animals: string[] } {
+export function sceneWords(objects: Named[], classes: Named[], minObject = 0.3): { labels: { name: string; confidence: number }[]; people: number; animals: string[] } {
   const words = new Map<string, number>();
   const animals: string[] = [];
   let people = 0;
   for (const o of objects) {
     if (o.name === 'person') { if (o.score >= 0.5) people++; continue; }
     if (ANIMALS.has(o.name)) { if (o.score >= 0.5 && !animals.includes(o.name)) animals.push(o.name); continue; }
+    if (o.score < minObject) continue;
     const w = COCO_WORDS[o.name] ?? o.name;
     words.set(w, Math.max(words.get(w) ?? 0, o.score));
   }

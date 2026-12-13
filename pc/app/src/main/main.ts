@@ -526,6 +526,15 @@ async function act(c: JarvisController, name: ActionName, args: unknown[]): Prom
     case 'musicNext': return c.music.next();
     case 'startSetup': return c.startSetup();
     case 'bringToFront': await desktop?.focusMode(true); return true;
+    // The camera card (VisionWindow): flip the camera, fold it to its caption, stop; the screen card: stop.
+    case 'switchCamera': {
+      const [, message] = await c.vision.switchCamera('toggle', c.handTrackingEnabled, c.currentLanguage === 'ko');
+      c.vision.onChange?.();
+      return message;
+    }
+    case 'collapseVision': c.vision.windowCollapsed = !c.vision.windowCollapsed; c.vision.onChange?.(); return true;
+    case 'stopVision': c.vision.stop(); c.vision.onChange?.(); return true;
+    case 'stopScreenShare': c.screenShare.stop(); return true;
     default: {
       const method = (c as any)[name];
       if (typeof method !== 'function') throw new Error(`action ${name} is not available`);

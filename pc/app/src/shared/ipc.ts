@@ -259,8 +259,9 @@ export interface VisionReply {
   error?: 'denied' | 'no-camera' | 'no-model' | 'failed';
   message?: string;
   jpeg?: string | null;
-  /** The camera's label, for the log. */
+  /** The camera's label, for the log, and its media device id (for the camera card's preview). */
   camera?: string;
+  deviceId?: string;
   /** sceneNow, analyze: what the models found. */
   analysis?: FrameAnalysis;
 }
@@ -323,6 +324,7 @@ export const ACTIONS = [
   'setAddresseeMode', 'setAttention', 'resetAddresseeLearning', 'completeOnboarding', 'resumeInterruptedWorkflow',
   'enableStartupStep', 'closeInputCheck', 'openInputCheck', 'openLink', 'openPrivacySettings', 'pasteClipboard',
   'attachCameraPhoto', 'musicPlayPause', 'musicNext', 'checkPermissions', 'startSetup', 'bringToFront',
+  'switchCamera', 'collapseVision', 'stopVision', 'stopScreenShare',
 ] as const;
 export type ActionName = typeof ACTIONS[number];
 

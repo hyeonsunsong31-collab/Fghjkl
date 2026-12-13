@@ -27,6 +27,8 @@ export class VisionHub implements CameraHub {
   lastError: VisionReply['error'] | null = null;
   /** Camera frames the hand model has looked at (for the self-check and the CI). */
   frames = 0;
+  /** The open camera (a media device id), for the camera card's preview. */
+  deviceId: string | null = null;
   onScene?: (summary: SceneSummary, imageDataURL: string | null) => void;
   onHands?: (hands: VisionHands['hands'], time: number) => void;
   /** Turns a look at the camera into a SceneSummary (the analyzer: text, fingers, colours). */
@@ -144,6 +146,7 @@ export class VisionHub implements CameraHub {
       return false;
     }
     this.lastError = null;
+    this.deviceId = r.deviceId ?? this.deviceId;
     if (!before.size) Log.vision.info(`Camera open (${this.position}: ${r.camera ?? 'camera'}) for ${name}`);
     // Live vision looks at the camera every 1.5 s.
     if (name === 'vision') void this.request({ op: 'scene', on: true });
@@ -154,6 +157,7 @@ export class VisionHub implements CameraHub {
     if (!this.subscribers.delete(name)) return;
     if (!this.subscribers.size) {
       void this.request({ op: 'close' });
+      this.deviceId = null;
       Log.vision.info('Camera closed');
       this.closeLater();
     } else if (name === 'hands') {
@@ -176,7 +180,7 @@ export class VisionHub implements CameraHub {
     if (!this.subscribers.size) { this.position = position; return true; }
     if (position === this.position) return true;
     const r = await this.request({ op: 'open', position, hands: this.subscribers.has('hands') });
-    if (r.ok) { this.position = position; return true; }
+    if (r.ok) { this.position = position; this.deviceId = r.deviceId ?? this.deviceId; return true; }
     Log.vision.error(`Camera: no ${position} camera (${r.error}${r.message ? `, ${r.message}` : ''})`);
     // The camera that was open stays open.
     await this.request({ op: 'open', position: this.position, hands: this.subscribers.has('hands') });

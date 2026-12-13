@@ -7,7 +7,7 @@ import {
   RefreshCw, Square, Sun, Trash2, Turtle, Type, Undo2, Redo2, UserRound, Zap, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleDashed, CircleHelp, ClipboardPaste, Copy,
   Ear, Eye, EyeOff, File, FilePlus, Film, Globe, Hammer, History, Hourglass, Images, Keyboard, Lightbulb, ListChecks,
   MessageSquareText, Mic, MicOff, Monitor, MonitorX, Moon, Music, Paperclip, Pause, Play, Power, RotateCw, Settings, Share,
-  SkipForward, Sparkles, SquareArrowOutUpRight, Stethoscope, Timer, TriangleAlert, Volume2, VolumeX, X, type LucideIcon,
+  SkipForward, Sparkles, SquareArrowOutUpRight, Stethoscope, Timer, TriangleAlert, Volume2, VolumeX, X, SwitchCamera, ImagePlus, type LucideIcon,
 } from 'lucide-react';
 
 type Weight = 'regular' | 'medium' | 'semibold' | 'bold';
@@ -35,6 +35,9 @@ const OUTLINE: Record<string, { icon: LucideIcon; fill?: boolean }> = {
   'exclamationmark.triangle.fill': { icon: TriangleAlert },
   'timer': { icon: Timer },
   'list.bullet.rectangle.portrait.fill': { icon: ListChecks },
+  'arrow.triangle.2.circlepath.camera': { icon: SwitchCamera },
+  'photo.badge.plus': { icon: ImagePlus },
+  'stop.fill': { icon: Square, fill: true },
   'chevron.up': { icon: ChevronUp },
   'chevron.down': { icon: ChevronDown },
   'paperclip': { icon: Paperclip },

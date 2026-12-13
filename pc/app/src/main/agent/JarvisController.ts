@@ -282,6 +282,10 @@ export class JarvisController extends EventEmitter {
       visionCaption: this.vision.caption,
       visionStatus: this.vision.status,
       screenStatus: this.screenShare.status,
+      visionBack: this.vision.usingBackCamera,
+      visionCollapsed: this.vision.windowCollapsed,
+      visionCamera: this.vision.isOn ? this.vision.hub?.deviceId ?? null : null,
+      screenCaption: this.screenShare.caption,
     };
   }
 
@@ -557,8 +561,11 @@ export class JarvisController extends EventEmitter {
 
   /** New screenshots shared during the conversation are described as they arrive. */
   private wireVision() {
-    this.vision.onChange = () => this.touch('visionOn', 'visionCaption', 'visionStatus');
-    this.screenShare.onChange = () => this.touch('screenSharing', 'screenStatus');
+    this.vision.onChange = () => this.touch('visionOn', 'visionCaption', 'visionStatus', 'visionBack', 'visionCollapsed', 'visionCamera');
+    this.screenShare.onChange = () => this.touch('screenSharing', 'screenStatus', 'screenCaption');
+    // Captions follow the conversation's language.
+    this.vision.korean = () => this.currentLanguage === 'ko';
+    this.screenShare.korean = () => this.currentLanguage === 'ko';
     this.music.on('changed', () => this.touch('nowPlaying', 'musicPlaying'));
     this.screenShare.onScreenshot = (sentence) => {
       const ko = this.currentLanguage === 'ko';

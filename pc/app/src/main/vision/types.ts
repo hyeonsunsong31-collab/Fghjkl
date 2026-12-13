@@ -28,6 +28,8 @@ export interface CameraHub {
   onHands?: (hands: SeenHand[], time: number) => void;
   /** Why the last subscribe failed: the camera is refused, there is none, the hand model is missing. */
   readonly lastError?: 'denied' | 'no-camera' | 'no-model' | 'failed' | null;
+  /** The open camera (a media device id), for the camera card's preview. */
+  readonly deviceId?: string | null;
 }
 
 /** Analysis of one picture into what it shows (VisionEngine.analyze). */

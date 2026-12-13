@@ -184,6 +184,14 @@ export interface ControllerState {
   visionCaption: string;
   visionStatus: string;
   screenStatus: string;
+  /** The camera looks through the back (a world-facing or external) camera. */
+  visionBack: boolean;
+  /** The camera card shows only its caption (VisionWindow's chevron). */
+  visionCollapsed: boolean;
+  /** The camera the camera card previews (a media device id; null while none is open). */
+  visionCamera: string | null;
+  /** What the shared screen shows, in a sentence (the screen card). */
+  screenCaption: string;
   /** The first-boot download (null until it is needed). */
   setup: SetupState | null;
   /** The 3D space sits in the desktop's HUD (pinned) instead of floating above other apps. */

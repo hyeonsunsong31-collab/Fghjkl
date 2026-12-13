@@ -15,6 +15,8 @@ import { Log } from '../support/log';
 
 /** Captures go to the vision model at this width (keeps a picture to about a thousand tokens). */
 const CAPTURE_WIDTH = 1280;
+/** …and are read at up to this width (small text stays readable, as VisionEngine.fitted's 2048). */
+const READ_WIDTH = 2048;
 
 export class ScreenShareService {
   isSharing = false;
@@ -27,7 +29,11 @@ export class ScreenShareService {
   latestAt = 0;
   /** The latest analysis as conversation context. */
   latestText = '';
+  /** What the screen shows, in a sentence (the screen card). */
+  caption = '';
   status = '';
+  /** The caption follows the conversation's language. */
+  korean: () => boolean = () => false;
   /** Understands a capture (the vision renderer), once installed. */
   analyzer: SceneAnalyzer | null = null;
   /** Whether the language model reads pictures (the vision projector is loaded). */
@@ -74,6 +80,7 @@ export class ScreenShareService {
     this.watcher?.close();
     this.watcher = undefined;
     this.isSharing = false;
+    this.caption = '';
     Log.agent.info('Screen share: stopped');
     this.onChange?.();
   }
@@ -83,10 +90,11 @@ export class ScreenShareService {
     if (this.latestOrigin === 'screenshot' && this.latest && Date.now() - this.latestScreenshotAt < 120_000) {
       return new SceneDescription(this.core, this.latest);
     }
-    const image = await this.grab();
+    const grabbed = await this.grab();
+    const image = grabbed?.model ?? null;
     if (image) { this.latestImage = image; this.latestAt = Date.now(); }
     if (!this.analyzer) return null;
-    const source = image ?? this.latestImage;
+    const source = grabbed?.read ?? this.latestImage;
     if (!source) return this.latest ? new SceneDescription(this.core, this.latest) : null;
     const summary = await this.analyzer.analyze(source, 'screen').catch(() => null);
     if (!summary) return this.latest ? new SceneDescription(this.core, this.latest) : null;
@@ -100,14 +108,14 @@ export class ScreenShareService {
     if (!this.isSharing || this.capturing) return;
     this.capturing = true;
     try {
-      const image = await this.grab();
-      if (!image || !this.isSharing) return;
-      this.latestImage = image;
+      const grabbed = await this.grab();
+      if (!grabbed || !this.isSharing) return;
+      this.latestImage = grabbed.model;
       this.latestAt = Date.now();
       // A screenshot just shared stays the main subject for a while.
       const screenshotFresh = this.latestOrigin === 'screenshot' && Date.now() - this.latestScreenshotAt < 60_000;
       if (this.analyzer && !screenshotFresh) {
-        const summary = await this.analyzer.analyze(image, 'screen').catch(() => null);
+        const summary = await this.analyzer.analyze(grabbed.read, 'screen').catch(() => null);
         if (summary && this.isSharing) await this.adopt(summary, 'screen');
       }
       this.onChange?.();
@@ -116,18 +124,23 @@ export class ScreenShareService {
     }
   }
 
-  /** The display the mouse is on, as a JPEG data URL. */
-  private async grab(): Promise<string | null> {
+  /** The display the mouse is on, as JPEG data URLs: for the vision model, and sharper for reading. */
+  private async grab(): Promise<{ model: string; read: string } | null> {
     try {
       const { desktopCapturer, screen } = await import('electron');
       const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
       const w = display.size.width * display.scaleFactor;
       const h = display.size.height * display.scaleFactor;
-      const scale = Math.min(1, CAPTURE_WIDTH / w);
+      const scale = Math.min(1, READ_WIDTH / w);
       const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(w * scale), height: Math.round(h * scale) } });
       const source = sources.find((s) => s.display_id === String(display.id)) ?? sources[0];
       if (!source || source.thumbnail.isEmpty()) return null;
-      return 'data:image/jpeg;base64,' + source.thumbnail.toJPEG(80).toString('base64');
+      const full = source.thumbnail;
+      const small = full.getSize().width > CAPTURE_WIDTH ? full.resize({ width: CAPTURE_WIDTH, quality: 'better' }) : full;
+      return {
+        model: 'data:image/jpeg;base64,' + small.toJPEG(80).toString('base64'),
+        read: 'data:image/jpeg;base64,' + full.toJPEG(92).toString('base64'),
+      };
     } catch (e: any) {
       this.status = `Screen capture failed: ${e?.message ?? e}`;
       Log.agent.error(`Screen share: ${this.status}`);
@@ -138,7 +151,11 @@ export class ScreenShareService {
   private async adopt(summary: SceneSummary, origin: 'screen' | 'screenshot') {
     this.latest = summary;
     this.latestOrigin = origin;
-    try { this.latestText = await this.core.sceneContextText(summary); } catch { /* next capture */ }
+    try {
+      const [context, caption] = await Promise.all([this.core.sceneContextText(summary), this.core.sceneSentence(summary, this.korean())]);
+      this.latestText = context;
+      this.caption = caption;
+    } catch { /* next capture */ }
   }
 
   // Screenshots ------------------------------------------------------------------------------------

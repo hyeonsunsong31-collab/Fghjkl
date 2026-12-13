@@ -22,6 +22,7 @@ import { KeyboardRouter, useKeyboard } from '../keyboard/KeyboardRouter';
 import { KyoraKeyboard, keyboardHeight } from '../keyboard/KyoraKeyboard';
 import { StatusBar } from './StatusBar';
 import { TurnCards } from './TurnCards';
+import { VisionWindow } from './VisionWindow';
 
 /** The 3D space as the HUD's background (three.js loads only when it is first shown). */
 const PinnedSpace = lazy(() => import('../space/SpaceView').then((m) => ({ default: m.PinnedSpace })));
@@ -137,6 +138,7 @@ export function RootView() {
     inputCheck: x.showInputCheck,
     // The 3D space as the HUD's background (pinned, or the HUD is an ordinary window), as on the iPad.
     spaceInHud: x.spaceShown && (x.spacePinned || x.desktopMode === 'window' || x.desktopMode === 'starting'),
+    spaceShown: x.spaceShown,
   }));
 
   let middle: ReactNode;
@@ -192,6 +194,10 @@ export function RootView() {
             )}
             {!wide && <div style={{ position: 'absolute', right: 0, top: -70 }}><MiniPlayer /></div>}
           </div>
+        </div>
+        {/* Live vision and screen sharing, beside the command deck when the 3D space is open (floating or pinned). */}
+        <div style={{ position: 'absolute', top: 56, right: (s.spaceShown && wide ? 318 : 0) + (wide ? 18 : 10), zIndex: 4 }}>
+          <VisionWindow />
         </div>
         <EmergencyWakeLayer bottom={wide ? 116 : 160} />
         {s.inputCheck && <InputCheck />}
