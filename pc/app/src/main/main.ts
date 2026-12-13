@@ -776,6 +776,8 @@ async function runDesktopCheck(c: JarvisController, desk: DesktopWindows, floati
   }
   console.log(JSON.stringify({ desktopReady: true, desktop: desk.mode, verified: desk.verified, clickAt, orbAt, info, shot }));
   for (let waited = 0; waited < 40 && !(clicked && (orbClicked || !orbAt)); waited++) await sleep(500);
+  // How the wake button was when the clicks were done (a missed click says why).
+  const orbState = floating?.diagnostics() ?? null;
   StartupGuard.endedCleanly();
   // The 3D space floats above other apps: open it, let the particles settle on the stage, and look.
   let space: Record<string, unknown> = {};
@@ -822,7 +824,7 @@ async function runDesktopCheck(c: JarvisController, desk: DesktopWindows, floati
     await sleep(2500);
     space.closed = !c.spaceShown;
   } catch (e: any) { space.error = e?.message ?? String(e); }
-  console.log(JSON.stringify({ desktop: desk.mode, verified: desk.verified, clicked, orbClicked, space }));
+  console.log(JSON.stringify({ desktop: desk.mode, verified: desk.verified, clicked, orbClicked, space, orbState }));
   // Leaving on purpose: closing the HUD now is not Explorer taking it away.
   desk.quitting = true;
   await flushLogs().catch(() => undefined);

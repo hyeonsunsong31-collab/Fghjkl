@@ -93,8 +93,14 @@ export class FloatingWindows {
   /** While the button shows, watch where the pointer is (the page's own pointer events do not arrive
    *  while its window lets clicks through): over the disc the button takes clicks, elsewhere not. */
   private watchPointer(on: boolean) {
-    if (!on) { clearInterval(this.pointerTimer); this.pointerTimer = undefined; return; }
+    if (!on) {
+      if (this.pointerTimer) Log.app.info('Floating: the wake button stops watching the pointer');
+      clearInterval(this.pointerTimer);
+      this.pointerTimer = undefined;
+      return;
+    }
     if (this.pointerTimer) return;
+    Log.app.info('Floating: the wake button watches the pointer');
     this.pointerTimer = setInterval(() => {
       const w = this.orb;
       if (!w || w.isDestroyed() || !w.isVisible()) return;
@@ -131,9 +137,16 @@ export class FloatingWindows {
     w.setVisibleOnAllWorkspaces?.(true);
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     w.webContents.on('will-navigate', (e) => e.preventDefault());
-    if (kind === 'orb') w.setIgnoreMouseEvents(true, { forward: true });
+    if (kind === 'orb') {
+      w.setIgnoreMouseEvents(true, { forward: true });
+      w.on('show', () => Log.app.info('Floating: the wake button is on screen'));
+      w.on('hide', () => Log.app.info('Floating: the wake button is hidden'));
+    }
+    w.webContents.on('did-fail-load', (_e, code, description) => Log.app.error(`Floating ${kind}: the page did not load (${code} ${description})`));
     const zoom = this.desk.scale;
-    void w.loadFile(page, { query: { view: kind } }).then(() => { w.webContents.setZoomFactor(zoom); this.update(); });
+    void w.loadFile(page, { query: { view: kind } })
+      .catch((e) => Log.app.error(`Floating ${kind}: ${e?.message ?? e}`))
+      .then(() => { if (!w.isDestroyed()) w.webContents.setZoomFactor(zoom); this.update(); });
     w.on('closed', () => { if (kind === 'orb') this.orb = undefined; else this.tile = undefined; });
     return w;
   }
@@ -173,6 +186,16 @@ export class FloatingWindows {
     const wa = this.desk.workArea, k = this.desk.scale;
     if (this.orb && !this.orb.isDestroyed()) this.orb.setBounds(orbBounds(wa, k));
     if (this.tile && !this.tile.isDestroyed()) this.tile.setBounds(tileBounds(wa, k, this.savedTilePosition()));
+  }
+
+  /** For the desktop check: where the button is, whether it shows and takes clicks, and the pointer. */
+  diagnostics() {
+    const w = this.orb;
+    return {
+      visible: !!w && !w.isDestroyed() && w.isVisible(), takes: this.orbTakesPointer, watching: !!this.pointerTimer,
+      bounds: w && !w.isDestroyed() ? w.getBounds() : null, cursor: screen.getCursorScreenPoint(),
+      resting: this.c.fullscreenApp, typing: this.c.typing,
+    };
   }
 
   /** The tile's switch in settings. */
