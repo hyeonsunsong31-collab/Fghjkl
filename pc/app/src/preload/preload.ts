@@ -41,6 +41,12 @@ const bridge: KyoraBridge = {
   studio: (request) => ipcRenderer.invoke(IPC.studio, request),
   studioPreviewRect: (rect) => ipcRenderer.send(IPC.studioPreviewRect, rect),
   onStudioState: (listener) => subscribe(IPC.studioState, listener),
+  video: (action) => ipcRenderer.invoke(IPC.video, action),
+  onVideoState: (listener) => subscribe(IPC.videoState, listener),
+  videoPage: {
+    onCommand: (listener) => subscribe(IPC.videoCommand, listener),
+    send: (event) => ipcRenderer.send(IPC.videoEvent, event),
+  },
   vision: {
     onControl: (listener) => subscribe(IPC.visionControl, listener),
     reply: (reply) => ipcRenderer.send(IPC.visionReply, reply),

@@ -2,6 +2,7 @@
 // Channel names are shared so both sides stay in step.
 import type { ArtifactRecord, ControllerState, ChatMessage, Explanation, MessageRecord, RecordStats, RunRecord } from './types';
 import type { MeshBuffers, SceneDocumentJSON, Vec3 } from './space';
+import type { VideoAction, VideoPageCommand, VideoPageEvent, VideoView } from './video';
 import type { FrameAnalysis, HandGestureEvent, Point2, SeenHand } from './vision';
 
 export const IPC = {
@@ -90,6 +91,14 @@ export const IPC = {
   studioState: 'studio:state',
   /** HUD → main: where the studio's preview shows (window CSS px), or null when it does not. */
   studioPreviewRect: 'studio:preview-rect',
+  /** HUD → main (invoke): the video studio panel's actions (VideoAction); answers the VideoView. */
+  video: 'video:act',
+  /** main → HUD: the video studio changed (VideoView). */
+  videoState: 'video:state',
+  /** main → the video page: start a job, a frame, finish, cancel, pictures (VideoPageCommand). */
+  videoCommand: 'video:command',
+  /** the video page → main: encoded pieces, copies, progress (VideoPageEvent). */
+  videoEvent: 'video:event',
   /** floating window → main: the pointer is over its button (it takes clicks) or not (they pass through). */
   floatHit: 'float:hit',
   /** floating window → main: it is being dragged ({ phase, dx, dy } from where the drag began). */
@@ -442,6 +451,14 @@ export interface KyoraBridge {
   studio(request: StudioRequest): Promise<StudioView>;
   studioPreviewRect(rect: { x: number; y: number; width: number; height: number } | null): void;
   onStudioState(listener: (view: StudioView) => void): () => void;
+  /** The video studio panel. */
+  video(action: VideoAction): Promise<VideoView>;
+  onVideoState(listener: (view: VideoView) => void): () => void;
+  /** The video studio's hidden page. */
+  videoPage: {
+    onCommand(listener: (command: VideoPageCommand) => void): () => void;
+    send(event: VideoPageEvent): void;
+  };
   /** The camera's page. */
   vision: {
     onControl(listener: (control: VisionControl) => void): () => void;

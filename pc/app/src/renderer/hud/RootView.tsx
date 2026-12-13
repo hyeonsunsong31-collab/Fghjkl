@@ -18,6 +18,7 @@ import { SettingsPanel } from '../panels/SettingsPanel';
 import { BrainPanel } from '../panels/BrainPanel';
 import { BrowserPanel } from '../panels/BrowserPanel';
 import { StudioPanel } from '../panels/StudioPanel';
+import { VideoPanel } from '../panels/VideoPanel';
 import { InputCheck } from '../panels/InputCheck';
 import { KeyboardRouter, useKeyboard } from '../keyboard/KeyboardRouter';
 import { KyoraKeyboard, keyboardHeight } from '../keyboard/KyoraKeyboard';
@@ -78,6 +79,7 @@ function PanelView({ panel }: { panel: string }) {
     case 'brain': return <BrainPanel />;
     case 'browser': return <BrowserPanel />;
     case 'studio': return <StudioPanel />;
+    case 'video': return <VideoPanel />;
     default: return <ComingPanel panel={panel} />;
   }
 }

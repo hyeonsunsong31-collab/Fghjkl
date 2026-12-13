@@ -181,6 +181,24 @@ export class SpeechOutputService {
     return (await e.system?.synthesize(text, language, rate, pitch).catch(() => null)) ?? null;
   }
 
+  /**
+   * A video's narration (Video/VideoNarrator.swift): the neural British voice for English when it is
+   * installed (Emma, a little slower), otherwise the best voice of the language at 0.96 of the normal
+   * rate. Nothing is played, and no texture is added (the narrator is not Kyora speaking).
+   */
+  async narrate(text: string, language: DetectedLanguage): Promise<Synth | null> {
+    const e = this.engines;
+    if (language === 'en' && this.kokoroReady && e.kokoro?.ready) {
+      const samples = await e.kokoro.synthesize(text, 'bf_emma', 0.95).catch(() => new Float32Array(0));
+      if (samples.length) return { samples, sampleRate: 24_000 };
+    }
+    if (language === 'ko' && e.korean?.ready) {
+      const s = await e.korean.synthesize(text, 0.96).catch(() => null);
+      if (s?.samples.length) return s;
+    }
+    return (await e.system?.synthesize(text, language, 0.96, 1).catch(() => null)) ?? null;
+  }
+
   /** The voice each language is spoken with now (SelfCheck; VoiceCache in the original). */
   async voiceStatus(refresh = false): Promise<{ korean: string | null; english: string | null }> {
     const system = (await this.engines.system?.voices(refresh).catch(() => null)) ?? { korean: null, english: null };

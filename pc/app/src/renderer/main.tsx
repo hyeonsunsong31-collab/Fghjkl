@@ -1,7 +1,8 @@
 // Renderer entry. One page, several windows: `?view=hud` (the desktop HUD, which also runs the audio
 // engine), `?view=overlay` (the input overlay over the HUD's text field), `?view=orb` / `?view=tile`
 // (the wake button and the hologram tile that float over other apps), `?view=space` (the 3D
-// projection that floats above other apps) and `?view=vision` (the camera's hidden window).
+// projection that floats above other apps), `?view=vision` (the camera's hidden window) and
+// `?view=video` (the video studio's hidden window, where frames are drawn and encoded).
 import '@fontsource/jetbrains-mono/400.css';
 import '@fontsource/jetbrains-mono/500.css';
 import '@fontsource/jetbrains-mono/600.css';
@@ -30,6 +31,12 @@ async function boot() {
     // The camera's hidden window: no HUD state, no React.
     const { startVisionPage } = await import('./vision/VisionPage');
     startVisionPage();
+    return;
+  }
+  if (view === 'video') {
+    // The video studio's hidden window: draws, encodes and samples the frames.
+    const { startVideoPage } = await import('./video/VideoPage');
+    startVideoPage();
     return;
   }
   await connect();

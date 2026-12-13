@@ -46,6 +46,7 @@ final class HostState: @unchecked Sendable {
         registerSpace()
         registerGesture()
         registerStudio()
+        registerVideo()
     }
 
     func shutdown() {

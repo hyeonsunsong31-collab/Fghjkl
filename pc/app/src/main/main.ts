@@ -51,6 +51,11 @@ import { CodeAgent } from './studio/CodeAgent';
 import { CodingStats } from './studio/CodingStats';
 import { serveStudio } from './studio/studioIPC';
 import { VideoStudio } from './video/VideoStudio';
+import { VideoPageHost } from './video/VideoPageHost';
+import { fetchBytes } from './video/VideoMediaFetcher';
+import { serveVideo } from './video/videoIPC';
+import { videoCheck } from './video/videoCheck';
+import { mediaTool } from './platform/Media';
 import { JarvisController } from './agent/JarvisController';
 import { ToolRegistry } from './tools/ToolRegistry';
 import { AppCatalog } from './tools/AppCatalog';
@@ -198,6 +203,24 @@ async function start() {
   speechInput.onSwitchEngine = (engine) => { void runtime.useRecogniserOn(engine); };
 
   // Everything else -------------------------------------------------------------------------------------
+  // The video studio: the plan and frames from the core (and a few renderer processes), drawn and
+  // encoded on a hidden page, the sound muxed by FFmpeg.
+  let deskRef: DesktopWindows | null = null;
+  const videoPage = new VideoPageHost(() => deskRef!.pageOptions);
+  let nvidia = false;
+  void hasNvidiaGPU().then((v) => { nvidia = v; });
+  const video = new VideoStudio({
+    core: api, coreExe: coreExe(), page: videoPage,
+    narrate: (text, language) => speech.narrate(text, language),
+    get videosDir() { return JarvisPaths.videos; },
+    cacheDir: path.join(app.getPath('temp'), 'Kyora', 'VideoMedia'),
+    // Chromium's network stack (the PC's proxy settings); KYORA_FETCH=node uses Node's (development).
+    fetch: (url) => fetchBytes(url, process.env.KYORA_FETCH === 'node' ? fetch : (net.fetch as unknown as typeof fetch)),
+    get nvidia() { return nvidia; },
+    images: null,
+    ffmpegReady: () => !!mediaTool('ffmpeg'),
+    gpu3D: () => false,
+  });
   const vision = new CameraVisionService(api);
   const screenShare = new ScreenShareService(api);
   screenShare.modelCanSee = () => runtime.llama.canSee;
@@ -206,7 +229,7 @@ async function start() {
     localLLM, deepThink, fallback,
     scene: new SceneController(api, records), hands: new HandTrackingService(), vision, screenShare,
     web: new WebAgent(records), music: new MusicService(api, records), personal: new PersonalDataTools(records),
-    studio: new StudioController(api, new CodeAgent(() => (runtime.llama.ready ? runtime.llama : null))), video: new VideoStudio(), performance: profile,
+    studio: new StudioController(api, new CodeAgent(() => (runtime.llama.ready ? runtime.llama : null))), video, performance: profile,
   });
   const c = controller;
   c.runtime = runtime;
@@ -265,7 +288,7 @@ async function start() {
     return null;
   });
 
-  serveAppScheme(path.join(__dirname, 'renderer'), modelsDir);
+  serveAppScheme(path.join(__dirname, 'renderer'), modelsDir, () => JarvisPaths.videos);
   // Microphone and camera for Kyora's own pages (nothing else ever loads in its windows).
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === 'media' || permission === 'clipboard-read'));
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'media' || permission === 'clipboard-read');
@@ -275,11 +298,13 @@ async function start() {
   });
   desktop = desk;
   // Automated UI tests (scripts/capture.mjs) drive the controller from the main process.
-  if (process.env.KYORA_TEST_HOOKS === '1') (globalThis as any).__kyora = { c, desk, records, api, coding: codingStats, get camera() { return cameraHub; }, get analyzer() { return sceneAnalyzer; } };
+  if (process.env.KYORA_TEST_HOOKS === '1') (globalThis as any).__kyora = { c, desk, records, api, coding: codingStats, video, get camera() { return cameraHub; }, get analyzer() { return sceneAnalyzer; } };
   await desk.createHud();
   if (!smoke && !talkCheck) installShell(c, desk);
   serveBrowser(c, desk);
   serveStudio(c, desk);
+  deskRef = desk;
+  serveVideo(c, video, desk);
   // The 3D space: floating above other apps, or pinned in the desktop's HUD.
   c.spacePinned = c.records.setting('spacePinned') === '1';
   projection = new ProjectionHost(c, desk, api);
@@ -289,8 +314,6 @@ async function start() {
   cameraHub = camera;
   // Vision: the camera page's models, the text reader (a utility process; on the NVIDIA card through
   // DirectML when there is one) and the Core understand camera frames, shared screens and pictures.
-  let nvidia = false;
-  void hasNvidiaGPU().then((v) => { nvidia = v; });
   const ocr = new OcrProcess(path.join(__dirname, 'ocrWorker.cjs'), () => nvidia || process.platform === 'win32');
   const analyzer = new VisionAnalyzer(camera, ocr, api);
   c.vision.hub = camera;
@@ -851,7 +874,12 @@ async function runDesktopCheck(c: JarvisController, desk: DesktopWindows, floati
       studio.shell = out?.status === 0 && /index\.html/.test(out.combined);
     } catch (e: any) { studio.error = e?.message ?? String(e); }
   }
-  console.log(JSON.stringify({ desktop: desk.mode, verified: desk.verified, clicked, orbClicked, space, orbState, studio }));
+  // The video studio on Windows: every style, a change without the word "video", real photographs.
+  let video: Record<string, unknown> = {};
+  if (process.env.KYORA_VIDEO_CHECK === '1') {
+    try { video = await videoCheck(c); } catch (e: any) { video = { error: e?.message ?? String(e) }; }
+  }
+  console.log(JSON.stringify({ desktop: desk.mode, verified: desk.verified, clicked, orbClicked, space, orbState, studio, video }));
   // Leaving on purpose: closing the HUD now is not Explorer taking it away.
   desk.quitting = true;
   await flushLogs().catch(() => undefined);

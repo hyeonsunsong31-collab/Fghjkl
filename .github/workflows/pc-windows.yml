@@ -197,9 +197,21 @@ jobs:
             Invoke-WebRequest -Uri $item.urls[0] -OutFile $file -UseBasicParsing
             if ((Get-FileHash $file -Algorithm SHA256).Hash.ToLower() -ne $item.sha256) { throw "$id does not match the manifest" }
           }
+          # The video studio: FFmpeg as the installer unpacks it (manifest), then every style is made.
+          $ff = $items | Where-Object { $_.id -eq 'ffmpeg' }
+          $zip = Join-Path $env:RUNNER_TEMP 'ffmpeg.zip'
+          Invoke-WebRequest -Uri $ff.urls[0] -OutFile $zip -UseBasicParsing
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne $ff.sha256) { throw 'ffmpeg does not match the manifest' }
+          $unpacked = Join-Path $env:RUNNER_TEMP 'ffmpeg-unpacked'
+          Expand-Archive $zip -DestinationPath $unpacked -Force
+          $ffDest = Join-Path $env:KYORA_PROGRAM $ff.dest
+          New-Item -ItemType Directory -Force $ffDest | Out-Null
+          Copy-Item (Join-Path (Join-Path $unpacked $ff.inside) '*') $ffDest -Recurse -Force
+          if (-not (Test-Path (Join-Path $ffDest $ff.expect))) { throw 'ffmpeg.exe is not where the installer puts it' }
           $env:KYORA_HANDS_CHECK = '1'
           $env:KYORA_VISION_CHECK = '1'
           $env:KYORA_STUDIO_CHECK = '1'
+          $env:KYORA_VIDEO_CHECK = '1'
           Get-Process explorer -ErrorAction SilentlyContinue | Format-Table Id, SessionId, StartTime -AutoSize | Out-String | Write-Host
           # The runner's own console window sits over the middle of the screen: show the bare desktop,
           # as after signing in (the shell's "minimise all", then any window it left).
@@ -280,7 +292,7 @@ jobs:
               Write-Host "Clicked the floating wake button at $($orb[0]), $($orb[1])"
             }
           }
-          if (-not $p.WaitForExit(300000)) { $p.Kill(); throw 'Kyora did not finish the desktop check' }
+          if (-not $p.WaitForExit(900000)) { $p.Kill(); throw 'Kyora did not finish the desktop check' }
           $text = Get-Content $out -Raw
           Write-Host $text
           Write-Host '--- log (last lines) ---'
@@ -293,6 +305,8 @@ jobs:
           if ($text -notmatch '"hands":\{"running":true,"frames":([1-9]\d*)') { Write-Host '::warning::Hand tracking did not run on the fake camera' }
           if ($text -notmatch '"vision":\{[^}]*"kyora":true') { Write-Host '::warning::Vision did not read Kyora''s own screen' }
           if ($text -notmatch '"studio":\{"status":"done"') { Write-Host '::warning::The studio did not build its snake game' }
+          if ($text -notmatch '"video":\{[^\n]*"done":5') { Write-Host '::warning::The video studio did not make a video in every style' }
+          if ($text -notmatch '"edit":\{"night":true') { Write-Host '::warning::A change said without the word video did not reach the last video' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
