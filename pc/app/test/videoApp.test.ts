@@ -6,7 +6,8 @@ import { avcCodecs, avcLevel, decodeFlatOps, videoBitrate } from '../src/shared/
 import { pictureMode, rendererName, sampleFrames } from '../src/main/video/VideoProduction';
 import { h264Encoders, muxArgs } from '../src/main/video/VideoMux';
 import { gerund, describe as describeShot, stableHash } from '../src/main/video/VideoMediaFetcher';
-import { batchSize, workerCount } from '../src/main/video/VideoFrames';
+import { batchSize, detach, workerCount } from '../src/main/video/VideoFrames';
+import { filmic, shoulder, skyPixels } from '../src/renderer/video/compose';
 import { appFile, byteRange } from '../src/main/support/appProtocol';
 import { freeName } from '../src/main/video/videoIPC';
 
@@ -88,6 +89,39 @@ describe('production', () => {
     ]);
     expect(h264Encoders(true, 'win32')[0]).toBe('h264_nvenc');
     expect(h264Encoders(false, 'linux')).toEqual(['libx264']);
+  });
+});
+
+describe('the 3D styles on the GPU', () => {
+  it('chooses the GPU for the 3D styles when the page has WebGL2', () => {
+    expect(pictureMode('toon3D', false, true)).toBe('gpu');
+    expect(pictureMode('hd2D', false, true)).toBe('gpu');
+    expect(pictureMode('flat2D', false, true)).toBe('flat');
+    expect(rendererName('gpu', 'procedural')).toBe('GPU 3D');
+    expect(workerCount('gpu', 16)).toBe(1);
+  });
+
+  it('tones the Core\'s sky as the compositor did', () => {
+    expect(shoulder(0.5)).toBe(0.5);
+    expect(shoulder(-1)).toBe(0);
+    expect(shoulder(5)).toBeLessThan(1);
+    expect(shoulder(5)).toBeGreaterThan(0.99);
+    expect(filmic(0)).toBe(0);
+    expect(filmic(100)).toBe(1);
+    expect(filmic(0.5)).toBeCloseTo((0.5 * (2.51 * 0.5 + 0.03)) / (0.5 * (2.43 * 0.5 + 0.59) + 0.14), 6);
+    const px = skyPixels(new Float32Array([0.5, 0.25, 1, 2, 0, 0]), 2, 1, 1, false);
+    expect(Array.from(px)).toEqual([127, 63, Math.floor(shoulder(1) * 255), 255, 254, 0, 0, 255]);
+    const lin = skyPixels(new Float32Array([0.18, 0.18, 0.18]), 1, 1, 2, true);
+    expect(lin[0]).toBe(Math.floor(Math.pow(filmic(0.36), 1 / 2.2) * 255));
+  });
+
+  it('copies every piece of binary a frame holds', () => {
+    const big = new Uint8Array(1000);
+    const frame = { index: 1, gpu: { meshes: [{ positions: big.subarray(10, 20) }], sky: { rgb: big.subarray(0, 8) } } };
+    const d = detach(frame);
+    expect(d.gpu.meshes[0]!.positions.buffer.byteLength).toBe(10);
+    expect(d.gpu.sky.rgb.byteLength).toBe(8);
+    expect(d.index).toBe(1);
   });
 });
 

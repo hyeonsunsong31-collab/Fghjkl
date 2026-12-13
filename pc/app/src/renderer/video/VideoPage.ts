@@ -5,7 +5,9 @@
 // Main sends the frames in order and waits for each to be taken, so nothing piles up here.
 import '@fontsource/nunito/800.css';
 import { avcCodecs, type VideoFrameMessage, type VideoJob, type VideoPageCommand, type VideoPageEvent } from '../../shared/video';
-import { drawCrop, drawFade, drawFill, drawFlatWords, drawOverlays, overlayFont } from './compose';
+import { drawCrop, drawFade, drawFill, drawFlatWords, drawOverlays, drawParticles, drawSky, overlayFont } from './compose';
+import { FinishPass } from './finish';
+import { Gpu3D } from './Gpu3D';
 
 interface Running {
   job: VideoJob;
@@ -25,6 +27,10 @@ interface Running {
   lastPreview: number;
   finishing: boolean;
   fonts: Set<string>;
+  /** The 3D styles on the GPU: three.js, the sky's small picture, the camera finish. */
+  gpu: Gpu3D | null;
+  sky: HTMLCanvasElement | null;
+  finish: FinishPass | null;
 }
 
 const send = (e: VideoPageEvent) => window.kyora.videoPage.send(e);
@@ -72,11 +78,25 @@ async function start(job: VideoJob) {
   picture.width = Math.max(1, job.pictureWidth);
   picture.height = Math.max(1, job.pictureHeight);
   const pictureCtx = picture.getContext('2d')!;
+  let gpu: Gpu3D | null = null;
+  let finish: FinishPass | null = null;
+  if (job.mode === 'gpu') {
+    try {
+      gpu = new Gpu3D(job.width, job.height, job.style ?? 'toon3D', (line) => console.log(line));
+      gpu.exposureBias = job.exposureBias ?? 1;
+      finish = new FinishPass();
+    } catch (e) {
+      gpu?.dispose();
+      send({ kind: 'started', job: job.job, codec: '', hardware: '', ok: false, error: `webgl: ${(e as Error).message}` });
+      return;
+    }
+  }
   const r: Running = {
     job, canvas, ctx, picture, pictureCtx,
     encoder: null as unknown as VideoEncoder,
     samples: new Set(job.samples), queue: [], busy: false, failed: false,
     started: performance.now(), encodeSeconds: 0, frames: 0, lastPreview: 0, finishing: false, fonts: new Set(),
+    gpu, sky: gpu ? document.createElement('canvas') : null, finish,
   };
   r.encoder = new VideoEncoder({
     output: (chunk, meta) => {
@@ -102,13 +122,23 @@ async function start(job: VideoJob) {
     return;
   }
   running = r;
-  send({ kind: 'started', job: job.job, codec: found.config.codec, hardware: found.hardware, ok: true });
+  send({ kind: 'started', job: job.job, codec: found.config.codec, hardware: found.hardware, ok: true, gpu: gpu ? gpuName() : undefined });
 }
 
 function stop() {
   const r = running;
   running = null;
   if (r && r.encoder.state !== 'closed') { try { r.encoder.close(); } catch { /* closed */ } }
+  r?.gpu?.dispose();
+}
+
+/** The graphics card WebGL draws with (for the log). */
+function gpuName(): string {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    const info = gl?.getExtension('WEBGL_debug_renderer_info');
+    return String(info && gl ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl?.getParameter(gl.RENDERER) ?? 'unknown');
+  } catch { return 'unknown'; }
 }
 
 function fail(r: Running, message: string) {
@@ -144,6 +174,16 @@ async function compose(r: Running, f: VideoFrameMessage) {
   } else if (job.mode === 'flat') {
     // The vector style draws its own fade.
     if (f.picture) drawFlatWords(ctx, f.picture);
+  } else if (job.mode === 'gpu') {
+    if (f.gpu && r.gpu && r.sky && r.finish) {
+      const scene = r.gpu.render(f.gpu);
+      drawSky(ctx, f.gpu.sky, r.gpu.skyExposure, W, H, r.sky);
+      drawFill(ctx, scene, W, H, false);
+      const [saturation, contrast, bloom, vignette, tiltShift] = f.gpu.look as [number, number, number, number, number];
+      ctx.drawImage(r.finish.apply(r.canvas, W, H, { saturation, contrast, bloom, vignette, tiltShift }, f.gpu.focusY), 0, 0);
+      drawParticles(ctx, f.gpu.particles);
+    }
+    drawFade(ctx, f.fade, f.fadeWhite, W, H);
   } else if (f.picture) {
     const pw = r.picture.width;
     const ph = r.picture.height;
@@ -224,7 +264,7 @@ async function finish(r: Running) {
   await r.encoder.flush();
   r.encodeSeconds += (performance.now() - t0) / 1000;
   if (running !== r) return;
-  send({ kind: 'finished', job: r.job.job, frames: r.frames, encodeSeconds: r.encodeSeconds });
+  send({ kind: 'finished', job: r.job.job, frames: r.frames, encodeSeconds: r.encodeSeconds, gpuSeconds: r.gpu?.averageSeconds, gpuScale: r.gpu?.scale });
   stop();
 }
 
@@ -272,5 +312,5 @@ export function startVideoPage() {
       case 'clearPictures': for (const p of pictures.values()) p.close(); pictures.clear(); break;
     }
   });
-  send({ kind: 'ready' });
+  send({ kind: 'ready', webgl2: Gpu3D.available() });
 }

@@ -120,6 +120,57 @@ describe.skipIf(!available)('the video studio in the core', () => {
     for (const h of [ps.h, ss.h, phs.h]) await core.call('sys.free', { h });
   }, 60_000);
 
+  it('hands the GPU renderer each shot\'s set once, then cameras, rigs, sprites, sky and effects', async () => {
+    const p = await prepare('make a 2 second 3D animation of a fox running in a forest at 480p 24 fps');
+    const s = await core.call<any>('video.session.open', { plan: p.plan, mode: 'gpu' });
+    const first = (await core.call<any>('video.session.frames', { h: s.h, from: 0, count: 2 })).frames;
+    const g0 = first[0].gpu;
+    expect(g0.shot.index).toBe(0);
+    expect(g0.shot.toon).toBe(true);
+    expect(g0.shot.props.length).toBeGreaterThan(10);
+    expect(g0.meshes.length).toBeGreaterThan(0);
+    const known = new Set(g0.meshes.map((m: any) => m.key));
+    for (const prop of g0.shot.props) expect(known.has(prop.mesh)).toBe(true);
+    expect(g0.shot.props[0].matrix.length).toBe(16);
+    // Every mesh's triangles index its own vertices.
+    for (const m of g0.meshes.slice(0, 20)) {
+      const vertices = m.positions.length / 12;
+      const idx = new Uint32Array(new Uint8Array(m.indices).buffer);
+      expect(idx.length % 3).toBe(0);
+      for (const i of idx) expect(i).toBeLessThan(vertices);
+    }
+    expect(g0.camera.length).toBe(8);
+    expect(g0.sky.width).toBe(128);
+    expect(g0.sky.rgb.length).toBe(128 * g0.sky.height * 3 * 4);
+    expect(g0.look.length).toBe(5);
+    const fox = g0.rigs[0];
+    expect(fox.parts.length).toBeGreaterThan(3);
+    expect(fox.transforms.length).toBe(fox.parts.length * 16 * 4);
+    // Ink outlines go round every part, or none when a part glows (SceneKitVideoRenderer kept the lists parallel).
+    const glows = fox.parts.some((part: any) => part.finish === 4);
+    expect(fox.outline > 0).toBe(!glows);
+    // The next frame: same shot, nothing sent twice.
+    const g1 = first[1].gpu;
+    expect(g1.shot).toBeUndefined();
+    expect(g1.meshes.length).toBe(0);
+    expect(g1.rigs[0].parts).toBeUndefined();
+    expect(g1.rigs[0].transforms.length).toBe(fox.transforms.length);
+    await core.call('sys.free', { h: s.h });
+
+    // HD-2D: characters are pixel sprites, each drawing sent once.
+    const hd = await prepare('make a 2 second HD-2D video of a knight walking to a castle at 480p 24 fps');
+    const hs = await core.call<any>('video.session.open', { plan: hd.plan, mode: 'gpu' });
+    const hf = (await core.call<any>('video.session.frames', { h: hs.h, from: 0, count: 3 })).frames;
+    const sprite = hf[0].gpu.sprites[0];
+    expect(sprite.image.length).toBe(sprite.width * sprite.height * 4);
+    expect(sprite.heightM).toBeGreaterThan(0);
+    const again = hf.slice(1).flatMap((f: any) => f.gpu.sprites).filter((x: any) => x.key === sprite.key);
+    for (const x of again) expect(x.image).toBeUndefined();
+    expect(hf[0].gpu.shot.toon).toBe(false);
+    expect(hf[0].gpu.shot.linear).toBe(true);
+    await core.call('sys.free', { h: hs.h });
+  }, 120_000);
+
   it('places text on the picture and breaks long lines', async () => {
     const p = await prepare('make a 3 second 2D cartoon video titled "A Very Long Title For A Small Dog On The Beach" of a dog at 480p 24 fps');
     const s = await core.call<any>('video.session.open', { plan: p.plan, mode: 'flat' });

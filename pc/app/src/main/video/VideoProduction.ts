@@ -68,6 +68,9 @@ export class CancelledError extends Error {
   constructor() { super('cancelled'); }
 }
 
+/** The page cannot draw on the GPU (no WebGL2): the CPU renderer takes over. */
+export class GpuUnavailable extends Error {}
+
 export interface ProductionDeps {
   core: CoreAPI;
   /** kyora-core, for the renderer processes. */
@@ -103,12 +106,12 @@ export function sampleFrames(times: number[], fps: number, total: number): { ind
   return out;
 }
 
-/** The style's picture source: the flat style's operations, pixel art, or the CPU 3D renderer. */
-export function pictureMode(style: VideoStyle, photoMode: boolean): VideoPictureMode {
+/** The style's picture source: the flat style's operations, pixel art, the GPU's 3D, or the CPU 3D renderer. */
+export function pictureMode(style: VideoStyle, photoMode: boolean, gpu = false): VideoPictureMode {
   if (photoMode) return 'photo';
   if (style === 'flat2D') return 'flat';
   if (style === 'pixel2D') return 'pixel';
-  return 'soft';
+  return gpu ? 'gpu' : 'soft';
 }
 
 export function rendererName(mode: VideoPictureMode, source: PreparedVideo['source']): string {
@@ -117,6 +120,7 @@ export function rendererName(mode: VideoPictureMode, source: PreparedVideo['sour
     case 'flat': return 'vector 2D';
     case 'pixel': return 'pixel art';
     case 'soft': return 'CPU 3D';
+    case 'gpu': return 'GPU 3D';
   }
 }
 
@@ -192,8 +196,19 @@ export class VideoProduction {
       let attempt = 0;
       let report: QualityReport | null = null;
       let thumbnail: Uint8Array | null = null;
+      let exposureBias = 1;
+      let forceCPU = false;
       for (;;) {
-        const outcome = await this.renderFrames(out, work, sound.hasSound ? wav : null, photoMode, progress);
+        let outcome: { samples: Sample[]; thumbnail: Uint8Array | null };
+        try {
+          outcome = await this.renderFrames(out, work, sound.hasSound ? wav : null, photoMode, exposureBias, forceCPU, progress);
+        } catch (e) {
+          // No WebGL on this PC after all: the CPU renderer draws the 3D styles, as on an iPad without Metal.
+          if (!(e instanceof GpuUnavailable)) throw e;
+          Log.tools.warn(`Video: ${e.message}; the CPU renderer draws the 3D`);
+          forceCPU = true;
+          continue;
+        }
         thumbnail = outcome.thumbnail;
         progress('checking', 0.5, null);
         report = await core.call<QualityReport>('video.quality', { plan: this.plan, samples: outcome.samples, audio: sound.hasSound ? sound.stats : null });
@@ -204,7 +219,9 @@ export class VideoProduction {
         // whatever the pass (only the GPU renderer takes an exposure or gives way to the CPU), so
         // their second pass would change nothing.
         if (this.renderer !== 'GPU 3D') break;
-        if (!report.blankOrFrozen && Math.abs(report.exposureGain - 1) <= 0.05) break;
+        if (report.blankOrFrozen) forceCPU = true;
+        else if (Math.abs(report.exposureGain - 1) > 0.05) exposureBias = report.exposureGain;
+        else break;
       }
       progress('finishing', 1, null);
 
@@ -228,10 +245,12 @@ export class VideoProduction {
     }
   }
 
-  private async renderFrames(out: string, work: string, audio: string | null, photoMode: boolean, progress: Progress): Promise<{ samples: Sample[]; thumbnail: Uint8Array | null }> {
+  private async renderFrames(out: string, work: string, audio: string | null, photoMode: boolean, exposureBias: number, forceCPU: boolean,
+                             progress: Progress): Promise<{ samples: Sample[]; thumbnail: Uint8Array | null }> {
     const p = this.p;
     const { page } = this.deps;
-    const mode = pictureMode(p.style, photoMode);
+    await page.open();
+    const mode = pictureMode(p.style, photoMode, !forceCPU && page.webgl2 !== false);
     this.renderer = rendererName(mode, p.source);
     const pictures = [...this.pictures.entries()].map(([shot, pic]) => ({ shot, width: pic.width, height: pic.height }));
     const source = await FrameSource.open(this.deps.coreExe, this.plan, mode, pictures, (l) => Log.tools.warn(`[video core] ${l}`));
@@ -283,10 +302,15 @@ export class VideoProduction {
     };
     try {
       await page.open();
-      page.send({ kind: 'start', job: { job, width: p.width, height: p.height, fps: p.fps, total, mode, pictureWidth: source.pictureWidth, pictureHeight: source.pictureHeight, bitrate, samples: sampled.map((s) => s.index), thumbnail } });
+      page.send({ kind: 'start', job: {
+        job, width: p.width, height: p.height, fps: p.fps, total, mode, pictureWidth: source.pictureWidth, pictureHeight: source.pictureHeight, bitrate,
+        samples: sampled.map((s) => s.index), thumbnail, exposureBias, style: p.style,
+      } });
       await waitFor(() => !!started, 30_000, 'the video page did not start');
       const s = started as unknown as Extract<VideoPageEvent, { kind: 'started' }>;
+      if (!s.ok && s.error?.startsWith('webgl')) throw new GpuUnavailable(s.error);
       if (!s.ok) throw new Error(`the video encoder could not be set up (${s.error ?? s.codec})`);
+      if (s.gpu) Log.tools.info(`Video: GPU 3D on ${s.gpu}`);
       codec = s.codec;
       writer = new Mp4Writer(videoFile, codec.startsWith('vp09') ? 'vp9' : 'avc', p.width, p.height, p.fps);
       Log.tools.info(`Video: ${total} frames ${p.width}x${p.height}@${p.fps} [${this.renderer}] codec=${codec} (${s.hardware}) workers=${source.workerCount}`);
@@ -297,7 +321,7 @@ export class VideoProduction {
         this.check();
         // At most a few frames ahead of the page: the frames are big, and the page takes them in order.
         await waitFor(() => f.index - consumed <= 6, 180_000, 'the video page stopped taking frames');
-        page.send({ kind: 'frame', frame: { job, index: f.index, fade: f.fade, fadeWhite: f.fadeWhite, overlays: f.overlays, picture: f.picture, crop: f.crop } });
+        page.send({ kind: 'frame', frame: { job, index: f.index, fade: f.fade, fadeWhite: f.fadeWhite, overlays: f.overlays, picture: f.picture, crop: f.crop, gpu: f.gpu } });
         const now = Date.now();
         const fresh = preview !== lastPreview ? preview : null;
         if (fresh || now - lastProgress > 250 || f.index + 1 === total) {
@@ -313,7 +337,9 @@ export class VideoProduction {
       await waitFor(() => !!finished, 300_000, 'the video encoder did not finish');
       writer.finish();
       progress('finishing', 0.3, null);
-      Log.tools.info(`Video: encoded ${writer.pieces} pieces, ${(writer.bytes / 1e6).toFixed(1)} MB, encode ${(finished as unknown as { encodeSeconds: number }).encodeSeconds.toFixed(1)} s`);
+      const done = finished as unknown as Extract<VideoPageEvent, { kind: 'finished' }>;
+      const gpuPart = done.gpuSeconds !== undefined ? ` gpu ${done.gpuSeconds.toFixed(2)} s at ${Math.round((done.gpuScale ?? 1) * 100)}%` : '';
+      Log.tools.info(`Video: encoded ${writer.pieces} pieces, ${(writer.bytes / 1e6).toFixed(1)} MB, encode ${done.encodeSeconds.toFixed(1)} s${gpuPart}`);
       await muxVideo({ video: videoFile, audio, out, transcode: !codec.startsWith('avc'), bitrate, nvidia: this.deps.nvidia, seconds: p.duration });
       samples.sort((a, b) => a.time - b.time);
       return { samples, thumbnail: thumb };

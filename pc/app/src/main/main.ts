@@ -219,7 +219,7 @@ async function start() {
     get nvidia() { return nvidia; },
     images: null,
     ffmpegReady: () => !!mediaTool('ffmpeg'),
-    gpu3D: () => false,
+    gpu3D: () => videoPage.webgl2 !== false,
   });
   const vision = new CameraVisionService(api);
   const screenShare = new ScreenShareService(api);

@@ -3,7 +3,7 @@
 // stretch of the video, and the frames come back in order for the page to compose and encode.
 import os from 'node:os';
 import { KyoraCore } from '../core/KyoraCore';
-import type { VideoCrop, VideoOverlay, VideoPictureMode } from '../../shared/video';
+import type { GpuFrame, VideoCrop, VideoOverlay, VideoPictureMode } from '../../shared/video';
 
 export interface CoreFrame {
   index: number;
@@ -15,18 +15,32 @@ export interface CoreFrame {
   overlays: VideoOverlay[];
   picture?: Uint8Array;
   crop?: VideoCrop;
+  gpu?: GpuFrame;
 }
 
 /** How many renderer processes: the physical cores less two (for the app and the encoder), at most six. */
 export function workerCount(mode: VideoPictureMode, logical = os.cpus().length || 2): number {
-  if (mode === 'photo') return 1;
+  // Photo crops are cheap; the GPU's sets go to one page in order (and the core keeps what it sent).
+  if (mode === 'photo' || mode === 'gpu') return 1;
   const physical = Math.max(1, Math.floor(logical / 2));
   return Math.max(1, Math.min(physical - 2, 6));
 }
 
 /** Frames per request: small for the slow CPU 3D, larger where a frame is cheap. */
 export function batchSize(mode: VideoPictureMode): number {
-  return mode === 'soft' ? 2 : mode === 'photo' ? 24 : 6;
+  return mode === 'soft' ? 2 : mode === 'photo' ? 24 : mode === 'gpu' ? 4 : 6;
+}
+
+/** A frame with copies of its pieces of binary: each goes to the page on its own, not with the whole answer. */
+export function detach<T>(value: T): T {
+  if (value instanceof Uint8Array) return new Uint8Array(value) as T;
+  if (Array.isArray(value)) return value.map((v) => detach(v)) as T;
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) out[k] = detach(v);
+    return out as T;
+  }
+  return value;
 }
 
 interface Worker { core: KyoraCore; h: string; chain: Promise<unknown> }
@@ -74,8 +88,7 @@ export class FrameSource {
     const from = k * this.batch;
     const count = Math.min(this.batch, this.total - from);
     const p = w.chain.then(() => w.core.call<{ frames: CoreFrame[] }>('video.session.frames', { h: w.h, from, count }))
-      // A copy of each picture: the frame goes to the page on its own, not with the whole answer.
-      .then((r) => r.frames.map((f) => (f.picture ? { ...f, picture: new Uint8Array(f.picture) } : f)));
+      .then((r) => r.frames.map((f) => detach(f)));
     w.chain = p.catch(() => undefined);
     this.batches.set(k, p);
   }

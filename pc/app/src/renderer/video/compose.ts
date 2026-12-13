@@ -3,7 +3,7 @@
 // slowly drifting crop, the flat style's vector operations (anti-aliased, even-odd fills, gradients,
 // round joins), the fade, and the text: titles, captions, subtitles and credits with their band,
 // shadow or outline.
-import { decodeFlatOps, type FlatOp, type FlatPaint, type VideoCrop, type VideoOverlay } from '../../shared/video';
+import { decodeFlatOps, type FlatOp, type FlatPaint, type GpuParticle, type GpuSky, type VideoCrop, type VideoOverlay } from '../../shared/video';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 type Drawable = CanvasImageSource & { width: number; height: number };
@@ -176,6 +176,105 @@ export function drawOverlays(ctx: Ctx, overlays: VideoOverlay[]) {
       ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
       ctx.fillText(line, x, y);
     });
+    ctx.restore();
+  }
+}
+
+// The 3D styles' sky and effects (VideoCompositor.drawSky / drawParticles) --------------------------------
+
+const floats = (b: Uint8Array) => (b.byteOffset % 4 === 0 ? new Float32Array(b.buffer, b.byteOffset, b.byteLength >> 2) : new Float32Array(b.slice().buffer));
+
+/** SoftRaster3D.filmic: a gentle filmic tone curve (0…∞ to 0…1, keeps mid-tones). */
+export function filmic(x: number): number {
+  const v = Math.max(x, 0);
+  const a = v * (2.51 * v + 0.03);
+  const b = v * (2.43 * v + 0.59) + 0.14;
+  return Math.min(a / b, 1);
+}
+
+/** SoftRaster3D.shoulder: display values kept, highlights rolled off above 0.78. */
+export function shoulder(x: number): number {
+  const knee = 0.78;
+  if (x <= knee) return Math.max(x, 0);
+  return knee + (1 - knee) * (1 - Math.exp(-(x - knee) / (1 - knee)));
+}
+
+/** The Core's sky light (three floats a pixel) exposed and toned into display bytes, as drawSky did. */
+export function skyPixels(rgb: Float32Array, width: number, height: number, exposure: number, linear: boolean): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(width * height * 4);
+  const byte = (v: number) => Math.floor(Math.min(Math.max(v, 0), 1) * 255);
+  for (let i = 0; i < width * height; i++) {
+    let r = rgb[i * 3]! * exposure;
+    let g = rgb[i * 3 + 1]! * exposure;
+    let b = rgb[i * 3 + 2]! * exposure;
+    if (linear) {
+      r = Math.pow(filmic(r), 1 / 2.2);
+      g = Math.pow(filmic(g), 1 / 2.2);
+      b = Math.pow(filmic(b), 1 / 2.2);
+    } else {
+      r = shoulder(r);
+      g = shoulder(g);
+      b = shoulder(b);
+    }
+    out[i * 4] = byte(r);
+    out[i * 4 + 1] = byte(g);
+    out[i * 4 + 2] = byte(b);
+    out[i * 4 + 3] = 255;
+  }
+  return out;
+}
+
+function disc(ctx: Ctx, x: number, y: number, r: number, style: string) {
+  ctx.fillStyle = style;
+  ctx.beginPath();
+  ctx.arc(x, y, Math.max(r, 0), 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/**
+ * VideoCompositor.drawSky: gradient, sun glow, clouds and light shafts worked out at low resolution
+ * by the Core (they are soft), enlarged smoothly, then stars, sun and moon drawn crisp.
+ */
+export function drawSky(ctx: Ctx, sky: GpuSky, exposure: number, width: number, height: number, scratch: HTMLCanvasElement) {
+  if (scratch.width !== sky.width || scratch.height !== sky.height) { scratch.width = sky.width; scratch.height = sky.height; }
+  const pixels = skyPixels(floats(sky.rgb), sky.width, sky.height, exposure, sky.linear);
+  scratch.getContext('2d')!.putImageData(new ImageData(pixels as Uint8ClampedArray<ArrayBuffer>, sky.width, sky.height), 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(scratch, 0, 0, width, height);
+  // Stars fixed in the sky, so they stay put while the camera moves.
+  const stars = floats(sky.stars);
+  for (let i = 0; i + 3 < stars.length; i += 4) disc(ctx, stars[i]!, stars[i + 1]!, stars[i + 2]! / 2, `rgba(255, 255, 242.25, ${stars[i + 3]})`);
+  if (sky.sun) {
+    const [x, y, r, cr, cg, cb] = sky.sun as [number, number, number, number, number, number];
+    disc(ctx, x, y, r, `rgb(${cr * 255}, ${cg * 255}, ${cb * 255})`);
+  }
+  if (sky.moon) {
+    const [x, y, r] = sky.moon as [number, number, number];
+    disc(ctx, x, y, r, 'rgb(242.25, 242.25, 224.4)');
+    const crater = 'rgb(209.1, 209.1, 193.8)';
+    disc(ctx, x - r * 0.45 + r * 0.21, y - r * 0.3 + r * 0.21, r * 0.21, crater);
+    disc(ctx, x + r * 0.15 + r * 0.15, y + r * 0.2 + r * 0.15, r * 0.15, crater);
+  }
+}
+
+/** VideoCompositor.drawParticles: sparkles, smoke, splashes and weather, placed on screen by the Core. */
+export function drawParticles(ctx: Ctx, particles: GpuParticle[]) {
+  for (const p of particles) {
+    const [r, g, b] = p.color.map((v) => Math.round(clamp(v) * 255)) as [number, number, number];
+    if (p.solid) {
+      disc(ctx, p.x, p.y, p.r, `rgba(${r}, ${g}, ${b}, ${p.alpha})`);
+      continue;
+    }
+    const gradient = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, Math.max(p.r, 0.0001));
+    gradient.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${p.alpha})`);
+    gradient.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+    ctx.save();
+    ctx.globalCompositeOperation = p.additive ? 'lighter' : 'source-over';
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   }
 }

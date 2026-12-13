@@ -18,11 +18,13 @@ export class VideoPageHost {
   private nextPicture = 1;
   /** Why the page went away, for the job that was using it. */
   onGone?: (reason: string) => void;
+  /** Whether the page can draw the 3D styles on the GPU (WebGL2); null until it has said. */
+  webgl2: boolean | null = null;
 
   constructor(private readonly options: () => PageOptions) {
     ipcMain.on(IPC.videoEvent, (e, event: VideoPageEvent) => {
       if (!this.win || this.win.isDestroyed() || e.sender !== this.win.webContents) return;
-      if (event.kind === 'ready') { this.resolveReady?.(); return; }
+      if (event.kind === 'ready') { this.webgl2 = event.webgl2; this.resolveReady?.(); return; }
       if (event.kind === 'picture') {
         this.pictureReplies.get(event.id)?.(event);
         this.pictureReplies.delete(event.id);

@@ -143,12 +143,14 @@ extension HostState {
     /// a session render one at a time (the renderers keep caches); sessions in other processes (the
     /// app runs a few) render other stretches of the same video at once.
     final class VideoSession: @unchecked Sendable {
-        enum Mode: String { case flat, pixel, soft, photo }
+        enum Mode: String { case flat, pixel, soft, photo, gpu }
         let plan: VideoPlan
         let mode: Mode
         let flat: FlatRenderer?
         let pixel: PixelRenderer?
         let soft: SoftVideoRenderer?
+        /// The 3D styles on the GPU: the set, rigs and sprites the page draws with three.js.
+        let gpu: Video3DState?
         /// Photo mode: the size of each shot's picture (shot index → pixels).
         let pictures: [Int: (width: Double, height: Double)]
         let lock = NSLock()
@@ -157,6 +159,7 @@ extension HostState {
             self.plan = plan
             self.mode = mode
             self.pictures = pictures
+            gpu = mode == .gpu ? Video3DState(plan: plan) : nil
             switch mode {
             case .flat:
                 flat = FlatRenderer(plan: plan, width: plan.width, height: plan.height)
@@ -171,7 +174,7 @@ extension HostState {
                 flat = nil
                 pixel = nil
                 soft = SoftVideoRenderer(plan: plan, width: size.width, height: size.height, style: plan.style)
-            case .photo:
+            case .photo, .gpu:
                 flat = nil
                 pixel = nil
                 soft = nil
@@ -210,6 +213,8 @@ extension HostState {
         var picture: Blob?
         /// Photo mode: the part of a shot's picture on screen.
         var crop: VideoCropDTO?
+        /// The 3D styles on the GPU: what three.js draws and the compositor adds.
+        var gpu: GpuFrameDTO?
     }
     struct VideoFramesResult: Codable { var frames: [VideoFrameDTO] }
 
@@ -292,6 +297,7 @@ extension HostState {
         }
         var picture: Blob? = nil
         var crop: VideoCropDTO? = nil
+        var gpu: GpuFrameDTO? = nil
         switch s.mode {
         case .flat:
             if let f = s.flat { picture = Blob(uint32s: flatWords(f.render(frame).ops)) }
@@ -301,9 +307,11 @@ extension HostState {
             if let r = s.soft { picture = Blob(r.render(frame).rgba) }
         case .photo:
             crop = photoCrop(s, frame)
+        case .gpu:
+            gpu = s.gpu?.frame(frame, width: plan.width, height: plan.height)
         }
         return VideoFrameDTO(index: index, time: t, shot: frame.shotIndex, local: frame.local, fade: frame.fade, fadeWhite: frame.fadeWhite,
-                             overlays: overlays, picture: picture, crop: crop)
+                             overlays: overlays, picture: picture, crop: crop, gpu: gpu)
     }
 
     // MARK: Sound

@@ -90,8 +90,52 @@ export type VideoAction =
 
 // The render page -------------------------------------------------------------------------------------
 
-/** How a frame's picture arrives: the flat style's operations, a small picture to enlarge, or a photograph's crop. */
-export type VideoPictureMode = 'flat' | 'pixel' | 'soft' | 'photo';
+/** How a frame's picture arrives: the flat style's operations, a small picture to enlarge, a photograph's crop, or a 3D set for the GPU. */
+export type VideoPictureMode = 'flat' | 'pixel' | 'soft' | 'photo' | 'gpu';
+
+// The 3D styles on the GPU (API_Video3D.swift): what three.js draws and the compositor adds.
+export interface GpuMesh { key: string; positions: Uint8Array; normals: Uint8Array; indices: Uint8Array }
+export interface GpuProp { mesh: string; matrix: number[]; color: string; finish: number; outline: number }
+export interface GpuShot {
+  index: number;
+  meterTarget: number;
+  lightExposure: number;
+  linear: boolean;
+  toon: boolean;
+  fogColor?: number[];
+  fogEnd?: number;
+  sunColor: number[];
+  toSun: number[];
+  shadowAlpha: number;
+  ambientColor: number[];
+  fillColor: number[];
+  sunK: number;
+  ambK: number;
+  terrain?: string;
+  terrainColors?: Uint8Array;
+  water?: { level: number; color: number[]; reflectivity: number };
+  props: GpuProp[];
+}
+export interface GpuRig { id: number; parts?: { mesh: string; color: string; finish: number }[]; outline: number; transforms: Uint8Array }
+export interface GpuSprite { id: number; key: string; image?: Uint8Array; width: number; height: number; rows: number; position: number[]; heightM: number }
+export interface GpuParticle { x: number; y: number; r: number; color: number[]; alpha: number; solid: boolean; additive: boolean }
+export interface GpuSky { width: number; height: number; rgb: Uint8Array; linear: boolean; stars: Uint8Array; sun?: number[]; moon?: number[] }
+export interface GpuFrame {
+  shot?: GpuShot;
+  meshes: GpuMesh[];
+  camera: number[];
+  rigs: GpuRig[];
+  sprites: GpuSprite[];
+  tint: number[];
+  sky: GpuSky;
+  particles: GpuParticle[];
+  focusY: number;
+  /** Look3D: saturation, contrast, bloom, vignette, tilt-shift. */
+  look: number[];
+}
+
+/** Finish3D (SoftRender3D.swift) by raw value. */
+export const FINISH = { matte: 0, plastic: 1, metal: 2, glass: 3, emissive: 4, water: 5, ground: 6, stone: 7, wood: 8 } as const;
 
 export interface VideoTextBox {
   x: number; y: number; width: number; height: number; fontSize: number;
@@ -117,6 +161,7 @@ export interface VideoFrameMessage {
   /** Flat: 32-bit words (API_Video.flatWords); pixel / soft: RGBA of pictureWidth × pictureHeight. */
   picture?: Uint8Array;
   crop?: VideoCrop;
+  gpu?: GpuFrame;
 }
 
 /** A job for the page: one pass over every frame of a video. */
@@ -133,18 +178,22 @@ export interface VideoJob {
   /** Frames copied for the quality check (320 px wide), and the one the thumbnail is made from. */
   samples: number[];
   thumbnail: number;
+  /** The GPU renderer's exposure correction asked for by the quality check (1 = none). */
+  exposureBias?: number;
+  /** The look (VideoBrief.Style) the GPU renderer lights for. */
+  style?: VideoStyle;
 }
 
 /** What the page says back. */
 export type VideoPageEvent =
-  | { kind: 'ready' }
-  | { kind: 'started'; job: number; codec: string; hardware: string; ok: boolean; error?: string }
+  | { kind: 'ready'; webgl2: boolean }
+  | { kind: 'started'; job: number; codec: string; hardware: string; ok: boolean; error?: string; gpu?: string }
   | { kind: 'consumed'; job: number; index: number }
   | { kind: 'chunk'; job: number; data: Uint8Array; key: boolean; timestamp: number; duration: number; decoderConfig?: { codec: string; description?: Uint8Array; codedWidth?: number; codedHeight?: number } }
   | { kind: 'sample'; job: number; index: number; width: number; height: number; rgba: Uint8Array }
   | { kind: 'thumbnail'; job: number; jpeg: Uint8Array }
   | { kind: 'preview'; job: number; dataURL: string }
-  | { kind: 'finished'; job: number; frames: number; encodeSeconds: number }
+  | { kind: 'finished'; job: number; frames: number; encodeSeconds: number; gpuSeconds?: number; gpuScale?: number }
   | { kind: 'failed'; job: number; message: string }
   | { kind: 'picture'; id: number; ok: boolean; width: number; height: number };
 
