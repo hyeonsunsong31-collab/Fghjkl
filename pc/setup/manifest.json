@@ -53,8 +53,12 @@
       "labelKo": "Kokoro-82M 음성 · 영국 목소리 4종"
     },
     "vision": {
-      "label": "MediaPipe hand tracking",
-      "labelKo": "MediaPipe 손 인식"
+      "label": "MediaPipe vision (hands, objects, faces, scenes)",
+      "labelKo": "MediaPipe 비전 (손·사물·얼굴·장면)"
+    },
+    "vision-text": {
+      "label": "PP-OCRv5 text reading (Korean · English)",
+      "labelKo": "PP-OCRv5 글자 읽기 (한국어·영어)"
     }
   },
   "items": [
@@ -393,6 +397,114 @@
       "size": 7819105,
       "sha256": "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1",
       "dest": "models/mediapipe/hand_landmarker.task"
+    },
+    {
+      "id": "ocr-det-mobile",
+      "row": "vision-text",
+      "when": "always",
+      "label": "Text detector (PP-OCRv5 mobile)",
+      "labelKo": "글자 위치 검출 모델 (PP-OCRv5 모바일)",
+      "urls": [
+        "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/e6f4fa85f00e168c862bc462aebca69eef9b3d3d/inference.onnx",
+        "https://hf-mirror.com/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/e6f4fa85f00e168c862bc462aebca69eef9b3d3d/inference.onnx"
+      ],
+      "size": 4826518,
+      "sha256": "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d",
+      "dest": "models/ocr/PP-OCRv5_mobile_det.onnx"
+    },
+    {
+      "id": "ocr-det-server",
+      "row": "vision-text",
+      "when": "nvidia",
+      "label": "Text detector (PP-OCRv5 server, for the graphics card)",
+      "labelKo": "글자 위치 검출 모델 (PP-OCRv5 서버, 그래픽카드용)",
+      "urls": [
+        "https://huggingface.co/PaddlePaddle/PP-OCRv5_server_det_onnx/resolve/dcf248c4dcc064c6d030db241255f9e8fbc6733a/inference.onnx",
+        "https://hf-mirror.com/PaddlePaddle/PP-OCRv5_server_det_onnx/resolve/dcf248c4dcc064c6d030db241255f9e8fbc6733a/inference.onnx"
+      ],
+      "size": 88116791,
+      "sha256": "10803475a591f7dc623e24670fb5752ec94d39a1f8cf069aac1b6f0ce19cfc85",
+      "dest": "models/ocr/PP-OCRv5_server_det.onnx"
+    },
+    {
+      "id": "ocr-rec-korean",
+      "row": "vision-text",
+      "when": "always",
+      "label": "Korean and English text reader (PP-OCRv5)",
+      "labelKo": "한국어·영어 글자 인식 모델 (PP-OCRv5)",
+      "urls": [
+        "https://huggingface.co/PaddlePaddle/korean_PP-OCRv5_mobile_rec_onnx/resolve/5c6f574b8e2230adf4287b33e736d71b9fabd28e/inference.onnx",
+        "https://hf-mirror.com/PaddlePaddle/korean_PP-OCRv5_mobile_rec_onnx/resolve/5c6f574b8e2230adf4287b33e736d71b9fabd28e/inference.onnx"
+      ],
+      "size": 13418787,
+      "sha256": "92f0b7785e64fc9090106a241cf4c1eb97472824558272751b88a2a4476d3a08",
+      "dest": "models/ocr/korean_PP-OCRv5_mobile_rec.onnx"
+    },
+    {
+      "id": "ocr-rec-korean-chars",
+      "row": "vision-text",
+      "when": "always",
+      "label": "Text reader characters",
+      "labelKo": "글자 인식 문자표",
+      "urls": [
+        "https://huggingface.co/PaddlePaddle/korean_PP-OCRv5_mobile_rec_onnx/resolve/5c6f574b8e2230adf4287b33e736d71b9fabd28e/inference.yml",
+        "https://hf-mirror.com/PaddlePaddle/korean_PP-OCRv5_mobile_rec_onnx/resolve/5c6f574b8e2230adf4287b33e736d71b9fabd28e/inference.yml"
+      ],
+      "size": 96039,
+      "sha256": "f757fa1c40e99edcf27e9cce879b93eb2a51fa46f5ef39095689b8c37dd75998",
+      "dest": "models/ocr/korean_PP-OCRv5_mobile_rec.yml"
+    },
+    {
+      "id": "mediapipe-objects",
+      "row": "vision",
+      "when": "always",
+      "label": "Object detector (EfficientDet-Lite2)",
+      "labelKo": "사물 인식 모델 (EfficientDet-Lite2)",
+      "urls": [
+        "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite2/float16/1/efficientdet_lite2.tflite"
+      ],
+      "size": 12138859,
+      "sha256": "5d4ebec1029bc9907aeadb9e7b4ac9cb1da6a19d01ad375210a9ae18ba173302",
+      "dest": "models/mediapipe/efficientdet_lite2.tflite"
+    },
+    {
+      "id": "mediapipe-classifier",
+      "row": "vision",
+      "when": "always",
+      "label": "Scene classifier (EfficientNet-Lite2)",
+      "labelKo": "장면 분류 모델 (EfficientNet-Lite2)",
+      "urls": [
+        "https://storage.googleapis.com/mediapipe-models/image_classifier/efficientnet_lite2/float32/1/efficientnet_lite2.tflite"
+      ],
+      "size": 24325765,
+      "sha256": "94b6c84a5d6de20f932558de213b50e0338dcc06ab83d8d64b12128a476b4b83",
+      "dest": "models/mediapipe/efficientnet_lite2.tflite"
+    },
+    {
+      "id": "mediapipe-faces",
+      "row": "vision",
+      "when": "always",
+      "label": "Face detector",
+      "labelKo": "얼굴 인식 모델",
+      "urls": [
+        "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite"
+      ],
+      "size": 229746,
+      "sha256": "b4578f35940bf5a1a655214a1cce5cab13eba73c1297cd78e1a04c2380b0152f",
+      "dest": "models/mediapipe/blaze_face_short_range.tflite"
+    },
+    {
+      "id": "mediapipe-face-landmarker",
+      "row": "vision",
+      "when": "always",
+      "label": "Face landmarker (where you look)",
+      "labelKo": "얼굴 방향 모델 (바라보는 방향)",
+      "urls": [
+        "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
+      ],
+      "size": 3758596,
+      "sha256": "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff",
+      "dest": "models/mediapipe/face_landmarker.task"
     }
   ]
 }

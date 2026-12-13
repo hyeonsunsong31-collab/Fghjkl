@@ -2,7 +2,7 @@
 // Channel names are shared so both sides stay in step.
 import type { ArtifactRecord, ControllerState, ChatMessage, Explanation, MessageRecord, RecordStats, RunRecord } from './types';
 import type { MeshBuffers, SceneDocumentJSON, Vec3 } from './space';
-import type { HandGestureEvent, Point2, SeenHand } from './vision';
+import type { FrameAnalysis, HandGestureEvent, Point2, SeenHand } from './vision';
 
 export const IPC = {
   /** renderer → main (invoke): the core host's build and protocol info. */
@@ -80,6 +80,8 @@ export const IPC = {
   visionReply: 'vision:reply',
   /** the camera's page → main: the hands of one camera frame while hand tracking runs (VisionHands). */
   visionHands: 'vision:hands',
+  /** the camera's page → main: a look at the camera while live vision runs (VisionScene). */
+  visionScene: 'vision:scene',
   /** floating window → main: the pointer is over its button (it takes clicks) or not (they pass through). */
   floatHit: 'float:hit',
   /** floating window → main: it is being dragged ({ phase, dx, dy } from where the drag began). */
@@ -242,7 +244,13 @@ export type VisionControl =
   | { id: number; op: 'hands'; on: boolean }
   | { id: number; op: 'close' }
   /** The newest camera frame as a JPEG data URL. */
-  | { id: number; op: 'jpeg' };
+  | { id: number; op: 'jpeg' }
+  /** While live vision runs: a look at the camera every 1.5 s (VisionScene), or not. */
+  | { id: number; op: 'scene'; on: boolean }
+  /** A look at the next camera frame now (answered with its analysis and JPEG). */
+  | { id: number; op: 'sceneNow' }
+  /** A look at a picture (a screen capture, an attached photo): its encoded bytes. */
+  | { id: number; op: 'analyze'; bytes: Uint8Array; type: string };
 export interface VisionReply {
   id: number;
   ok: boolean;
@@ -253,7 +261,11 @@ export interface VisionReply {
   jpeg?: string | null;
   /** The camera's label, for the log. */
   camera?: string;
+  /** sceneNow, analyze: what the models found. */
+  analysis?: FrameAnalysis;
 }
+/** A look at the camera while live vision runs: what the models found and the frame as a JPEG. */
+export interface VisionScene { analysis: FrameAnalysis; jpeg: string | null }
 /** The hands of one camera frame (time in seconds, as the frame was taken). */
 export interface VisionHands { hands: SeenHand[]; time: number }
 
@@ -370,6 +382,7 @@ export interface KyoraBridge {
     onControl(listener: (control: VisionControl) => void): () => void;
     reply(reply: VisionReply): void;
     hands(hands: VisionHands): void;
+    scene(scene: VisionScene): void;
   };
   /** The floating windows (the wake button, the hologram tile). */
   float: {

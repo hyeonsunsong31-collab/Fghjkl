@@ -55,6 +55,9 @@ export class FloatingWindows {
   /** Whether the button takes the pointer now (only over its disc; elsewhere clicks pass through). */
   private orbTakesPointer = false;
   private pointerTimer?: NodeJS.Timeout;
+  /** For the log: the first times the button took the pointer, and whether it shows. */
+  private pointerNotes = 0;
+  private orbShown: boolean | null = null;
 
   constructor(private readonly c: JarvisController, private readonly desk: DesktopWindows) {
     desk.extraWindows = () => [this.orb, this.tile].filter((w): w is BrowserWindow => !!w && !w.isDestroyed());
@@ -101,6 +104,7 @@ export class FloatingWindows {
       if (inside === this.orbTakesPointer) return;
       this.orbTakesPointer = inside;
       w.setIgnoreMouseEvents(!inside, { forward: true });
+      if (inside && this.pointerNotes < 3) { this.pointerNotes++; Log.app.info('Floating: the pointer is over the wake button (it takes clicks)'); }
     }, 40);
   }
 
@@ -156,6 +160,11 @@ export class FloatingWindows {
     };
     show(this.orb, !resting && !typing);
     show(this.tile, wantTile);
+    const orbOn = !resting && !typing;
+    if (orbOn !== this.orbShown && this.orb && !this.orb.webContents.isLoading()) {
+      this.orbShown = orbOn;
+      Log.app.info(`Floating: the wake button ${orbOn ? 'shows' : `steps aside (${resting ? 'a full-screen app is in front' : 'typing'})`}`);
+    }
     this.watchPointer(!!this.orb && !this.orb.isDestroyed() && !resting && !typing);
   }
 

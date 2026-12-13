@@ -121,6 +121,9 @@ extension HostState {
     struct HandDTO: Codable { var wrist: Point2; var thumb: ThumbDTO; var fingers: [FingerDTO] }
     struct FingersParams: Codable { var hands: [HandDTO] }
     struct FingersResult: Codable { var total: Int; var perHand: [Int] }
+    /// A picture's colour samples, r, g, b (0…1) one after another (VisionEngine.palette's 24 × 24).
+    struct PaletteParams: Codable { var rgb: [Double] }
+    struct PaletteResult: Codable { var colors: [String]; var brightness: Double }
     struct IntResult: Codable { var value: Int }
 
     func registerAttach() {
@@ -166,6 +169,21 @@ extension HostState {
                                                        fingers: h.fingers.map { (tip: $0.tip, pip: $0.pip, mcp: $0.mcp) }))
             }
             return FingersResult(total: counts.reduce(0, +), perHand: counts)
+        }
+        // VisionEngine.summarize: the samples' colour names, those in at least 12 % of them (three at most,
+        // most common first), and the mean luminance.
+        rpc.on("vision.palette", .pure) { (p: PaletteParams) -> PaletteResult in
+            let n = p.rgb.count / 3
+            guard n > 0 else { return PaletteResult(colors: [], brightness: 0.5) }
+            var counts: [String: Int] = [:]
+            var light: Double = 0
+            for i in 0..<n {
+                let r = p.rgb[i * 3], g = p.rgb[i * 3 + 1], b = p.rgb[i * 3 + 2]
+                counts[SceneSummary.colorName(r: r, g: g, b: b), default: 0] += 1
+                light += 0.2126 * r + 0.7152 * g + 0.0722 * b
+            }
+            let names = counts.sorted { $0.value > $1.value }.filter { Double($0.value) / Double(n) >= 0.12 }.prefix(3).map(\.key)
+            return PaletteResult(colors: Array(names), brightness: light / Double(n))
         }
     }
 }

@@ -4,7 +4,8 @@
 // it, switches sides, and passes the hands of every frame on. With nobody using the camera, the camera
 // is closed at once and the hidden window goes away after two minutes.
 import { BrowserWindow, ipcMain } from 'electron';
-import { IPC, type VisionControl, type VisionHands, type VisionReply } from '../../shared/ipc';
+import { IPC, type VisionControl, type VisionHands, type VisionReply, type VisionScene } from '../../shared/ipc';
+import type { FrameAnalysis } from '../../shared/vision';
 import type { SceneSummary } from '../core/CoreAPI';
 import { Log } from '../support/log';
 import type { DesktopWindows } from '../windows/DesktopWindows';
@@ -28,6 +29,11 @@ export class VisionHub implements CameraHub {
   frames = 0;
   onScene?: (summary: SceneSummary, imageDataURL: string | null) => void;
   onHands?: (hands: VisionHands['hands'], time: number) => void;
+  /** Turns a look at the camera into a SceneSummary (the analyzer: text, fingers, colours). */
+  assemble?: (analysis: FrameAnalysis, jpeg: string | null) => Promise<SceneSummary>;
+  /** Live vision: a look is being understood; the newest one that arrives meanwhile waits. */
+  private assembling = false;
+  private nextScene: VisionScene | null = null;
 
   constructor(private readonly desk: DesktopWindows) {
     ipcMain.on(IPC.visionReply, (e, r: VisionReply) => {
@@ -35,6 +41,12 @@ export class VisionHub implements CameraHub {
       if (r.id === 0) { this.resolveReady?.(); return; }
       this.waiting.get(r.id)?.(r);
       this.waiting.delete(r.id);
+    });
+    ipcMain.on(IPC.visionScene, (e, scene: VisionScene) => {
+      if (!this.win || this.win.isDestroyed() || e.sender !== this.win.webContents) return;
+      if (!this.subscribers.has('vision')) return;
+      if (this.assembling) { this.nextScene = scene; return; }
+      void this.understand(scene);
     });
     ipcMain.on(IPC.visionHands, (e, h: VisionHands) => {
       if (!this.win || this.win.isDestroyed() || e.sender !== this.win.webContents) return;
@@ -101,6 +113,23 @@ export class VisionHub implements CameraHub {
     });
   }
 
+  /** One look at the camera into a SceneSummary for live vision (one at a time, the newest next). */
+  private async understand(scene: VisionScene) {
+    if (!this.assemble) return;
+    this.assembling = true;
+    try {
+      const summary = await this.assemble(scene.analysis, scene.jpeg);
+      if (this.subscribers.has('vision')) this.onScene?.(summary, scene.jpeg);
+    } catch (e: any) {
+      Log.vision.error(`Vision: a look at the camera could not be understood (${e?.message ?? e})`);
+    } finally {
+      this.assembling = false;
+    }
+    const next = this.nextScene;
+    this.nextScene = null;
+    if (next && this.subscribers.has('vision')) void this.understand(next);
+  }
+
   async subscribe(name: Subscriber, position?: CameraPosition): Promise<boolean> {
     if (position && !this.subscribers.size) this.position = position;
     const before = new Set(this.subscribers);
@@ -116,6 +145,8 @@ export class VisionHub implements CameraHub {
     }
     this.lastError = null;
     if (!before.size) Log.vision.info(`Camera open (${this.position}: ${r.camera ?? 'camera'}) for ${name}`);
+    // Live vision looks at the camera every 1.5 s.
+    if (name === 'vision') void this.request({ op: 'scene', on: true });
     return true;
   }
 
@@ -127,6 +158,8 @@ export class VisionHub implements CameraHub {
       this.closeLater();
     } else if (name === 'hands') {
       void this.request({ op: 'hands', on: false });
+    } else {
+      void this.request({ op: 'scene', on: false });
     }
   }
 
@@ -150,8 +183,21 @@ export class VisionHub implements CameraHub {
     return false;
   }
 
-  /** The scene analysis comes with the camera window (live vision). */
-  async next(_timeoutSeconds: number): Promise<SceneSummary | null> { return null; }
+  /** FrameAnalyzer.next: a look at the camera now, understood (null after `timeoutSeconds`). */
+  async next(timeoutSeconds: number): Promise<SceneSummary | null> {
+    if (!this.subscribers.size || !this.assemble) return null;
+    const r = await this.request({ op: 'sceneNow' }, timeoutSeconds * 1000);
+    if (!r.ok || !r.analysis) return null;
+    return this.assemble(r.analysis, r.jpeg ?? null);
+  }
+
+  /** The models' look at a picture (its encoded bytes): the camera page opens for it if needed. */
+  async analyzePicture(bytes: Uint8Array, type: string): Promise<FrameAnalysis> {
+    const r = await this.request({ op: 'analyze', bytes, type }, 90_000);
+    if (!r.ok || !r.analysis) throw new Error(r.message ?? r.error ?? 'the picture could not be looked at');
+    if (!this.subscribers.size) this.closeLater();
+    return r.analysis;
+  }
 
   async jpegOfLatest(): Promise<Buffer | null> {
     if (!this.subscribers.size) return null;

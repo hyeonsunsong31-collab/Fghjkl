@@ -39,6 +39,8 @@ import { HandTrackingService } from './space/HandTrackingService';
 import { CameraVisionService } from './vision/CameraVisionService';
 import { ScreenShareService } from './vision/ScreenShareService';
 import { VisionHub } from './vision/VisionHub';
+import { VisionAnalyzer } from './vision/VisionAnalyzer';
+import { OcrProcess } from './vision/OcrProcess';
 import { WebAgent } from './tools/WebAgent';
 import { MusicService } from './tools/MusicService';
 import { PersonalDataTools } from './tools/PersonalDataTools';
@@ -273,7 +275,7 @@ async function start() {
   });
   desktop = desk;
   // Automated UI tests (scripts/capture.mjs) drive the controller from the main process.
-  if (process.env.KYORA_TEST_HOOKS === '1') (globalThis as any).__kyora = { c, desk, records, get camera() { return cameraHub; } };
+  if (process.env.KYORA_TEST_HOOKS === '1') (globalThis as any).__kyora = { c, desk, records, api, get camera() { return cameraHub; }, get analyzer() { return sceneAnalyzer; } };
   await desk.createHud();
   if (!smoke && !talkCheck) installShell(c, desk);
   serveBrowser(c, desk);
@@ -284,6 +286,16 @@ async function start() {
   // across starts as on the iPad; made again if the core restarts).
   const camera = new VisionHub(desk);
   cameraHub = camera;
+  // Vision: the camera page's models, the text reader (a utility process; on the NVIDIA card through
+  // DirectML when there is one) and the Core understand camera frames, shared screens and pictures.
+  let nvidia = false;
+  void hasNvidiaGPU().then((v) => { nvidia = v; });
+  const ocr = new OcrProcess(path.join(__dirname, 'ocrWorker.cjs'), () => nvidia || process.platform === 'win32');
+  const analyzer = new VisionAnalyzer(camera, ocr, api);
+  c.vision.hub = camera;
+  c.screenShare.analyzer = analyzer;
+  sceneAnalyzer = analyzer;
+  textReader = ocr;
   let gestures: string | null = null;
   c.hands.hub = camera;
   c.hands.interpret = async (hands, time) => {
@@ -366,8 +378,11 @@ async function start() {
 let hudReady = false;
 let desktop: DesktopWindows | undefined;
 let projection: ProjectionHost | undefined;
-/** The camera (hand tracking), for the tests' hooks. */
+/** The camera (hand tracking, live vision), the picture analyzer and the text reader, for the tests' hooks
+ *  and the desktop check. */
 let cameraHub: VisionHub | undefined;
+let sceneAnalyzer: VisionAnalyzer | undefined;
+let textReader: OcrProcess | undefined;
 
 // The first-boot download ----------------------------------------------------------------------------------
 
@@ -742,6 +757,21 @@ async function runDesktopCheck(c: JarvisController, desk: DesktopWindows, floati
       const file = process.env.KYORA_SPACE_SHOT ?? path.join(JarvisPaths.logs, 'space-check.png');
       fs.writeFileSync(file, sources[0].thumbnail.toPNG());
       space.shot = file;
+    }
+    // Vision on Windows: the screen as it is now (the HUD, the space), looked at as a shared screen —
+    // the camera page's models and the text reader (DirectML or the processor) in their own processes.
+    if (process.env.KYORA_VISION_CHECK === '1' && sceneAnalyzer && sources[0]) {
+      const began = Date.now();
+      try {
+        const scene = await sceneAnalyzer.analyze(sources[0].thumbnail.toDataURL(), 'screen');
+        space.vision = {
+          seconds: Math.round((Date.now() - began) / 100) / 10, reader: textReader?.provider ?? null, lines: scene.textLines.length,
+          kyora: scene.textLines.some((l) => /K\.?\s*Y\.?\s*[O0]\.?\s*R\.?\s*A|LISTENING|MODELLING/i.test(l)),
+          labels: scene.labels.slice(0, 3).map((l) => l.name), colors: scene.colors, sample: scene.textLines.slice(0, 4),
+        };
+      } catch (e: any) {
+        space.vision = { error: e?.message ?? String(e) };
+      }
     }
     c.setSpaceOpen(false);
     await sleep(2500);

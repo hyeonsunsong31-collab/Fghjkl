@@ -1,15 +1,17 @@
-// The camera's page: a hidden window that owns the webcam (the iPad's CameraHub) and runs the hand model
-// on the GPU (the iPad's HandPoseProcessor, with MediaPipe's hand landmarker in place of Apple Vision).
-// The main process opens and closes the camera through it; while hand tracking runs, every camera frame
-// goes through the hand model and its hands go back to the main process, where the original Core turns
-// them into gestures.
+// The camera's page: a hidden window that owns the webcam (the iPad's CameraHub) and runs the vision
+// models on the GPU (MediaPipe in place of Apple Vision). The main process opens and closes the camera
+// through it. While hand tracking runs, every camera frame goes through the hand model and its hands go
+// back to the main process, where the original Core turns them into gestures (HandPoseProcessor). While
+// live vision runs, the camera is looked at every 1.5 s (FrameAnalyzer), and any picture can be looked
+// at on request (a screen capture, an attached photo): sceneAnalysis.ts.
 //
 // Frames are read straight from the camera's track (MediaStreamTrackProcessor), so nothing depends on
 // the window being shown or painted.
 import { HandLandmarker } from '@mediapipe/tasks-vision';
-import type { VisionControl, VisionReply } from '../../shared/ipc';
+import type { VisionControl, VisionReply, VisionScene } from '../../shared/ipc';
 import { handPoints, type SeenHand } from '../../shared/vision';
 import { appAsset } from '../support/appAsset';
+import { analyzePicture, decodePicture, jpegOf } from './sceneAnalysis';
 
 /** The hand model, downloaded with the other models (setup/manifest.json). */
 const MODEL = 'kyora-app://models/mediapipe/hand_landmarker.task';
@@ -34,6 +36,12 @@ let lastTimestamp = 0;
 /** For the log: the first hands after the camera opened. */
 let handsSeen = false;
 let jpegWanted: ((dataURL: string | null) => void)[] = [];
+/** Live vision: a look at the camera every 1.5 s (FrameAnalyzer.interval), and those waiting for one now. */
+let sceneOn = false;
+let sceneBusy = false;
+let lastScene = 0;
+let sceneWanted: ((scene: VisionScene | null) => void)[] = [];
+const SCENE_INTERVAL = 1500;
 
 const reply = (r: VisionReply) => window.kyora.vision.reply(r);
 
@@ -68,6 +76,8 @@ function closeCamera() {
   side = null;
   for (const w of jpegWanted) w(null);
   jpegWanted = [];
+  for (const w of sceneWanted) w(null);
+  sceneWanted = [];
 }
 
 async function openCamera(position: 'front' | 'back'): Promise<Omit<VisionReply, 'id'>> {
@@ -126,6 +136,13 @@ async function pump(r: ReadableStreamDefaultReader<VideoFrame>, gen: number) {
       if (first) { first = false; console.info(`camera: first frame ${frame.displayWidth}×${frame.displayHeight}`); }
       if (jpegWanted.length) await sendJPEG(frame);
       if (handsOn && landmarker) findHands(landmarker, frame);
+      const now = performance.now();
+      if (!sceneBusy && (sceneWanted.length || (sceneOn && now - lastScene >= SCENE_INTERVAL))) {
+        sceneBusy = true;
+        lastScene = now;
+        const picture = await createImageBitmap(frame);
+        void lookAt(picture);
+      }
     } catch (e) {
       console.error('camera frame', e);
     } finally {
@@ -166,6 +183,24 @@ async function sendJPEG(frame: VideoFrame) {
     url = null;
   }
   for (const w of waiting) w(url);
+}
+
+/** FrameAnalyzer.analyze: one look at the camera, to whoever waits for it and (live vision) to main. */
+async function lookAt(picture: ImageBitmap) {
+  let scene: VisionScene | null = null;
+  try {
+    const [analysis, jpeg] = await Promise.all([analyzePicture(picture), jpegOf(picture)]);
+    scene = { analysis, jpeg };
+  } catch (e) {
+    console.error('camera: a look at the scene failed', e);
+  } finally {
+    picture.close();
+    sceneBusy = false;
+  }
+  const waiting = sceneWanted;
+  sceneWanted = [];
+  for (const w of waiting) w(scene);
+  if (scene && sceneOn && stream) window.kyora.vision.scene(scene);
 }
 
 /** The hand model, on the GPU where it runs (on the processor otherwise). */
@@ -235,11 +270,28 @@ async function handle(c: VisionControl): Promise<Omit<VisionReply, 'id'>> {
       return opened;
     }
     case 'hands': return setHands(c.on);
-    case 'close': closeCamera(); handsOn = false; return { ok: true };
+    case 'close': closeCamera(); handsOn = false; sceneOn = false; return { ok: true };
     case 'jpeg': {
       if (!stream) return { ok: false, error: 'no-camera' };
       const jpeg = await new Promise<string | null>((resolve) => jpegWanted.push(resolve));
       return { ok: jpeg !== null, jpeg };
+    }
+    case 'scene':
+      sceneOn = c.on;
+      lastScene = 0;
+      return { ok: true };
+    case 'sceneNow': {
+      if (!stream) return { ok: false, error: 'no-camera' };
+      const scene = await new Promise<VisionScene | null>((resolve) => sceneWanted.push(resolve));
+      return scene ? { ok: true, analysis: scene.analysis, jpeg: scene.jpeg } : { ok: false, error: 'failed' };
+    }
+    case 'analyze': {
+      const picture = await decodePicture(c.bytes, c.type);
+      try {
+        return { ok: true, analysis: await analyzePicture(picture) };
+      } finally {
+        picture.close();
+      }
     }
   }
 }

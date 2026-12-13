@@ -40,6 +40,15 @@ await esbuild({
   external: ['electron', 'onnxruntime-node'],
 });
 
+// Reading text in pictures, also in a utility process (src/main/vision/OcrProcess.ts).
+await esbuild({
+  ...common,
+  entryPoints: [path.join(root, 'src/main/vision/ocrWorker.ts')],
+  outfile: path.join(out, 'ocrWorker.cjs'),
+  format: 'cjs',
+  external: ['electron', 'onnxruntime-node'],
+});
+
 await esbuild({
   ...common,
   entryPoints: [path.join(root, 'src/preload/preload.ts')],

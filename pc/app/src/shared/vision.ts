@@ -45,3 +45,17 @@ export function handPoints(landmarks: readonly { x: number; y: number }[]): Hand
     ],
   };
 }
+
+/** What the camera page's models found in one picture (VisionEngine.run's requests, MediaPipe's): the
+ *  objects (COCO), what the picture shows (ImageNet), faces, hands, codes, and 24 × 24 colour samples
+ *  (r, g, b from 0 to 1). Text is read in the main process, the colours named by the Core. */
+export interface FrameAnalysis {
+  width: number;
+  height: number;
+  objects: { name: string; score: number }[];
+  classes: { name: string; score: number }[];
+  faces: number;
+  hands: HandPoints[];
+  barcodes: string[];
+  rgb: number[];
+}

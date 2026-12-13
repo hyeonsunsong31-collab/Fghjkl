@@ -186,14 +186,19 @@ jobs:
           $env:KYORA_DATA = Join-Path $env:RUNNER_TEMP 'kyora-desktop'
           $env:KYORA_CHECK_SHOT = Join-Path $env:RUNNER_TEMP 'desktop-check.png'
           $env:KYORA_SPACE_SHOT = Join-Path $env:RUNNER_TEMP 'space-check.png'
-          # Hand tracking: the hand model as the installer downloads it (manifest), Chromium's fake camera.
+          # Hand tracking and vision: the models as the installer downloads them (manifest), Chromium's
+          # fake camera, and the screen itself read as a shared screen.
           $env:KYORA_PROGRAM = Join-Path $env:RUNNER_TEMP 'kyora-program'
-          $hand = (Get-Content ..\setup\manifest.json -Raw -Encoding UTF8 | ConvertFrom-Json).items | Where-Object { $_.id -eq 'mediapipe-hands' }
-          $handFile = Join-Path $env:KYORA_PROGRAM $hand.dest
-          New-Item -ItemType Directory -Force (Split-Path $handFile) | Out-Null
-          Invoke-WebRequest -Uri $hand.urls[0] -OutFile $handFile -UseBasicParsing
-          if ((Get-FileHash $handFile -Algorithm SHA256).Hash.ToLower() -ne $hand.sha256) { throw 'The hand model does not match the manifest' }
+          $items = (Get-Content ..\setup\manifest.json -Raw -Encoding UTF8 | ConvertFrom-Json).items
+          foreach ($id in @('mediapipe-hands', 'mediapipe-objects', 'mediapipe-classifier', 'mediapipe-faces', 'ocr-det-mobile', 'ocr-rec-korean', 'ocr-rec-korean-chars')) {
+            $item = $items | Where-Object { $_.id -eq $id }
+            $file = Join-Path $env:KYORA_PROGRAM $item.dest
+            New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null
+            Invoke-WebRequest -Uri $item.urls[0] -OutFile $file -UseBasicParsing
+            if ((Get-FileHash $file -Algorithm SHA256).Hash.ToLower() -ne $item.sha256) { throw "$id does not match the manifest" }
+          }
           $env:KYORA_HANDS_CHECK = '1'
+          $env:KYORA_VISION_CHECK = '1'
           Get-Process explorer -ErrorAction SilentlyContinue | Format-Table Id, SessionId, StartTime -AutoSize | Out-String | Write-Host
           # The runner's own console window sits over the middle of the screen: show the bare desktop,
           # as after signing in (the shell's "minimise all", then any window it left).
@@ -285,6 +290,7 @@ jobs:
           if ($text -notmatch '"orbClicked":true') { Write-Host '::warning::A click on the floating wake button did not reach it' }
           if ($text -notmatch '"space":\{"shown":true,"window":true') { Write-Host '::warning::The 3D projection did not float above the desktop' }
           if ($text -notmatch '"hands":\{"running":true,"frames":([1-9]\d*)') { Write-Host '::warning::Hand tracking did not run on the fake camera' }
+          if ($text -notmatch '"vision":\{[^}]*"kyora":true') { Write-Host '::warning::Vision did not read Kyora''s own screen' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -419,14 +425,14 @@ jobs:
           $exe = Join-Path $root 'runtime\electron\Kyora.exe'
           $env:KYORA_DATA = Join-Path $env:RUNNER_TEMP 'kyora-installed'
           $env:KYORA_MANIFEST = Join-Path $env:RUNNER_TEMP 'manifest-small.json'
-          node -e "const m=require('./pc/setup/manifest.json'); const keep=['llama-cpu','whisper-cpu','whisper-vad','kokoro-model','kokoro-vocab','kokoro-g2p-vocab','kokoro-us-gold','kokoro-gb-gold','kokoro-gb-silver','kokoro-g2p','kokoro-voice-emma','mediapipe-hands']; m.items=m.items.filter(i=>keep.includes(i.id)); require('fs').writeFileSync(process.argv[1], JSON.stringify(m));" $env:KYORA_MANIFEST
+          node -e "const m=require('./pc/setup/manifest.json'); const keep=['llama-cpu','whisper-cpu','whisper-vad','kokoro-model','kokoro-vocab','kokoro-g2p-vocab','kokoro-us-gold','kokoro-gb-gold','kokoro-gb-silver','kokoro-g2p','kokoro-voice-emma','mediapipe-hands','ocr-det-mobile','ocr-rec-korean','ocr-rec-korean-chars']; m.items=m.items.filter(i=>keep.includes(i.id)); require('fs').writeFileSync(process.argv[1], JSON.stringify(m));" $env:KYORA_MANIFEST
           $p = Start-Process -FilePath $exe -ArgumentList '--setup-check' -RedirectStandardOutput setup-out.txt -RedirectStandardError setup-err.txt -PassThru
           if (-not $p.WaitForExit(900000)) { $p | Stop-Process -Force; Get-Content setup-err.txt -Tail 60 | Write-Host; throw 'the first-boot download did not finish in 15 minutes' }
           $text = Get-Content setup-out.txt -Raw
           Write-Host $text
           Get-Content setup-err.txt -Tail 30 | Write-Host
           if ($p.ExitCode -ne 0 -or $text -notmatch '"setup":"ok"') { throw "first-boot download check failed (exit $($p.ExitCode))" }
-          foreach ($f in @('bin\llama\cpu\llama-server.exe', 'bin\whisper\cpu\whisper-server.exe', 'models\whisper\ggml-silero-v6.2.0.bin', 'models\Kokoro\voices\bf_emma.json', 'models\mediapipe\hand_landmarker.task', 'setup-state.json')) {
+          foreach ($f in @('bin\llama\cpu\llama-server.exe', 'bin\whisper\cpu\whisper-server.exe', 'models\whisper\ggml-silero-v6.2.0.bin', 'models\Kokoro\voices\bf_emma.json', 'models\mediapipe\hand_landmarker.task', 'models\ocr\korean_PP-OCRv5_mobile_rec.yml', 'setup-state.json')) {
             if (-not (Test-Path (Join-Path $root $f))) { throw "missing $f" }
           }
       - name: Talk to the installed Kyora (a small language model and whisper base on the CPU)

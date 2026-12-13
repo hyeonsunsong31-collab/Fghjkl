@@ -296,6 +296,8 @@ export class CoreAPI {
   async sceneContextText(scene: SceneSummary) { return (await this.call<{ value: string }>('vision.contextText', { scene })).value; }
   async colorName(r: number, g: number, b: number) { return (await this.call<{ value: string }>('vision.colorName', { r, g, b })).value; }
   fingers(hands: HandLandmarks[]) { return this.call<{ total: number; perHand: number[] }>('vision.fingers', { hands }); }
+  /** VisionEngine.summarize: 24 × 24 colour samples (r, g, b from 0 to 1) → the main colour names and the brightness. */
+  palette(rgb: number[]) { return this.call<{ colors: string[]; brightness: number }>('vision.palette', { rgb }); }
 
   // Hand gestures (HandGestureInterpreter) -----------------------------------------------------------------
   /** An interpreter for the front camera (mirrored, so moving the hand right moves the pointer right). */
