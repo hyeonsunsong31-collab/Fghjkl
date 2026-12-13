@@ -91,4 +91,42 @@ describe.skipIf(!available)('3D space in the core', () => {
     const replaced = await core.call<any>('scene.replaceDesign', { h, id: car.id, spec: refined.spec, design: refined.design });
     expect(replaced.document.objects.find((o: any) => o.id === car.id).parts.some((p: any) => p.color === 'blue')).toBe(true);
   }, 30_000);
+
+  it('turns hands into the original gestures: a pinch grabs and drags, two hands scale and twist', async () => {
+    const { CoreAPI } = await import('../src/main/core/CoreAPI');
+    const api = new CoreAPI(core);
+    const g = await api.gestureCreate(true);
+    // A hand in the camera picture (not mirrored): thumb and index tips `gap` apart around (x, y).
+    const hand = (x: number, y: number, pinch: boolean) => {
+      const gap = pinch ? 0.01 : 0.12;
+      const thumb = { x: x - gap / 2, y }, index = { x: x + gap / 2, y }, wrist = { x, y: y + 0.19 }, mid = { x, y: y + 0.07 };
+      const f = (tip: { x: number; y: number }) => ({ tip, pip: tip, mcp: mid });
+      return { wrist, thumb: { tip: thumb, ip: thumb, mp: thumb }, fingers: [f(index), f(mid), f(mid), f(mid)], confidence: 0.9, chirality: 'right' as const };
+    };
+    let t = 10;
+    const frame = (hands: ReturnType<typeof hand>[]) => api.gestureProcess(g, hands, (t += 1 / 30));
+    const open = await frame([hand(0.3, 0.5, false)]);
+    // Not pinching, the pointer is the index tip (0.36), mirrored as the front camera's picture.
+    expect(open).toEqual([{ kind: 'pointer', point: { x: expect.closeTo(0.64, 3), y: expect.closeTo(0.5, 3) } }]);
+    const began = await frame([hand(0.3, 0.5, true)]);
+    expect(began[0].kind).toBe('grabBegan');
+    const moved = await frame([hand(0.25, 0.5, true)]);
+    expect(moved[0].kind).toBe('grabMoved');
+    // The hand moved to its right (smoothed by the original's 1€ filter).
+    expect((moved[0] as { point: { x: number } }).point.x).toBeGreaterThan((began[0] as { point: { x: number } }).point.x);
+    expect((await frame([hand(0.25, 0.5, false)])).map((e) => e.kind)).toEqual(['grabEnded', 'pointer']);
+    // Both hands pinching: began, then scale and rotation relative to the start.
+    expect((await frame([hand(0.35, 0.5, true), hand(0.65, 0.5, true)])).map((e) => e.kind)).toContain('twoHandBegan');
+    const spread = await frame([hand(0.25, 0.45, true), hand(0.75, 0.55, true)]);
+    const scale = spread.find((e) => e.kind === 'twoHandScale') as { ratio: number } | undefined;
+    const turn = spread.find((e) => e.kind === 'twoHandRotate') as { radians: number } | undefined;
+    // Spread apart and twisted (smoothed, so less than the raw 1.7× and 0.2 rad in one frame).
+    expect(scale!.ratio).toBeGreaterThan(1.05);
+    expect(Math.abs(turn!.radians)).toBeGreaterThan(0.01);
+    // Six frames without hands: everything ends and the hands are lost.
+    let lost: string[] = [];
+    for (let i = 0; i < 6; i++) lost = lost.concat((await frame([])).map((e) => e.kind));
+    expect(lost).toContain('twoHandEnded');
+    expect(lost[lost.length - 1]).toBe('handsLost');
+  });
 });

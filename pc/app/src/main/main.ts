@@ -38,6 +38,7 @@ import { SceneController } from './space/SceneController';
 import { HandTrackingService } from './space/HandTrackingService';
 import { CameraVisionService } from './vision/CameraVisionService';
 import { ScreenShareService } from './vision/ScreenShareService';
+import { VisionHub } from './vision/VisionHub';
 import { WebAgent } from './tools/WebAgent';
 import { MusicService } from './tools/MusicService';
 import { PersonalDataTools } from './tools/PersonalDataTools';
@@ -58,6 +59,7 @@ import { privacyAccess } from './platform/Privacy';
 import { DesktopWindows } from './windows/DesktopWindows';
 import { installShell } from './windows/Shell';
 import { linkIn, openLink } from './windows/links';
+import { registerAppScheme, serveAppScheme } from './support/appProtocol';
 
 const smoke = process.argv.includes('--smoke');
 /** CI on Windows: attach to the real desktop, check a click on the bare desktop reaches the core, exit. */
@@ -78,6 +80,8 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('force_high_performance_gpu');
 // Where the GPU cannot draw WebGL (no driver, a blocklisted one), the 3D space is drawn in software rather than not at all.
 app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+// kyora-app://: where the pages fetch the camera's hand model and the 3D text's font from.
+registerAppScheme();
 
 if (smoke || desktopCheck || talkCheck) {
   // The smoke test types its command: no microphone, no onboarding, awake from the start.
@@ -259,6 +263,7 @@ async function start() {
     return null;
   });
 
+  serveAppScheme(path.join(__dirname, 'renderer'), modelsDir);
   // Microphone and camera for Kyora's own pages (nothing else ever loads in its windows).
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === 'media' || permission === 'clipboard-read'));
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'media' || permission === 'clipboard-read');
@@ -268,13 +273,28 @@ async function start() {
   });
   desktop = desk;
   // Automated UI tests (scripts/capture.mjs) drive the controller from the main process.
-  if (process.env.KYORA_TEST_HOOKS === '1') (globalThis as any).__kyora = { c, desk, records };
+  if (process.env.KYORA_TEST_HOOKS === '1') (globalThis as any).__kyora = { c, desk, records, get camera() { return cameraHub; } };
   await desk.createHud();
   if (!smoke && !talkCheck) installShell(c, desk);
   serveBrowser(c, desk);
   // The 3D space: floating above other apps, or pinned in the desktop's HUD.
   c.spacePinned = c.records.setting('spacePinned') === '1';
   projection = new ProjectionHost(c, desk, api);
+  // Hand tracking: the camera page's hand model, the original Core's gestures (one interpreter, kept
+  // across starts as on the iPad; made again if the core restarts).
+  const camera = new VisionHub(desk);
+  cameraHub = camera;
+  let gestures: string | null = null;
+  c.hands.hub = camera;
+  c.hands.interpret = async (hands, time) => {
+    gestures ??= await api.gestureCreate(true);
+    try {
+      return await api.gestureProcess(gestures, hands, time);
+    } catch (e) {
+      gestures = null;
+      throw e;
+    }
+  };
   // The wake button and the hologram tile over other apps (only while the HUD is in the desktop).
   if (!smoke && !talkCheck) floating = new FloatingWindows(c, desk);
   app.on('before-quit', () => { desk.quitting = true; });
@@ -346,6 +366,8 @@ async function start() {
 let hudReady = false;
 let desktop: DesktopWindows | undefined;
 let projection: ProjectionHost | undefined;
+/** The camera (hand tracking), for the tests' hooks. */
+let cameraHub: VisionHub | undefined;
 
 // The first-boot download ----------------------------------------------------------------------------------
 
@@ -701,6 +723,18 @@ async function runDesktopCheck(c: JarvisController, desk: DesktopWindows, floati
     c.setSpaceOpen(true);
     await sleep(5000);
     space = { shown: c.spaceShown, window: projection?.windowShown ?? false, pointerCells: projection?.pointerMap ?? 0 };
+    // Hand tracking on the CI's fake camera (its picture has no hands): the camera opens, the hand model
+    // loads, and its frames go through the model and the core's gestures.
+    if (process.env.KYORA_HANDS_CHECK === '1') {
+      const began = Date.now();
+      await c.setHandTracking(true);
+      while (Date.now() - began < 45_000 && c.hands.isRunning && (cameraHub?.frames ?? 0) < 10) await sleep(500);
+      space.hands = {
+        running: c.hands.isRunning, frames: cameraHub?.frames ?? 0, status: c.hands.status || undefined,
+        error: cameraHub?.lastError ?? undefined, seconds: Math.round((Date.now() - began) / 100) / 10,
+      };
+      await c.setHandTracking(false);
+    }
     const display = screen.getPrimaryDisplay();
     const size = { width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) };
     const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size });

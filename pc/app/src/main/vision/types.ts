@@ -3,7 +3,8 @@
 // On the PC, the vision renderer owns the webcam (getUserMedia) and analyses frames on the GPU
 // (objects, people, faces, hands, text, codes, colours) into the same SceneSummary; the app hands
 // these interfaces to the services once that renderer is running.
-import type { HandLandmarks, SceneSummary } from '../core/CoreAPI';
+import type { SceneSummary } from '../core/CoreAPI';
+import type { SeenHand } from '../../shared/vision';
 
 export type CameraPosition = 'front' | 'back';
 
@@ -24,7 +25,9 @@ export interface CameraHub {
   /** Every analysis of the camera view (about every 1.5 s), with the frame as a JPEG data URL. */
   onScene?: (summary: SceneSummary, imageDataURL: string | null) => void;
   /** Hand landmarks of each frame while "hands" is subscribed (time in seconds). */
-  onHands?: (hands: HandLandmarks[], time: number) => void;
+  onHands?: (hands: SeenHand[], time: number) => void;
+  /** Why the last subscribe failed: the camera is refused, there is none, the hand model is missing. */
+  readonly lastError?: 'denied' | 'no-camera' | 'no-model' | 'failed' | null;
 }
 
 /** Analysis of one picture into what it shows (VisionEngine.analyze). */

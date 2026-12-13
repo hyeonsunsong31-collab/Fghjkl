@@ -8,6 +8,9 @@ Runtime
   Electron 45 ............................ MIT — https://github.com/electron/electron
     (includes Chromium, BSD-style, and Node.js, MIT; their notices are in runtime/electron)
   onnxruntime-node 1.31 .................. MIT — https://github.com/microsoft/onnxruntime
+  React 19, three.js, opentype.js ........ MIT — https://react.dev, https://threejs.org, https://opentype.js.org
+  MediaPipe Tasks Vision 1.4 (and its WebAssembly runtime)
+                                           Apache-2.0 — https://github.com/google-ai-edge/mediapipe
   Swift runtime libraries (core/*.dll) ... Apache-2.0 with Runtime Library Exception — https://swift.org
   Microsoft Visual C++ runtime ........... redistributable per Microsoft's license terms
 
@@ -24,6 +27,7 @@ Models
   Kokoro-82M (ONNX) and voices ........... Apache-2.0 — https://huggingface.co/hexgrad/Kokoro-82M
   misaki pronunciation dictionaries ...... Apache-2.0 — https://github.com/hexgrad/misaki
   graphemes_to_phonemes_en_us ............ https://huggingface.co/PeterReid/graphemes_to_phonemes_en_us
+  MediaPipe hand landmarker .............. Apache-2.0 — https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker
 
 Fonts (bundled in the app)
   JetBrains Mono, Nunito, M PLUS Rounded 1c, Pretendard, D2Coding — SIL Open Font License 1.1

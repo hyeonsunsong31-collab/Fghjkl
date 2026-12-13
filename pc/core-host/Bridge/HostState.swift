@@ -44,6 +44,7 @@ final class HostState: @unchecked Sendable {
         registerTTS()
         registerAttach()
         registerSpace()
+        registerGesture()
     }
 
     func shutdown() {

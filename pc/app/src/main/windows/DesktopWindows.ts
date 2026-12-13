@@ -378,7 +378,15 @@ export class DesktopWindows {
     await DesktopHelper.call('mouse.watch', { hwnd: this.hwnd(this.hud) }).catch((e) => Log.app.error(`Desktop: no mouse input for the wallpaper (${e?.message ?? e})`));
   }
 
+  /** The first clicks of a session are noted in the log (to tell a click the desktop never passed on
+   *  from one the HUD did not take). */
+  private clicksLogged = 0;
+
   private forwardMouse(m: MouseEventData) {
+    if (m.kind === 'down' && this.clicksLogged < 3) {
+      this.clicksLogged++;
+      Log.app.info(`Desktop: a click on the bare desktop at ${m.x}, ${m.y}${this.mode !== 'wallpaper' && this.mode !== 'bottom' ? ` (ignored: ${this.mode})` : ''}`);
+    }
     if (this.mode !== 'wallpaper' && this.mode !== 'bottom') return;
     if (this.hud.isDestroyed()) return;
     const dip = process.platform === 'win32' ? screen.screenToDipPoint({ x: m.x, y: m.y }) : { x: m.x, y: m.y };

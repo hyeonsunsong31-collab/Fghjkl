@@ -38,6 +38,11 @@ const bridge: KyoraBridge = {
     act: (act) => ipcRenderer.invoke(IPC.spaceAct, act),
     report: (report) => ipcRenderer.send(IPC.spaceReport, report),
   },
+  vision: {
+    onControl: (listener) => subscribe(IPC.visionControl, listener),
+    reply: (reply) => ipcRenderer.send(IPC.visionReply, reply),
+    hands: (hands) => ipcRenderer.send(IPC.visionHands, hands),
+  },
   float: {
     hit: (inside) => ipcRenderer.send(IPC.floatHit, { inside }),
     drag: (phase, dx, dy) => ipcRenderer.send(IPC.floatDrag, { phase, dx, dy }),

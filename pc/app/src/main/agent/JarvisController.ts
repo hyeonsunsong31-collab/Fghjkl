@@ -657,7 +657,9 @@ export class JarvisController extends EventEmitter {
       this.updateLattice();
       if (!speaking) this.freshSessionAfterSpeech();
     };
-    this.hands.onEvents = (events) => this.scene.handleHandEvents(events);
+    // JarvisController.handleHandEvents: the hands work the 3D space while it is open.
+    this.hands.onEvents = (events) => { if (this.spaceOpen) this.scene.handleHandEvents(events); };
+    this.hands.onOverlay = (points, on) => this.scene.showHands(points, on);
   }
 
   /** Words came from the recogniser (for the input check; at most one entry every 3 s). */

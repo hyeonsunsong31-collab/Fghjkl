@@ -14,6 +14,7 @@ import { BrowserWindow, ipcMain, screen, type Rectangle } from 'electron';
 import { IPC, type SpaceAct, type SpaceCommand, type SpaceReport, type SpaceShow } from '../../shared/ipc';
 import type { MeshBuffers, SceneDocumentJSON, Vec3 } from '../../shared/space';
 import type { DetectedLanguage } from '../../shared/types';
+import type { HandGestureEvent, Point2 } from '../../shared/vision';
 import type { JarvisController } from '../agent/JarvisController';
 import type { CoreAPI } from '../core/CoreAPI';
 import { floats } from '../core/KyoraCore';
@@ -231,6 +232,8 @@ export class ProjectionHost implements SceneView {
 
   setRenderStyle(style: RenderStyle) { this.sendCommand({ op: 'style', style }); }
   resetCamera() { this.sendCommand({ op: 'resetCamera' }); }
+  handEvents(events: HandGestureEvent[]) { if (this.ready) this.sendCommand({ op: 'hands', events }); }
+  handOverlay(points: Point2[], on: boolean) { if (this.ready) this.sendCommand({ op: 'handOverlay', points, on }); }
 
   private sendCommand(command: SpaceCommand) { this.send(IPC.spaceCommand, command); }
 
@@ -276,6 +279,9 @@ export class ProjectionHost implements SceneView {
       case 'end': return true;
       case 'scaleBy': await scene.manipulate(a.id, 'scaleBy', { factor: a.factor }); this.show(scene.document, {}); return true;
       case 'rotateBy': await scene.manipulate(a.id, 'rotateBy', { degrees: a.degrees }); this.show(scene.document, {}); return true;
+      // Two hands: the page already shows the object as the hands hold it; the core keeps the same.
+      case 'scaleTo': await scene.manipulate(a.id, 'scaleTo', { scale: a.scale }); return true;
+      case 'rotationY': await scene.manipulate(a.id, 'rotationY', { degrees: a.degrees }); return true;
       case 'context':
         // RootView.contextAction: select it, then the same path as voice and text.
         await scene.selectID(a.id);

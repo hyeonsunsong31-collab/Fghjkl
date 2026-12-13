@@ -2,6 +2,7 @@
 // Channel names are shared so both sides stay in step.
 import type { ArtifactRecord, ControllerState, ChatMessage, Explanation, MessageRecord, RecordStats, RunRecord } from './types';
 import type { MeshBuffers, SceneDocumentJSON, Vec3 } from './space';
+import type { HandGestureEvent, Point2, SeenHand } from './vision';
 
 export const IPC = {
   /** renderer → main (invoke): the core host's build and protocol info. */
@@ -73,6 +74,12 @@ export const IPC = {
   spaceAct: 'space:act',
   /** the 3D space's page → main: the camera's azimuth, a snapshot, where it takes the pointer (SpaceReport). */
   spaceReport: 'space:report',
+  /** main → the camera's page (a hidden window): open or close the camera, hands on or off (VisionControl). */
+  visionControl: 'vision:control',
+  /** the camera's page → main: the answer to a VisionControl (VisionReply). */
+  visionReply: 'vision:reply',
+  /** the camera's page → main: the hands of one camera frame while hand tracking runs (VisionHands). */
+  visionHands: 'vision:hands',
   /** floating window → main: the pointer is over its button (it takes clicks) or not (they pass through). */
   floatHit: 'float:hit',
   /** floating window → main: it is being dragged ({ phase, dx, dy } from where the drag began). */
@@ -196,7 +203,11 @@ export type SpaceCommand =
   | { op: 'enter'; from?: { x: number; y: number } }
   | { op: 'exit'; to?: { x: number; y: number } }
   /** Where the space is shown: floating above other apps, or pinned in the desktop's HUD. */
-  | { op: 'mode'; mode: 'overlay' | 'pinned' };
+  | { op: 'mode'; mode: 'overlay' | 'pinned' }
+  /** Hand tracking: what the hands did in one camera frame (the Core's gestures, in order). */
+  | { op: 'hands'; events: HandGestureEvent[] }
+  /** Hand tracking: the fingertip dots (0…1 of the space, mirrored); `on` false when tracking stops. */
+  | { op: 'handOverlay'; points: Point2[]; on: boolean };
 export type SpaceAct =
   | { op: 'select'; id: string | null }
   | { op: 'begin' }
@@ -204,6 +215,9 @@ export type SpaceAct =
   | { op: 'end' }
   | { op: 'scaleBy'; id: string; factor: number }
   | { op: 'rotateBy'; id: string; degrees: number }
+  /** Two hands: the scale and the turn from where the gesture began (SceneController.twoHandGesture). */
+  | { op: 'scaleTo'; id: string; scale: Vec3 }
+  | { op: 'rotationY'; id: string; degrees: number }
   | { op: 'context'; id: string; action: string }
   | { op: 'close' };
 export type SpaceReport =
@@ -220,6 +234,28 @@ export type SpaceReport =
 /** The browser panel (BrowserPanel): the agent's page. */
 export interface BrowserState { url: string; title: string; loading: boolean; progress: number }
 export type BrowserRequest = { op: 'state' } | { op: 'go'; text: string } | { op: 'back' } | { op: 'forward' } | { op: 'reload' };
+
+/** The camera's page (a hidden window that owns the webcam and runs the hand model on the GPU). */
+export type VisionControl =
+  /** Open the camera on that side (or keep it open) with the hand model on or off. */
+  | { id: number; op: 'open'; position: 'front' | 'back'; hands: boolean }
+  | { id: number; op: 'hands'; on: boolean }
+  | { id: number; op: 'close' }
+  /** The newest camera frame as a JPEG data URL. */
+  | { id: number; op: 'jpeg' };
+export interface VisionReply {
+  id: number;
+  ok: boolean;
+  /** Why not: the camera is refused (Windows privacy settings), there is none (on that side), the hand
+   *  model is not downloaded yet, or something else failed (`message`). */
+  error?: 'denied' | 'no-camera' | 'no-model' | 'failed';
+  message?: string;
+  jpeg?: string | null;
+  /** The camera's label, for the log. */
+  camera?: string;
+}
+/** The hands of one camera frame (time in seconds, as the frame was taken). */
+export interface VisionHands { hands: SeenHand[]; time: number }
 
 /** The Kyora keyboard's requests: a key into a text, a paste, a backspace, the end of a syllable, a layout's rows, the mode. */
 export type KeyboardRequest =
@@ -328,6 +364,12 @@ export interface KyoraBridge {
     mesh(shape: string, size: Vec3, param: number): Promise<MeshBuffers>;
     act(act: SpaceAct): Promise<unknown>;
     report(report: SpaceReport): void;
+  };
+  /** The camera's page. */
+  vision: {
+    onControl(listener: (control: VisionControl) => void): () => void;
+    reply(reply: VisionReply): void;
+    hands(hands: VisionHands): void;
   };
   /** The floating windows (the wake button, the hologram tile). */
   float: {

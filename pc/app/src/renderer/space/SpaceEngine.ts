@@ -5,10 +5,13 @@
 // drag an object to move it (in the plane facing the camera), drag empty space to orbit, Shift or the
 // middle button to pan, the wheel over an object to scale it (elsewhere to zoom), Ctrl+wheel as a pinch,
 // Q/E to turn the selection, a click to select, a double click to focus, the right button for the menu.
+// The camera's hands work it as on the iPad: the reticle follows the index finger, a pinch grabs and
+// drags, both hands pinching scale (spread or close them) and turn (twist the pair) what they point at.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import type { MeshBuffers, SceneDocumentJSON, SceneObjectJSON, Vec3 } from '../../shared/space';
+import type { HandGestureEvent, Point2 } from '../../shared/vision';
 import { BACKGROUND, GRID, isSolid, lineMaterial, paletteColor, partMaterial, type RenderStyle } from './palette';
 import { textGeometry } from './text3d';
 
@@ -20,6 +23,9 @@ export interface SpaceHost {
   endManipulation(): void;
   scaleBy(id: string, factor: number): void;
   rotateBy(id: string, degrees: number): void;
+  /** Two hands: the scale and the turn about the vertical axis, from where the gesture began. */
+  scaleTo(id: string, scale: Vec3): void;
+  rotationY(id: string, degrees: number): void;
   contextMenu(id: string, x: number, y: number): void;
   cameraChanged(azimuth: number): void;
 }
@@ -85,6 +91,12 @@ export class SpaceEngine {
   private orbitFrom: { x: number; y: number; pan: boolean } | null = null;
   private pointerDown: { x: number; y: number; t: number } | null = null;
   private building = 0;
+  /** Hand tracking (SceneController.reticle / reticlePinching): where the hands point, CSS px of the page. */
+  reticle: { x: number; y: number } | null = null;
+  reticlePinching = false;
+  onReticle?: () => void;
+  private handDrag: { id: string; plane: THREE.Plane; offset: THREE.Vector3 } | null = null;
+  private gestureStart: { id: string; scale: Vec3; rotation: Vec3 } | null = null;
 
   constructor(readonly canvas: HTMLCanvasElement, private readonly host: SpaceHost, readonly options: { transparent: boolean }) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: options.transparent, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
@@ -458,20 +470,9 @@ export class SpaceEngine {
     c.addEventListener('pointermove', (e) => {
       if (this.drag) {
         this.raycaster.setFromCamera(this.ndc(e.clientX, e.clientY), this.camera);
-        const hit = this.raycaster.ray.intersectPlane(this.drag.plane, new THREE.Vector3());
-        if (!hit) return;
+        if (!this.raycaster.ray.intersectPlane(this.drag.plane, new THREE.Vector3())) return;
         if (!this.drag.moved) { this.drag.moved = true; this.host.beginManipulation(); this.host.select(this.drag.id); }
-        const p = hit.add(this.drag.offset);
-        const o = this.document.objects.find((x) => x.id === this.drag!.id);
-        if (o) {
-          // Kept on the floor, as SceneController.drag(to:) does (the core applies the same rule).
-          p.y = o.shape === 'group' ? Math.max(p.y, 0) : Math.max(p.y, o.size[1] * o.scale[1] / 2 - 0.001);
-          o.position = [p.x, p.y, p.z];
-          const ent = this.entities.get(o.id);
-          if (ent) this.place(ent, o);
-          this.dirty = true;
-        }
-        this.host.drag(this.drag.id, [p.x, p.y, p.z]);
+        this.dragTo(this.drag, e.clientX, e.clientY);
         return;
       }
       if (this.orbitFrom) {
@@ -513,6 +514,124 @@ export class SpaceEngine {
       if (e.key === 'q' || e.key === 'Q') this.host.rotateBy(id, 15);
       else if (e.key === 'e' || e.key === 'E') this.host.rotateBy(id, -15);
     });
+  }
+
+  /** SceneController.drag(to:): the object follows the point in its drag plane, kept on the floor. */
+  private dragTo(state: { id: string; plane: THREE.Plane; offset: THREE.Vector3 }, x: number, y: number) {
+    this.raycaster.setFromCamera(this.ndc(x, y), this.camera);
+    const hit = this.raycaster.ray.intersectPlane(state.plane, new THREE.Vector3());
+    if (!hit) return;
+    const p = hit.add(state.offset);
+    const o = this.document.objects.find((x) => x.id === state.id);
+    if (o) {
+      // Kept on the floor, as SceneController.drag(to:) does (the core applies the same rule).
+      p.y = o.shape === 'group' ? Math.max(p.y, 0) : Math.max(p.y, o.size[1] * o.scale[1] / 2 - 0.001);
+      o.position = [p.x, p.y, p.z];
+      const ent = this.entities.get(o.id);
+      if (ent) this.place(ent, o);
+      this.dirty = true;
+    }
+    this.host.drag(state.id, [p.x, p.y, p.z]);
+  }
+
+  // MARK: Hands (JarvisController.handleHandEvents, SceneController's hand side) -------------------------
+
+  /** One camera frame's gestures, in the order they happened. Points are 0…1 of this view. */
+  handEvents(events: HandGestureEvent[]) {
+    const r = this.canvas.getBoundingClientRect();
+    const at = (p: Point2) => ({ x: r.left + p.x * r.width, y: r.top + p.y * r.height });
+    for (const e of events) {
+      switch (e.kind) {
+        case 'pointer': {
+          const q = at(e.point);
+          this.reticle = q;
+          this.reticlePinching = false;
+          this.hover(this.objectAt(q.x, q.y));
+          break;
+        }
+        case 'grabBegan': {
+          const q = at(e.point);
+          this.reticle = q;
+          this.reticlePinching = true;
+          this.beginHandDrag(q.x, q.y);
+          break;
+        }
+        case 'grabMoved': {
+          const q = at(e.point);
+          this.reticle = q;
+          if (this.handDrag) this.dragTo(this.handDrag, q.x, q.y);
+          break;
+        }
+        case 'grabEnded':
+          this.reticlePinching = false;
+          this.endHandDrag();
+          break;
+        case 'twoHandBegan': this.beginTwoHands(); break;
+        case 'twoHandScale': this.twoHands(e.ratio, null); break;
+        case 'twoHandRotate': this.twoHands(null, e.radians); break;
+        case 'twoHandEnded': this.endTwoHands(); break;
+        case 'handsLost':
+          this.reticle = null;
+          this.endHandDrag();
+          break;
+      }
+    }
+    this.onReticle?.();
+  }
+
+  /** SceneController.beginDrag(at:): grab the object under the point (nothing when nothing is there). */
+  private beginHandDrag(x: number, y: number) {
+    const id = this.objectAt(x, y);
+    const o = id ? this.document.objects.find((v) => v.id === id) : undefined;
+    if (!o) return;
+    const normal = this.target.clone().sub(this.camera.position).normalize();
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, new THREE.Vector3(...o.position));
+    this.raycaster.setFromCamera(this.ndc(x, y), this.camera);
+    const hit = this.raycaster.ray.intersectPlane(plane, new THREE.Vector3());
+    if (!hit) return;
+    this.host.beginManipulation();
+    this.handDrag = { id: o.id, plane, offset: new THREE.Vector3(...o.position).sub(hit) };
+    this.host.select(o.id);
+  }
+
+  private endHandDrag() {
+    if (!this.handDrag) return;
+    this.handDrag = null;
+    this.host.endManipulation();
+  }
+
+  /** SceneController.beginTwoHandGesture: what the hands point at (or the selection). */
+  private beginTwoHands() {
+    const id = this.hoveredID ?? this.document.selectedID ?? null;
+    const o = id ? this.document.objects.find((v) => v.id === id) : undefined;
+    if (!o) return;
+    this.host.beginManipulation();
+    this.gestureStart = { id: o.id, scale: [...o.scale], rotation: [...o.rotation] };
+  }
+
+  /** SceneController.twoHandGesture: scale = start × ratio (0.05…12), turn = start − twist. */
+  private twoHands(ratio: number | null, radians: number | null) {
+    const start = this.gestureStart;
+    if (!start) return;
+    const o = this.document.objects.find((v) => v.id === start.id);
+    if (!o) return;
+    if (ratio !== null) {
+      o.scale = start.scale.map((v) => Math.max(0.05, Math.min(12, v * ratio))) as Vec3;
+      this.host.scaleTo(o.id, o.scale);
+    }
+    if (radians !== null) {
+      o.rotation = [o.rotation[0], start.rotation[1] - radians * 180 / Math.PI, o.rotation[2]];
+      this.host.rotationY(o.id, o.rotation[1]);
+    }
+    const ent = this.entities.get(o.id);
+    if (ent) this.place(ent, o);
+    this.dirty = true;
+  }
+
+  private endTwoHands() {
+    if (!this.gestureStart) return;
+    this.gestureStart = null;
+    this.host.endManipulation();
   }
 
   // MARK: Drawing --------------------------------------------------------------------------------------

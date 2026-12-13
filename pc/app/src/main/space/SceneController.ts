@@ -13,7 +13,7 @@ import type { CoreAPI } from '../core/CoreAPI';
 import { JarvisPaths } from '../paths';
 import type { RecordKeeper } from '../memory/RecordKeeper';
 import { Log } from '../support/log';
-import type { HandGestureEvent } from './HandTrackingService';
+import type { HandGestureEvent, Point2 } from '../../shared/vision';
 
 export type RenderStyle = 'auto' | 'hologram' | 'solid';
 /** A model designed or revised by the language model: how many parts it has and what to say. */
@@ -41,6 +41,10 @@ export interface SceneView {
   readonly azimuth: number;
   /** The objects as a binary glTF (GLB), or null when the space is not on screen. */
   glb?(): Promise<Buffer | null>;
+  /** Hand tracking: what the hands did (grab, drag, two-hand scale and twist), where the view hit-tests it. */
+  handEvents?(events: HandGestureEvent[]): void;
+  /** Hand tracking: the fingertip dots (0…1 of the view, mirrored); `on` false when tracking stops. */
+  handOverlay?(points: Point2[], on: boolean): void;
 }
 
 interface SceneChange { ok: boolean; ids: string[]; count: number; document: SceneDocumentJSON }
@@ -274,7 +278,12 @@ export class SceneController {
 
   resetCamera() { this.view?.resetCamera(); }
 
-  handleHandEvents(_events: HandGestureEvent[]) { /* the projection handles the hands it sees (M5 hand tracking) */ }
+  /** JarvisController.handleHandEvents: the view finds what the hands point at (the reticle, a grab, two
+   *  hands scaling and turning) and moves it through this controller (manipulate), as the mouse does. */
+  handleHandEvents(events: HandGestureEvent[]) { this.view?.handEvents?.(events); }
+
+  /** The hand overlay's fingertip dots. */
+  showHands(points: Point2[], on: boolean) { this.view?.handOverlay?.(points, on); }
 
   // MARK: Persistence ------------------------------------------------------------------------------------
 

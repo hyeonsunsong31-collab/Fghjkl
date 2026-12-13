@@ -2,6 +2,7 @@
 // (pc/core-host/Bridge/API_*.swift); shapes are the Core's Codable JSON.
 import { floats, type KyoraCore } from './KyoraCore';
 import type { Command, CommandIntent, DetectedLanguage, GrammarResult, SuggestedOption, Recommendation, Workflow } from '../../shared/types';
+import type { HandGestureEvent, SeenHand } from '../../shared/vision';
 
 export type IntentClass = 'command3D' | 'systemControl' | 'question' | 'music' | 'web' | 'appLaunch' | 'deviceControl' | 'creative' | 'smallTalk' | 'unknown';
 export type AgentAction = 'fastCommand' | 'toolUse' | 'answer' | 'clarify' | 'deepThink';
@@ -295,6 +296,29 @@ export class CoreAPI {
   async sceneContextText(scene: SceneSummary) { return (await this.call<{ value: string }>('vision.contextText', { scene })).value; }
   async colorName(r: number, g: number, b: number) { return (await this.call<{ value: string }>('vision.colorName', { r, g, b })).value; }
   fingers(hands: HandLandmarks[]) { return this.call<{ total: number; perHand: number[] }>('vision.fingers', { hands }); }
+
+  // Hand gestures (HandGestureInterpreter) -----------------------------------------------------------------
+  /** An interpreter for the front camera (mirrored, so moving the hand right moves the pointer right). */
+  async gestureCreate(mirrored = true) { return (await this.call<{ h: string }>('gesture.create', { mirrored })).h; }
+  /** One camera frame's hands → what they did (pinch to grab, two hands to scale and twist). */
+  async gestureProcess(h: string, hands: SeenHand[], time: number): Promise<HandGestureEvent[]> {
+    const dto = hands.map((hand) => ({
+      thumbTip: hand.thumb.tip, indexTip: hand.fingers[0].tip, wrist: hand.wrist, middleMCP: hand.fingers[1].mcp,
+      confidence: hand.confidence, chirality: hand.chirality ?? undefined,
+    }));
+    const events = await this.call<{ kind: string; x?: number; y?: number; value?: number }[]>('gesture.process', { h, hands: dto, time });
+    const out: HandGestureEvent[] = [];
+    for (const e of events) {
+      const point = { x: e.x ?? 0.5, y: e.y ?? 0.5 };
+      switch (e.kind) {
+        case 'pointer': case 'grabBegan': case 'grabMoved': case 'grabEnded': out.push({ kind: e.kind, point }); break;
+        case 'twoHandScale': out.push({ kind: 'twoHandScale', ratio: e.value ?? 1 }); break;
+        case 'twoHandRotate': out.push({ kind: 'twoHandRotate', radians: e.value ?? 0 }); break;
+        case 'twoHandBegan': case 'twoHandEnded': case 'handsLost': out.push({ kind: e.kind }); break;
+      }
+    }
+    return out;
+  }
 }
 
 export interface WorkflowInfo { workflow: Workflow; nextPendingIndex: number | null; isFinished: boolean; progress: number }

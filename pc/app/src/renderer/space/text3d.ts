@@ -4,11 +4,12 @@
 import * as THREE from 'three';
 import opentype from 'opentype.js';
 import fontUrl from 'pretendard/dist/public/static/Pretendard-SemiBold.otf?url';
+import { appAsset } from '../support/appAsset';
 
 let font: Promise<opentype.Font | null> | null = null;
 
 function loadFont(): Promise<opentype.Font | null> {
-  font ??= fetch(fontUrl).then((r) => r.arrayBuffer()).then((b) => opentype.parse(b)).catch(() => null);
+  font ??= fetch(appAsset(fontUrl)).then((r) => r.arrayBuffer()).then((b) => opentype.parse(b)).catch(() => null);
   return font;
 }
 

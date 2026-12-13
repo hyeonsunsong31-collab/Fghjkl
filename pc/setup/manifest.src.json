@@ -141,12 +141,19 @@
         "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip"
       ] },
       "archive": "zip", "dest": "bin/ffmpeg", "expect": "ffmpeg.exe"
+    },
+    {
+      "id": "mediapipe-hands", "row": "vision", "when": "always",
+      "label": "Hand landmarker", "labelKo": "손 인식 모델",
+      "url": { "urls": ["https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"] },
+      "dest": "models/mediapipe/hand_landmarker.task"
     }
   ],
   "rows": {
     "llm-engine": { "label": "llama.cpp (language model engine)", "labelKo": "llama.cpp (언어 모델 엔진)" },
     "speech-engine": { "label": "whisper.cpp (speech engine)", "labelKo": "whisper.cpp (음성 인식 엔진)" },
     "speech-model": { "label": "whisper large-v3-turbo · Silero VAD", "labelKo": "whisper large-v3-turbo · Silero VAD" },
-    "kokoro": { "label": "Kokoro-82M voice · 4 British voices", "labelKo": "Kokoro-82M 음성 · 영국 목소리 4종" }
+    "kokoro": { "label": "Kokoro-82M voice · 4 British voices", "labelKo": "Kokoro-82M 음성 · 영국 목소리 4종" },
+    "vision": { "label": "MediaPipe hand tracking", "labelKo": "MediaPipe 손 인식" }
   }
 }

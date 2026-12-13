@@ -4,7 +4,10 @@
 // the pointer only over its stage, its objects and its deck, and tells the main process where those
 // are) or pinned in the desktop's HUD as the full-screen background, as on the iPad.
 import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { SpaceShow } from '../../shared/ipc';
+import type { SpaceAct, SpaceShow } from '../../shared/ipc';
+import type { Point2 } from '../../shared/vision';
+import { CornerBrackets } from '../hud/Holo';
+import { Holo, css, glowFilter, opacity } from '../hud/holoTheme';
 import { CommandDeck } from './CommandDeck';
 import type { RenderStyle } from './palette';
 import { SpaceEngine, type SpaceHost } from './SpaceEngine';
@@ -29,6 +32,36 @@ function ObjectMenu({ x, y, close, run }: { x: number; y: number; close: () => v
   );
 }
 
+interface HandState { on: boolean; points: Point2[]; reticle: { x: number; y: number } | null; pinching: boolean }
+const NO_HANDS: HandState = { on: false, points: [], reticle: null, pinching: false };
+
+/** HUDViews.HandOverlay: the fingertip dots (thumb and index bright, wrist and knuckle faint) and the
+ *  manipulation reticle (amber while pinching), over the space and under its deck. */
+function HandOverlay({ hands }: { hands: HandState }) {
+  const tint = hands.pinching ? Holo.amber : Holo.cyan;
+  return (
+    <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden' }}>
+      {hands.on && hands.points.map((p, i) => {
+        const bright = i % 4 < 2;
+        const d = bright ? 12 : 7;
+        return (
+          <div key={i} style={{
+            position: 'absolute', left: `calc(${p.x * 100}% - ${d / 2}px)`, top: `calc(${p.y * 100}% - ${d / 2}px)`, width: d, height: d,
+            borderRadius: '50%', background: css(bright ? Holo.cyan : opacity(Holo.ice, 0.4)), filter: glowFilter(Holo.cyan, 6),
+          }} />
+        );
+      })}
+      {hands.reticle && (
+        <div style={{ position: 'absolute', left: hands.reticle.x - 30, top: hands.reticle.y - 30, width: 60, height: 60, filter: glowFilter(tint, 8) }}>
+          <div style={{ position: 'absolute', left: 8, top: 8, width: 44, height: 44, boxSizing: 'border-box', borderRadius: '50%', border: `2px solid ${css(tint)}` }} />
+          <div style={{ position: 'absolute', left: 25, top: 25, width: 10, height: 10, borderRadius: '50%', background: css(tint, 0.35) }} />
+          <CornerBrackets tint={Holo.cyan} length={8} width={1.5} inset={0} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function SpaceView({ mode, showDeck }: { mode: 'overlay' | 'pinned'; showDeck: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const deck = useRef<HTMLDivElement>(null);
@@ -36,36 +69,37 @@ export function SpaceView({ mode, showDeck }: { mode: 'overlay' | 'pinned'; show
   const [style, setStyle] = useState<RenderStyle>('auto');
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [failed, setFailed] = useState(false);
+  const [hands, setHands] = useState<HandState>(NO_HANDS);
   const menuRef = useRef(menu);
   menuRef.current = menu;
 
   useEffect(() => {
-    let dragTimer = 0;
-    let pendingDrag: { id: string; position: [number, number, number] } | null = null;
+    // A drag (mouse or hand) and a two-hand gesture move the object here at once and tell the core the
+    // newest state at most 30 times a second.
+    const pending = new Map<string, SpaceAct>();
+    let flushTimer = 0;
+    const flush = () => {
+      window.clearTimeout(flushTimer);
+      flushTimer = 0;
+      const acts = [...pending.values()];
+      pending.clear();
+      return Promise.all(acts.map((a) => window.kyora.space.act(a)));
+    };
+    const later = (act: SpaceAct) => {
+      pending.set(act.op, act);
+      if (!flushTimer) flushTimer = window.setTimeout(() => void flush(), 33);
+    };
     let lastAzimuth = NaN;
     const host: SpaceHost = {
       mesh: (shape, size, param) => window.kyora.space.mesh(shape, size, param),
       select: (id) => void window.kyora.space.act({ op: 'select', id }),
       beginManipulation: () => void window.kyora.space.act({ op: 'begin' }),
-      // A drag moves the object here at once and tells the core at most 30 times a second.
-      drag: (id, position) => {
-        pendingDrag = { id, position };
-        if (dragTimer) return;
-        dragTimer = window.setTimeout(() => {
-          dragTimer = 0;
-          if (pendingDrag) void window.kyora.space.act({ op: 'drag', ...pendingDrag });
-          pendingDrag = null;
-        }, 33);
-      },
-      endManipulation: () => {
-        window.clearTimeout(dragTimer);
-        dragTimer = 0;
-        const last = pendingDrag;
-        pendingDrag = null;
-        void (last ? window.kyora.space.act({ op: 'drag', ...last }) : Promise.resolve()).then(() => window.kyora.space.act({ op: 'end' }));
-      },
+      drag: (id, position) => later({ op: 'drag', id, position }),
+      endManipulation: () => void flush().then(() => window.kyora.space.act({ op: 'end' })),
       scaleBy: (id, factor) => void window.kyora.space.act({ op: 'scaleBy', id, factor }),
       rotateBy: (id, degrees) => void window.kyora.space.act({ op: 'rotateBy', id, degrees }),
+      scaleTo: (id, scale) => later({ op: 'scaleTo', id, scale }),
+      rotationY: (id, degrees) => later({ op: 'rotationY', id, degrees }),
       contextMenu: (id, x, y) => setMenu({ id, x, y }),
       cameraChanged: (azimuth) => {
         if (Math.abs(azimuth - lastAzimuth) < 0.01) return;
@@ -84,7 +118,16 @@ export function SpaceView({ mode, showDeck }: { mode: 'overlay' | 'pinned'; show
       return;
     }
     engineRef.current = engine;
+    // For the automated checks (they look where objects are on the screen).
+    (window as unknown as { __kyoraSpace?: SpaceEngine }).__kyoraSpace = engine;
     const particles = new Particles(engine);
+    // The hand overlay: the reticle (where the hands point, CSS px of the page) and the fingertip dots.
+    engine.onReticle = () => {
+      const r = canvas.current!.getBoundingClientRect();
+      const at = engine.reticle ? { x: engine.reticle.x - r.left, y: engine.reticle.y - r.top } : null;
+      setHands((h) => (h.reticle?.x === at?.x && h.reticle?.y === at?.y && h.pinching === engine.reticlePinching
+        ? h : { ...h, reticle: at, pinching: engine.reticlePinching }));
+    };
     const resize = () => engine.resize(canvas.current!.clientWidth, canvas.current!.clientHeight);
     const observer = new ResizeObserver(resize);
     observer.observe(canvas.current!);
@@ -105,6 +148,8 @@ export function SpaceView({ mode, showDeck }: { mode: 'overlay' | 'pinned'; show
         case 'glb': void engine.exportGLB().then((base64) => window.kyora.space.report({ glb: cmd.id, base64 })); break;
         case 'enter': particles.enter(cmd.from).then(() => window.kyora.space.report({ entered: true })); break;
         case 'exit': particles.exit(cmd.to).then(() => window.kyora.space.report({ exited: true })); break;
+        case 'hands': engine.handEvents(cmd.events); break;
+        case 'handOverlay': setHands((h) => (cmd.on ? { ...h, on: true, points: cmd.points } : NO_HANDS)); break;
         default: break;
       }
     });
@@ -147,6 +192,7 @@ export function SpaceView({ mode, showDeck }: { mode: 'overlay' | 'pinned'; show
     // Ready: the main process sends the document and starts the entrance.
     window.kyora.space.report({ ready: true });
     return () => {
+      void flush();
       offShow(); offCommand(); observer.disconnect(); window.clearInterval(maskTimer);
       window.removeEventListener('pointerdown', closeMenu, true);
       particles.dispose();
@@ -158,6 +204,7 @@ export function SpaceView({ mode, showDeck }: { mode: 'overlay' | 'pinned'; show
   return (
     <div style={{ position: 'absolute', inset: 0 }}>
       <canvas ref={canvas} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block' }} />
+      {(hands.on || hands.reticle) && <HandOverlay hands={hands} />}
       {failed && <SpaceUnavailable />}
       {showDeck && (
         <div ref={deck} data-space-ui style={{ position: 'absolute', top: 56, right: 18, width: 300, maxHeight: '62%', display: 'flex', flexDirection: 'column' }}>

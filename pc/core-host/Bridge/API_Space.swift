@@ -414,3 +414,43 @@ extension HostState {
                             source: o.source.rawValue, subject: subject, unhandled: o.unhandled)
     }
 }
+
+// MARK: - Hand gestures (Space3D/HandTrackingService.swift: the original HandGestureInterpreter)
+
+extension HostState {
+    struct GestureCreateParams: Codable { var mirrored: Bool? }
+    struct GestureHandDTO: Codable {
+        var thumbTip: Point2; var indexTip: Point2; var wrist: Point2; var middleMCP: Point2
+        var confidence: Double; var chirality: String?
+    }
+    struct GestureProcessParams: Codable { var h: String; var hands: [GestureHandDTO]; var time: Double }
+    /// One event: pointer / grabBegan / grabMoved / grabEnded (x, y), twoHandBegan, twoHandScale (value =
+    /// ratio), twoHandRotate (value = radians), twoHandEnded, handsLost.
+    struct GestureEventDTO: Codable { var kind: String; var x: Double?; var y: Double?; var value: Double? }
+
+    func registerGesture() {
+        rpc.on("gesture.create") { [unowned self] (p: GestureCreateParams) -> Handle in
+            self.store("hands", Box(HandGestureInterpreter(mirrored: p.mirrored ?? true)))
+        }
+        rpc.on("gesture.process") { [unowned self] (p: GestureProcessParams) -> [GestureEventDTO] in
+            let b = try self.box(p.h, HandGestureInterpreter.self)
+            let hands = p.hands.map { d in
+                HandLandmarks(thumbTip: d.thumbTip, indexTip: d.indexTip, wrist: d.wrist, middleMCP: d.middleMCP,
+                              confidence: d.confidence, chirality: d.chirality)
+            }
+            return b.value.process(hands, time: p.time).map { e in
+                switch e {
+                case .pointer(let q): return GestureEventDTO(kind: "pointer", x: q.x, y: q.y)
+                case .grabBegan(let q): return GestureEventDTO(kind: "grabBegan", x: q.x, y: q.y)
+                case .grabMoved(let q): return GestureEventDTO(kind: "grabMoved", x: q.x, y: q.y)
+                case .grabEnded(let q): return GestureEventDTO(kind: "grabEnded", x: q.x, y: q.y)
+                case .twoHandBegan: return GestureEventDTO(kind: "twoHandBegan")
+                case .twoHandScale(let r): return GestureEventDTO(kind: "twoHandScale", value: r)
+                case .twoHandRotate(let a): return GestureEventDTO(kind: "twoHandRotate", value: a)
+                case .twoHandEnded: return GestureEventDTO(kind: "twoHandEnded")
+                case .handsLost: return GestureEventDTO(kind: "handsLost")
+                }
+            }
+        }
+    }
+}

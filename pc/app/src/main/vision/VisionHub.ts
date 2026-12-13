@@ -1,0 +1,175 @@
+// The shared camera (Vision/CameraHub.swift): one webcam, used by hand tracking ("hands") and, with the
+// camera window, by live vision ("vision"). The webcam belongs to a hidden window (the camera's page,
+// renderer/vision/VisionPage.ts) that also runs the hand model on the GPU; this side opens and closes
+// it, switches sides, and passes the hands of every frame on. With nobody using the camera, the camera
+// is closed at once and the hidden window goes away after two minutes.
+import { BrowserWindow, ipcMain } from 'electron';
+import { IPC, type VisionControl, type VisionHands, type VisionReply } from '../../shared/ipc';
+import type { SceneSummary } from '../core/CoreAPI';
+import { Log } from '../support/log';
+import type { DesktopWindows } from '../windows/DesktopWindows';
+import type { CameraHub, CameraPosition } from './types';
+
+type Subscriber = 'vision' | 'hands';
+/** A control without its id (each request gets one). */
+type Control = VisionControl extends infer C ? C extends { id: number } ? Omit<C, 'id'> : never : never;
+
+export class VisionHub implements CameraHub {
+  private win?: BrowserWindow;
+  private pageReady?: Promise<void>;
+  private resolveReady?: () => void;
+  private waiting = new Map<number, (r: VisionReply) => void>();
+  private nextID = 1;
+  private subscribers = new Set<Subscriber>();
+  private idleTimer?: NodeJS.Timeout;
+  position: CameraPosition = 'front';
+  lastError: VisionReply['error'] | null = null;
+  /** Camera frames the hand model has looked at (for the self-check and the CI). */
+  frames = 0;
+  onScene?: (summary: SceneSummary, imageDataURL: string | null) => void;
+  onHands?: (hands: VisionHands['hands'], time: number) => void;
+
+  constructor(private readonly desk: DesktopWindows) {
+    ipcMain.on(IPC.visionReply, (e, r: VisionReply) => {
+      if (!this.win || this.win.isDestroyed() || e.sender !== this.win.webContents) return;
+      if (r.id === 0) { this.resolveReady?.(); return; }
+      this.waiting.get(r.id)?.(r);
+      this.waiting.delete(r.id);
+    });
+    ipcMain.on(IPC.visionHands, (e, h: VisionHands) => {
+      if (!this.win || this.win.isDestroyed() || e.sender !== this.win.webContents) return;
+      this.frames++;
+      if (this.subscribers.has('hands')) this.onHands?.(h.hands, h.time);
+    });
+  }
+
+  /** The camera is open for someone. */
+  get active(): boolean { return this.subscribers.size > 0; }
+
+  private ensurePage(): Promise<void> {
+    clearTimeout(this.idleTimer);
+    if (this.win && !this.win.isDestroyed() && this.pageReady) return this.pageReady;
+    const { preload, page, webPreferences } = this.desk.pageOptions;
+    const w = new BrowserWindow({
+      show: false, width: 320, height: 240, frame: false, skipTaskbar: true, focusable: false, title: 'Kyora camera',
+      webPreferences: { ...webPreferences, preload },
+    });
+    w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    w.webContents.on('will-navigate', (e) => e.preventDefault());
+    w.webContents.on('console-message', (e) => {
+      const line = (e as unknown as { message?: string }).message;
+      if (line && /hand model|camera|error/i.test(line)) Log.vision.info(`Camera page: ${line}`);
+    });
+    const ready = new Promise<void>((resolve) => { this.resolveReady = resolve; });
+    this.pageReady = ready;
+    const gone = () => {
+      if (this.win !== w) return;
+      this.win = undefined;
+      this.pageReady = undefined;
+      for (const [id, answer] of this.waiting) answer({ id, ok: false, error: 'failed', message: 'the camera page closed' });
+      this.waiting.clear();
+    };
+    w.on('closed', gone);
+    w.webContents.on('render-process-gone', (_e, details) => {
+      Log.vision.error(`Camera page stopped (${details.reason}); the camera closes`);
+      const had = [...this.subscribers];
+      gone();
+      if (!w.isDestroyed()) w.destroy();
+      // Hand tracking keeps going on a fresh page.
+      if (had.length) void this.request({ op: 'open', position: this.position, hands: this.subscribers.has('hands') });
+    });
+    void w.loadFile(page, { query: { view: 'vision' } });
+    this.win = w;
+    return ready;
+  }
+
+  private async request(control: Control, timeoutMs = 30_000): Promise<VisionReply> {
+    const id = this.nextID++;
+    try {
+      await withTimeout(this.ensurePage(), 30_000);
+    } catch {
+      return { id, ok: false, error: 'failed', message: 'the camera page did not start' };
+    }
+    const w = this.win;
+    if (!w || w.isDestroyed()) return { id, ok: false, error: 'failed', message: 'the camera page closed' };
+    return new Promise<VisionReply>((resolve) => {
+      const timer = setTimeout(() => {
+        if (this.waiting.delete(id)) resolve({ id, ok: false, error: 'failed', message: 'the camera did not answer' });
+      }, timeoutMs);
+      this.waiting.set(id, (r) => { clearTimeout(timer); resolve(r); });
+      w.webContents.send(IPC.visionControl, { ...control, id } as VisionControl);
+    });
+  }
+
+  async subscribe(name: Subscriber, position?: CameraPosition): Promise<boolean> {
+    if (position && !this.subscribers.size) this.position = position;
+    const before = new Set(this.subscribers);
+    this.subscribers.add(name);
+    // The first start loads the hand model (and the camera) — allow it a minute.
+    const r = await this.request({ op: 'open', position: this.position, hands: this.subscribers.has('hands') }, 60_000);
+    if (!r.ok) {
+      this.subscribers = before;
+      this.lastError = r.error ?? 'failed';
+      Log.vision.error(`Camera for ${name}: ${r.error}${r.message ? ` (${r.message})` : ''}`);
+      if (!this.subscribers.size) { void this.request({ op: 'close' }); this.closeLater(); }
+      return false;
+    }
+    this.lastError = null;
+    if (!before.size) Log.vision.info(`Camera open (${this.position}: ${r.camera ?? 'camera'}) for ${name}`);
+    return true;
+  }
+
+  unsubscribe(name: Subscriber) {
+    if (!this.subscribers.delete(name)) return;
+    if (!this.subscribers.size) {
+      void this.request({ op: 'close' });
+      Log.vision.info('Camera closed');
+      this.closeLater();
+    } else if (name === 'hands') {
+      void this.request({ op: 'hands', on: false });
+    }
+  }
+
+  /** The hidden page goes away after two minutes without the camera (its memory with it). */
+  private closeLater() {
+    clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => {
+      if (this.subscribers.size || !this.win || this.win.isDestroyed()) return;
+      this.win.destroy();
+    }, 120_000);
+  }
+
+  async use(position: CameraPosition): Promise<boolean> {
+    if (!this.subscribers.size) { this.position = position; return true; }
+    if (position === this.position) return true;
+    const r = await this.request({ op: 'open', position, hands: this.subscribers.has('hands') });
+    if (r.ok) { this.position = position; return true; }
+    Log.vision.error(`Camera: no ${position} camera (${r.error}${r.message ? `, ${r.message}` : ''})`);
+    // The camera that was open stays open.
+    await this.request({ op: 'open', position: this.position, hands: this.subscribers.has('hands') });
+    return false;
+  }
+
+  /** The scene analysis comes with the camera window (live vision). */
+  async next(_timeoutSeconds: number): Promise<SceneSummary | null> { return null; }
+
+  async jpegOfLatest(): Promise<Buffer | null> {
+    if (!this.subscribers.size) return null;
+    const r = await this.request({ op: 'jpeg' }, 5_000);
+    const m = r.ok && r.jpeg ? /^data:image\/jpeg;base64,(.+)$/.exec(r.jpeg) : null;
+    return m ? Buffer.from(m[1], 'base64') : null;
+  }
+
+  close() {
+    clearTimeout(this.idleTimer);
+    this.subscribers.clear();
+    if (this.win && !this.win.isDestroyed()) this.win.destroy();
+  }
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('timeout')), ms);
+    p.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+  });
+}

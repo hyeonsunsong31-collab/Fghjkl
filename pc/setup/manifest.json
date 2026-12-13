@@ -51,6 +51,10 @@
     "kokoro": {
       "label": "Kokoro-82M voice · 4 British voices",
       "labelKo": "Kokoro-82M 음성 · 영국 목소리 4종"
+    },
+    "vision": {
+      "label": "MediaPipe hand tracking",
+      "labelKo": "MediaPipe 손 인식"
     }
   },
   "items": [
@@ -376,6 +380,19 @@
       "expect": "ffmpeg.exe",
       "inside": "ffmpeg-9.1-essentials_build/bin",
       "dest": "bin/ffmpeg"
+    },
+    {
+      "id": "mediapipe-hands",
+      "row": "vision",
+      "when": "always",
+      "label": "Hand landmarker",
+      "labelKo": "손 인식 모델",
+      "urls": [
+        "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
+      ],
+      "size": 7819105,
+      "sha256": "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1",
+      "dest": "models/mediapipe/hand_landmarker.task"
     }
   ]
 }
