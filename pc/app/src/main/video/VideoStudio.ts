@@ -212,7 +212,12 @@ export class VideoStudio {
     const time = this.estimatePhrase;
     let source = '';
     if (p.source === 'internet') source = ko ? ' 무료 공개 사진을 찾아 쓰고, 출처는 끝에 표시하겠습니다.' : " I'll use free public photographs and credit them at the end.";
-    else if (p.source === 'generated') source = ko ? ' 그림은 기기에서 직접 생성하겠습니다.' : ' The pictures will be generated on the device.';
+    else if (p.source === 'generated') {
+      // The iPad's Image Playground made the pictures; without an image model here the video is animated, and Kyora says so.
+      source = this.deps?.images?.available
+        ? (ko ? ' 그림은 기기에서 직접 생성하겠습니다.' : ' The pictures will be generated on the device.')
+        : (ko ? ' 이 PC에는 아직 그림 생성 모델이 없어 애니메이션으로 만들겠습니다.' : " There's no image model on this PC yet, so I'll animate it instead.");
+    }
     if (refining) {
       return ko ? `말씀하신 대로 바꿔서 ${style} 영상 ${seconds}초 분량으로 다시 만들겠습니다.${source} ${time}`
         : `Very good, sir. I'm remaking it as a ${seconds}-second ${style} video.${source} ${time}`;

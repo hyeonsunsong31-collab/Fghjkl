@@ -57,6 +57,7 @@ export const SelfCheck = {
     items.push(await this.languageModel(c, ko));
     items.push(...await this.vision(c, ko));
     items.push(...this.display(c, ko));
+    items.push(this.videoStudio(c, ko));
     items.push(await this.voices(c, ko));
     items.push(this.storage(c, ko));
     items.push(...this.lastSession(c, ko));
@@ -220,6 +221,15 @@ export const SelfCheck = {
         : `Desktop pinning: fallback mode (${mode}) — this Windows build would not take Kyora behind the icons`));
     }
     return items;
+  },
+
+  /** The video studio needs FFmpeg (a first-boot download) to put the picture and the sound together. */
+  videoStudio(c: JarvisController, ko: boolean): Item {
+    if (!c.video.available) {
+      return item('warning', ko ? '영상 스튜디오: FFmpeg를 아직 내려받지 못했습니다 — 첫 부팅 패널에서 받습니다'
+        : 'Video studio: FFmpeg is not downloaded yet — the first-boot panel fetches it');
+    }
+    return item('ok', ko ? '영상 스튜디오: 사용 가능 (3D는 GPU, 인코딩은 하드웨어 H.264)' : 'Video studio: ready (3D on the GPU, hardware H.264 encoding)');
   },
 
   /** The voices are re-read (and a Kokoro voice that failed to load is loaded again). */

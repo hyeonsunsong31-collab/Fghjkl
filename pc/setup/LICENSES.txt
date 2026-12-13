@@ -9,6 +9,10 @@ Runtime
     (includes Chromium, BSD-style, and Node.js, MIT; their notices are in runtime/electron)
   onnxruntime-node 1.31 .................. MIT — https://github.com/microsoft/onnxruntime
   React 19, three.js, opentype.js ........ MIT — https://react.dev, https://threejs.org, https://opentype.js.org
+  pdf.js 5 ............................... Apache-2.0 — https://mozilla.github.io/pdf.js
+  zxing-wasm (zxing-cpp) ................. MIT / Apache-2.0 — https://github.com/Sec-ant/zxing-wasm
+  mp4-muxer, qrcode ...................... MIT — https://github.com/Vanilagy/mp4-muxer, https://github.com/soldair/node-qrcode
+  Lucide icons ........................... ISC — https://lucide.dev
   MediaPipe Tasks Vision 1.4 (and its WebAssembly runtime)
                                            Apache-2.0 — https://github.com/google-ai-edge/mediapipe
   Swift runtime libraries (core/*.dll) ... Apache-2.0 with Runtime Library Exception — https://swift.org
@@ -28,6 +32,14 @@ Models
   misaki pronunciation dictionaries ...... Apache-2.0 — https://github.com/hexgrad/misaki
   graphemes_to_phonemes_en_us ............ https://huggingface.co/PeterReid/graphemes_to_phonemes_en_us
   MediaPipe hand landmarker .............. Apache-2.0 — https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker
+  MediaPipe EfficientDet-Lite2, EfficientNet-Lite2, BlazeFace, face landmarker
+                                           Apache-2.0 — https://ai.google.dev/edge/mediapipe
+  PaddleOCR PP-OCRv5 (detection, Korean recognition)
+                                           Apache-2.0 — https://github.com/PaddlePaddle/PaddleOCR
+
+Photographs in photo videos
+  Found in the open archives (Wikimedia Commons, Openverse, NASA, Internet Archive) only under licences
+  that allow reuse; each video names its pictures, authors and licences in its end credits and note.
 
 Fonts (bundled in the app)
   JetBrains Mono, Nunito, M PLUS Rounded 1c, Pretendard, D2Coding — SIL Open Font License 1.1
