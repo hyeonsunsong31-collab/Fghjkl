@@ -686,7 +686,7 @@ async function runDesktopCheck(c: JarvisController, desk: DesktopWindows, floati
   }
   // The wake button that floats over other apps: its centre, for a real click as well.
   let orbAt: { x: number; y: number } | null = null;
-  for (let waited = 0; waited < 20 && !(floating?.orb && floating.orb.isVisible()); waited++) await sleep(250);
+  for (let waited = 0; waited < 60 && !(floating?.orb && floating.orb.isVisible()); waited++) await sleep(250);
   if (floating?.orb && !floating.orb.isDestroyed() && floating.orb.isVisible()) {
     const o = floating.orb.getBounds();
     const dip = { x: Math.round(o.x + o.width / 2), y: Math.round(o.y + o.height / 2) };

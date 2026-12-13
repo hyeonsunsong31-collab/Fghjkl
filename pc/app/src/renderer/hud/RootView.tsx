@@ -2,7 +2,7 @@
 // status bar, the core with the waveform or the wake hint, and the chat with the turn cards; the
 // mini player and the presence tile at the bottom right; side panels on the left; the emergency
 // wake button above it all. Laid out in the screen's work area (the taskbar never covers it).
-import { useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import type { HudLayout, ProbeState } from '../../shared/ipc';
 import { act, useKyora, useKyoraShallow } from '../store';
 import { HexBackdrop, LiveArcCore, LiveWaveform, PresenceTile, Scanlines } from './Animated';
@@ -20,9 +20,11 @@ import { BrowserPanel } from '../panels/BrowserPanel';
 import { InputCheck } from '../panels/InputCheck';
 import { KeyboardRouter, useKeyboard } from '../keyboard/KeyboardRouter';
 import { KyoraKeyboard, keyboardHeight } from '../keyboard/KyoraKeyboard';
-import { SpaceBoundary, SpaceView } from '../space/SpaceView';
 import { StatusBar } from './StatusBar';
 import { TurnCards } from './TurnCards';
+
+/** The 3D space as the HUD's background (three.js loads only when it is first shown). */
+const PinnedSpace = lazy(() => import('../space/SpaceView').then((m) => ({ default: m.PinnedSpace })));
 
 function useHudLayout(): HudLayout {
   const [layout, setLayout] = useState<HudLayout>({ insets: { top: 0, right: 0, bottom: 0, left: 0 } });
@@ -163,7 +165,7 @@ export function RootView() {
 
   return (
     <div className="hud-root">
-      {s.spaceInHud ? <SpaceBoundary><SpaceView mode="pinned" showDeck={wide} /></SpaceBoundary> : <HexBackdrop />}
+      {s.spaceInHud ? <Suspense fallback={null}><PinnedSpace showDeck={wide} /></Suspense> : <HexBackdrop />}
       <Scanlines />
       {ownKeyboard > 0 && (
         <div className="keyboard-enter" style={{ position: 'absolute', left: insets.left, right: insets.right, bottom: insets.bottom + 4, display: 'flex', justifyContent: 'center', padding: '0 6px', zIndex: 8 }}>

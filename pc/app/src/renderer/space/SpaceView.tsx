@@ -198,3 +198,8 @@ export class SpaceBoundary extends Component<{ children: ReactNode }, { failed: 
 export function ProjectionPage() {
   return <SpaceBoundary><SpaceView mode="overlay" showDeck /></SpaceBoundary>;
 }
+
+/** Pinned to the desktop: the space as the background of the HUD, under its status bar and chat. */
+export function PinnedSpace({ showDeck }: { showDeck: boolean }) {
+  return <SpaceBoundary><SpaceView mode="pinned" showDeck={showDeck} /></SpaceBoundary>;
+}
