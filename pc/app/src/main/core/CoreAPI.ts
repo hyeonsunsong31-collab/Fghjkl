@@ -193,6 +193,8 @@ export class CoreAPI {
   constructor(readonly core: KyoraCore) {}
 
   call<T = any>(method: string, params: unknown = {}): Promise<T> { return this.core.call<T>(method, params); }
+  /** Answer a reverse call from the core (host.*). */
+  handle(method: string, fn: Parameters<KyoraCore['handle']>[1]) { this.core.handle(method, fn); }
 
   // Language ------------------------------------------------------------------------------------
   setKnownApps(names: string[]) { return this.call('grammar.setKnownApps', { names }); }

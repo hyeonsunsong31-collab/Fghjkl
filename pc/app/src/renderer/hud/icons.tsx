@@ -7,7 +7,7 @@ import {
   RefreshCw, Square, Sun, Trash2, Turtle, Type, Undo2, Redo2, UserRound, Zap, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleDashed, CircleHelp, ClipboardPaste, Copy,
   Ear, Eye, EyeOff, File, FilePlus, Film, Globe, Hammer, History, Hourglass, Images, Keyboard, Lightbulb, ListChecks,
   MessageSquareText, Mic, MicOff, Monitor, MonitorX, Moon, Music, Paperclip, Pause, Play, Power, RotateCw, Settings, Share,
-  SkipForward, Sparkles, SquareArrowOutUpRight, Stethoscope, Timer, TriangleAlert, Volume2, VolumeX, X, SwitchCamera, ImagePlus, type LucideIcon,
+  SkipForward, Sparkles, SquareArrowOutUpRight, Stethoscope, Timer, TriangleAlert, Volume2, VolumeX, X, SwitchCamera, ImagePlus, Plus, Send, Download, Package, Clock, Code, Archive, Gamepad2, type LucideIcon,
 } from 'lucide-react';
 
 type Weight = 'regular' | 'medium' | 'semibold' | 'bold';
@@ -36,6 +36,19 @@ const OUTLINE: Record<string, { icon: LucideIcon; fill?: boolean }> = {
   'timer': { icon: Timer },
   'list.bullet.rectangle.portrait.fill': { icon: ListChecks },
   'arrow.triangle.2.circlepath.camera': { icon: SwitchCamera },
+  // The studio.
+  'hammer': { icon: Hammer },
+  'plus': { icon: Plus },
+  'paperplane.fill': { icon: Send, fill: true },
+  'square.and.arrow.down': { icon: Download },
+  'shippingbox': { icon: Package },
+  'clock': { icon: Clock },
+  'gearshape.2': { icon: Cog },
+  'chevron.left.forwardslash.chevron.right': { icon: Code },
+  'photo': { icon: Image },
+  'archivebox': { icon: Archive },
+  'gamecontroller': { icon: Gamepad2 },
+  'doc': { icon: File },
   'photo.badge.plus': { icon: ImagePlus },
   'stop.fill': { icon: Square, fill: true },
   'chevron.up': { icon: ChevronUp },

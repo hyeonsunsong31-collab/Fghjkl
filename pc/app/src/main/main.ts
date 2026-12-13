@@ -47,6 +47,9 @@ import { WebAgent } from './tools/WebAgent';
 import { MusicService } from './tools/MusicService';
 import { PersonalDataTools } from './tools/PersonalDataTools';
 import { StudioController } from './studio/StudioController';
+import { CodeAgent } from './studio/CodeAgent';
+import { CodingStats } from './studio/CodingStats';
+import { serveStudio } from './studio/studioIPC';
 import { VideoStudio } from './video/VideoStudio';
 import { JarvisController } from './agent/JarvisController';
 import { ToolRegistry } from './tools/ToolRegistry';
@@ -203,7 +206,7 @@ async function start() {
     localLLM, deepThink, fallback,
     scene: new SceneController(api, records), hands: new HandTrackingService(), vision, screenShare,
     web: new WebAgent(records), music: new MusicService(api, records), personal: new PersonalDataTools(records),
-    studio: new StudioController(), video: new VideoStudio(), performance: profile,
+    studio: new StudioController(api, new CodeAgent(() => (runtime.llama.ready ? runtime.llama : null))), video: new VideoStudio(), performance: profile,
   });
   const c = controller;
   c.runtime = runtime;
@@ -237,9 +240,12 @@ async function start() {
   ipcMain.handle(IPC.state, () => c.snapshot());
   ipcMain.handle(IPC.act, (_e, request: { name: ActionName; args: unknown[] }) => act(c, request.name, request.args ?? []));
   let floating: FloatingWindows | undefined;
+  // Kyora's vibe-coding stats, measured with this PC's language model (Settings › coding).
+  const codingStats = new CodingStats(api, () => (runtime.llama.ready ? runtime.llama : null),
+    () => (runtime.llmModel ? path.basename(runtime.llmModel).replace(/\.gguf$/i, '') : 'local model'));
   serveSettings({
     c, runtime, kokoro, systemVoice, idle: () => !c.busy && (c.phase === 'listening' || c.phase === 'asleep'),
-    onPip: (on) => floating?.setPip(on),
+    onPip: (on) => floating?.setPip(on), coding: codingStats,
   });
   const inputCheck = serveInputCheck(c, runtime, api);
   serveKeyboard(api);
@@ -269,10 +275,11 @@ async function start() {
   });
   desktop = desk;
   // Automated UI tests (scripts/capture.mjs) drive the controller from the main process.
-  if (process.env.KYORA_TEST_HOOKS === '1') (globalThis as any).__kyora = { c, desk, records, api, get camera() { return cameraHub; }, get analyzer() { return sceneAnalyzer; } };
+  if (process.env.KYORA_TEST_HOOKS === '1') (globalThis as any).__kyora = { c, desk, records, api, coding: codingStats, get camera() { return cameraHub; }, get analyzer() { return sceneAnalyzer; } };
   await desk.createHud();
   if (!smoke && !talkCheck) installShell(c, desk);
   serveBrowser(c, desk);
+  serveStudio(c, desk);
   // The 3D space: floating above other apps, or pinned in the desktop's HUD.
   c.spacePinned = c.records.setting('spacePinned') === '1';
   projection = new ProjectionHost(c, desk, api);
@@ -824,7 +831,27 @@ async function runDesktopCheck(c: JarvisController, desk: DesktopWindows, floati
     await sleep(2500);
     space.closed = !c.spaceShown;
   } catch (e: any) { space.error = e?.message ?? String(e); }
-  console.log(JSON.stringify({ desktop: desk.mode, verified: desk.verified, clicked, orbClicked, space, orbState }));
+  // The studio on Windows: a snake game from the tested templates, checked in a hidden page, served to the network.
+  let studio: Record<string, unknown> = {};
+  if (process.env.KYORA_STUDIO_CHECK === '1') {
+    const began = Date.now();
+    try {
+      c.studio.request('make a snake game', false);
+      let r: any = null;
+      while (Date.now() - began < 90_000) {
+        await sleep(1000);
+        r = c.studio.active?.requests?.[0];
+        if (r && (r.status === 'done' || r.status === 'failed')) break;
+      }
+      studio = {
+        status: r?.status ?? 'none', checks: r?.checks?.length ?? 0, failed: (r?.checks ?? []).filter((x: string) => x.startsWith('✗')),
+        link: !!c.studio.shareLink, seconds: Math.round((Date.now() - began) / 100) / 10,
+      };
+      const out = await c.studio.run('ls /');
+      studio.shell = out?.status === 0 && /index\.html/.test(out.combined);
+    } catch (e: any) { studio.error = e?.message ?? String(e); }
+  }
+  console.log(JSON.stringify({ desktop: desk.mode, verified: desk.verified, clicked, orbClicked, space, orbState, studio }));
   // Leaving on purpose: closing the HUD now is not Explorer taking it away.
   desk.quitting = true;
   await flushLogs().catch(() => undefined);

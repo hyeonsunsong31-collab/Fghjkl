@@ -144,9 +144,20 @@ export class FloatingWindows {
     }
     w.webContents.on('did-fail-load', (_e, code, description) => Log.app.error(`Floating ${kind}: the page did not load (${code} ${description})`));
     const zoom = this.desk.scale;
-    void w.loadFile(page, { query: { view: kind } })
-      .catch((e) => Log.app.error(`Floating ${kind}: ${e?.message ?? e}`))
-      .then(() => { if (!w.isDestroyed()) w.webContents.setZoomFactor(zoom); this.update(); });
+    const load = (attempt: number) => {
+      // A page that has not finished loading in 10 s is loaded again (a hidden window's first load
+      // can stall on some Windows builds; the window shows meanwhile, transparent until it paints).
+      const watchdog = setTimeout(() => {
+        if (w.isDestroyed() || !w.webContents.isLoading() || attempt >= 3) return;
+        Log.app.warn(`Floating ${kind}: the page is still loading after 10 s; loading it again`);
+        w.webContents.stop();
+        load(attempt + 1);
+      }, 10_000);
+      void w.loadFile(page, { query: { view: kind } })
+        .catch((e) => Log.app.error(`Floating ${kind}: ${e?.message ?? e}`))
+        .then(() => { clearTimeout(watchdog); if (!w.isDestroyed()) w.webContents.setZoomFactor(zoom); this.update(); });
+    };
+    load(1);
     w.on('closed', () => { if (kind === 'orb') this.orb = undefined; else this.tile = undefined; });
     return w;
   }
@@ -166,8 +177,9 @@ export class FloatingWindows {
     const pip = this.c.records.setting('pipEnabled') !== '0';
     const wantTile = pip && awake && !resting && !this.tileDismissed && this.c.desktopMode !== 'focus';
     if (wantTile && (!this.tile || this.tile.isDestroyed())) this.tile = this.make('tile', tileBounds(wa, k, this.savedTilePosition()));
+    // Shown at once, loaded or not: the windows are transparent until their page paints.
     const show = (w: BrowserWindow | undefined, on: boolean) => {
-      if (!w || w.isDestroyed() || w.webContents.isLoading()) return;
+      if (!w || w.isDestroyed()) return;
       if (on && !w.isVisible()) w.showInactive();
       else if (!on && w.isVisible()) w.hide();
     };

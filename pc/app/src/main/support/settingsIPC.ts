@@ -4,6 +4,7 @@
 // with Windows, the smaller model, deep thinking, restarting the microphone, and the Windows settings
 // pages for the microphone, the camera and the voices.
 import { ipcMain, shell } from 'electron';
+import type { CodingStats } from '../studio/CodingStats';
 import fs from 'node:fs';
 import path from 'node:path';
 import { IPC, type CodingRun, type SettingsInfo, type SettingsRequest } from '../../shared/ipc';
@@ -45,6 +46,8 @@ export interface SettingsDeps {
   onPip?: (on: boolean) => void;
   /** The idle step of the runtime's reload (the model changes between turns). */
   idle: () => boolean;
+  /** The coding benchmark on this PC's model (CodingStats). */
+  coding?: CodingStats;
 }
 
 /** The floating hologram is on unless it was switched off (PresenceManager.pipEnabled). */
@@ -78,7 +81,8 @@ export function serveSettings(d: SettingsDeps) {
       deepThinkInstalled: c.deepThink.installed,
       deepThinkStatus: c.deepThink.statusText,
       coding,
-      codingMessage,
+      codingMessage: d.coding?.message || codingMessage,
+      codingProgress: d.coding?.running ? { done: d.coding.done, total: d.coding.total } : null,
     };
   };
 
@@ -124,8 +128,9 @@ export function serveSettings(d: SettingsDeps) {
         }
         break;
       case 'measureCoding':
-        // The benchmark runs the studio's coding agent, which arrives with the studio.
-        codingMessage = ko ? '코딩 측정은 스튜디오와 함께 제공됩니다 (다음 업데이트).' : 'Coding measurement arrives with the studio (next update).';
+        // The 24 tasks on this PC's model, in the background (the settings panel shows the progress).
+        if (d.coding) void d.coding.measure(ko);
+        else codingMessage = ko ? '코딩 측정을 시작할 수 없습니다.' : 'The coding measurement cannot start.';
         break;
       case 'open': {
         const page = r.target === 'camera' ? 'ms-settings:privacy-webcam' : r.target === 'voices' ? 'ms-settings:speech' : 'ms-settings:privacy-microphone';

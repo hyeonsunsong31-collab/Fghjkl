@@ -199,6 +199,7 @@ jobs:
           }
           $env:KYORA_HANDS_CHECK = '1'
           $env:KYORA_VISION_CHECK = '1'
+          $env:KYORA_STUDIO_CHECK = '1'
           Get-Process explorer -ErrorAction SilentlyContinue | Format-Table Id, SessionId, StartTime -AutoSize | Out-String | Write-Host
           # The runner's own console window sits over the middle of the screen: show the bare desktop,
           # as after signing in (the shell's "minimise all", then any window it left).
@@ -279,7 +280,7 @@ jobs:
               Write-Host "Clicked the floating wake button at $($orb[0]), $($orb[1])"
             }
           }
-          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw 'Kyora did not finish the desktop check' }
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); throw 'Kyora did not finish the desktop check' }
           $text = Get-Content $out -Raw
           Write-Host $text
           Write-Host '--- log (last lines) ---'
@@ -291,6 +292,7 @@ jobs:
           if ($text -notmatch '"space":\{"shown":true,"window":true') { Write-Host '::warning::The 3D projection did not float above the desktop' }
           if ($text -notmatch '"hands":\{"running":true,"frames":([1-9]\d*)') { Write-Host '::warning::Hand tracking did not run on the fake camera' }
           if ($text -notmatch '"vision":\{[^}]*"kyora":true') { Write-Host '::warning::Vision did not read Kyora''s own screen' }
+          if ($text -notmatch '"studio":\{"status":"done"') { Write-Host '::warning::The studio did not build its snake game' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

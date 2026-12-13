@@ -102,3 +102,6 @@ input::placeholder { color: rgba(255, 255, 255, 0.35); }
 /* The Kyora keyboard comes up from the bottom (.transition(.move(edge: .bottom).combined(with: .opacity))). */
 @keyframes keyboard-enter { from { transform: translateY(30px); opacity: 0; } to { transform: none; opacity: 1; } }
 .keyboard-enter { animation: keyboard-enter .2s ease-out; }
+
+/* ProgressView().controlSize(.small): a turning ring. */
+@keyframes holo-spin { to { transform: rotate(360deg); } }

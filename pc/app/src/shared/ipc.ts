@@ -84,6 +84,12 @@ export const IPC = {
   visionScene: 'vision:scene',
   /** the camera's page → main: where the nearest face looks, while the "look at me" cue runs (VisionAttention). */
   visionAttention: 'vision:attention',
+  /** HUD → main (invoke): the studio panel's actions (StudioRequest); answers the StudioView. */
+  studio: 'studio:act',
+  /** main → HUD: the studio changed (StudioView). */
+  studioState: 'studio:state',
+  /** HUD → main: where the studio's preview shows (window CSS px), or null when it does not. */
+  studioPreviewRect: 'studio:preview-rect',
   /** floating window → main: the pointer is over its button (it takes clicks) or not (they pass through). */
   floatHit: 'float:hit',
   /** floating window → main: it is being dragged ({ phase, dx, dy } from where the drag began). */
@@ -143,6 +149,8 @@ export interface SettingsInfo {
   /** The last coding benchmark measured on this PC, if any. */
   coding: CodingRun | null;
   codingMessage: string;
+  /** A measurement running now: tasks done of the total. */
+  codingProgress: { done: number; total: number } | null;
 }
 
 /** The brain panel's cloud (brain.cloud): positions x, y, z per point, each point's system. */
@@ -238,6 +246,43 @@ export type SpaceReport =
 /** The browser panel (BrowserPanel): the agent's page. */
 export interface BrowserState { url: string; title: string; loading: boolean; progress: number }
 export type BrowserRequest = { op: 'state' } | { op: 'go'; text: string } | { op: 'back' } | { op: 'forward' } | { op: 'reload' };
+
+/** The studio panel (StudioPanel.swift): workspace slots, requests, the terminal, files and the preview. */
+export interface StudioView {
+  workspaces: { id: string; name: string; pending: number }[];
+  activeID: string | null;
+  product: { title: string; kind: string; version: number } | null;
+  requests: { id: string; text: string; status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'; summary: string | null; checks: string[] }[];
+  lines: { id: number; text: string; kind: 'input' | 'output' | 'error' | 'info' }[];
+  files: string[];
+  busy: boolean;
+  /** The web product in the preview tab (its file name), and how many times it was (re)loaded. */
+  preview: string | null;
+  previewReload: number;
+  /** A link for devices on the same Wi-Fi, and its QR code (PNG data URL). */
+  shareLink: string | null;
+  shareQR: string | null;
+  delivery: string | null;
+  agentAvailable: boolean;
+}
+export type StudioRequest =
+  | { op: 'state' }
+  | { op: 'request'; text: string }
+  | { op: 'run'; line: string }
+  | { op: 'select'; id: string }
+  | { op: 'new' }
+  | { op: 'rename'; id: string; name: string }
+  | { op: 'delete'; id: string }
+  | { op: 'deliver'; format: 'zip' | 'exe' | 'app' | 'html' | 'sh' }
+  /** Pick a file to bring into the workspace (the system's open dialog). */
+  | { op: 'import' }
+  /** Show the delivered file in the Explorer (to save or send it). */
+  | { op: 'reveal' }
+  | { op: 'reloadPreview' }
+  | { op: 'copyLink' }
+  | { op: 'openLink' }
+  /** A file in the files tab: a page opens in the preview, anything else is described in the terminal. */
+  | { op: 'openFile'; path: string };
 
 /** The camera's page (a hidden window that owns the webcam and runs the hand model on the GPU). */
 export type VisionControl =
@@ -393,6 +438,10 @@ export interface KyoraBridge {
     act(act: SpaceAct): Promise<unknown>;
     report(report: SpaceReport): void;
   };
+  /** The studio panel. */
+  studio(request: StudioRequest): Promise<StudioView>;
+  studioPreviewRect(rect: { x: number; y: number; width: number; height: number } | null): void;
+  onStudioState(listener: (view: StudioView) => void): () => void;
   /** The camera's page. */
   vision: {
     onControl(listener: (control: VisionControl) => void): () => void;

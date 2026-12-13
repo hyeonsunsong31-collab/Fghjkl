@@ -38,6 +38,9 @@ const bridge: KyoraBridge = {
     act: (act) => ipcRenderer.invoke(IPC.spaceAct, act),
     report: (report) => ipcRenderer.send(IPC.spaceReport, report),
   },
+  studio: (request) => ipcRenderer.invoke(IPC.studio, request),
+  studioPreviewRect: (rect) => ipcRenderer.send(IPC.studioPreviewRect, rect),
+  onStudioState: (listener) => subscribe(IPC.studioState, listener),
   vision: {
     onControl: (listener) => subscribe(IPC.visionControl, listener),
     reply: (reply) => ipcRenderer.send(IPC.visionReply, reply),
