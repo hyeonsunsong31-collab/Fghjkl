@@ -55,6 +55,7 @@ import { VideoPageHost } from './video/VideoPageHost';
 import { fetchBytes } from './video/VideoMediaFetcher';
 import { serveVideo } from './video/videoIPC';
 import { videoCheck } from './video/videoCheck';
+import { startBackgroundTasks } from './support/BackgroundTasks';
 import { mediaTool } from './platform/Media';
 import { JarvisController } from './agent/JarvisController';
 import { ToolRegistry } from './tools/ToolRegistry';
@@ -301,6 +302,8 @@ async function start() {
   if (process.env.KYORA_TEST_HOOKS === '1') (globalThis as any).__kyora = { c, desk, records, api, coding: codingStats, video, get camera() { return cameraHub; }, get analyzer() { return sceneAnalyzer; } };
   await desk.createHud();
   if (!smoke && !talkCheck) installShell(c, desk);
+  // The brain saved every half hour, and consolidated while the PC rests on mains power.
+  if (!smoke && !desktopCheck) startBackgroundTasks(c);
   serveBrowser(c, desk);
   serveStudio(c, desk);
   deskRef = desk;
