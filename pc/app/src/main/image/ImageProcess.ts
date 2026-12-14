@@ -141,7 +141,8 @@ export class ImageProcess {
     return jpegOf(image.rgba, image.width, image.height);
   }
 
-  /** The batch is done: the model closes (its memory freed) and the language model comes back. */
+  /** The batch is done: the model closes (its memory freed) and the language model comes back — in the
+   *  background, while the video goes on to its sound and frames. */
   async finish() {
     const child = this.child;
     this.child = undefined;
@@ -150,6 +151,6 @@ export class ImageProcess {
     child?.kill();
     const restore = this.restore;
     this.restore = null;
-    if (restore) await restore().catch((e) => Log.tools.warn(`Pictures: the language model did not come back: ${(e as Error).message}`));
+    if (restore) void restore().catch((e) => Log.tools.warn(`Pictures: the language model did not come back: ${(e as Error).message}`));
   }
 }
