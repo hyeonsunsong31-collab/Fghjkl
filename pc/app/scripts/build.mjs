@@ -49,6 +49,15 @@ await esbuild({
   external: ['electron', 'onnxruntime-node'],
 });
 
+// Drawing pictures for the video studio (SD-Turbo), in a utility process (src/main/image/ImageProcess.ts).
+await esbuild({
+  ...common,
+  entryPoints: [path.join(root, 'src/main/image/imageWorker.ts')],
+  outfile: path.join(out, 'imageWorker.cjs'),
+  format: 'cjs',
+  external: ['electron', 'onnxruntime-node'],
+});
+
 await esbuild({
   ...common,
   entryPoints: [path.join(root, 'src/preload/preload.ts')],

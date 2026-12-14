@@ -46,6 +46,16 @@ class DeviceStateImpl {
     });
   }
 
+  /** The NVIDIA card's free memory now, in MiB (null without one): read when a model is about to load. */
+  freeVRAM(): Promise<number | null> {
+    return new Promise((resolve) => {
+      execFile('nvidia-smi', ['--query-gpu=memory.free', '--format=csv,noheader,nounits'], { timeout: 5000, windowsHide: true }, (err, stdout) => {
+        const free = Number(String(stdout).split('\n')[0]?.trim());
+        resolve(!err && Number.isFinite(free) ? free : null);
+      });
+    });
+  }
+
   /** 0 nominal · 1 fair · 2 serious · 3 critical (GPU < 75 / 75–83 / 83–87 / ≥ 87 °C). */
   get thermalState(): number {
     const t = this.gpuTemp;

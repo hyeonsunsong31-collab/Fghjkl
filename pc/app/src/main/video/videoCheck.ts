@@ -71,9 +71,16 @@ export async function videoCheck(c: JarvisController): Promise<Record<string, un
   // Real photographs from the open archives (the runner has internet).
   await c.submit('make a 2 second video of ocean waves with real photos at 480p 24 fps', 'text');
   const photos = await measure(studio, await waitForVideo(studio), 'photographs');
+  const credits = studio.current?.credits.length ?? 0;
+  // Pictures drawn by the PC's picture model (SD-Turbo), when it is there.
+  let illustrations: Record<string, unknown> = { skipped: 'no picture model' };
+  if (studio.view().images.installed) {
+    await c.submit('make a 3 second video of a fox running in a forest with ai generated images at 480p 24 fps', 'text');
+    illustrations = { ...(await measure(studio, await waitForVideo(studio), 'illustrations')), device: studio.view().images.device };
+  }
   return {
-    results, edit: { night, style: edited?.style ?? null, renderer: edited?.renderer ?? null }, photos,
-    credits: studio.current?.credits.length ?? 0, seconds: Math.round((Date.now() - began) / 1000),
+    results, edit: { night, style: edited?.style ?? null, renderer: edited?.renderer ?? null }, photos, illustrations,
+    credits, seconds: Math.round((Date.now() - began) / 1000),
     done: results.filter((r) => 'score' in r).length,
   };
 }

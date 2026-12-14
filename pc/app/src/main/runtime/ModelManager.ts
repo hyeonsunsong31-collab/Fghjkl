@@ -274,6 +274,23 @@ export class ModelManager implements LocalRuntime {
     return this.restart('whisper');
   }
 
+  /**
+   * The language model steps aside for a while, its graphics memory given to another model (the video
+   * studio's pictures); the function returned brings it back. Nothing changes when it runs on the CPU
+   * or is not running.
+   */
+  async yieldGPU(): Promise<() => Promise<void>> {
+    const config = this.llamaConfig;
+    if (!config || !this.llama.ready || this.backend === 'CPU') return async () => {};
+    await this.llama.stop();
+    Log.llm.info('Local runtime: the language model steps aside for the picture model');
+    return async () => {
+      if (this.llama.ready || this.llamaConfig !== config) return;
+      Log.llm.info('Local runtime: the language model comes back');
+      await this.llama.start(config).catch((e) => Log.llm.error(`llama-server: ${e?.message ?? e}`));
+    };
+  }
+
   async stop() {
     await Promise.all([this.llama.stop(), this.whisper.stop()]);
   }

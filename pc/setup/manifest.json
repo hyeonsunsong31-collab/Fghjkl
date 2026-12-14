@@ -59,6 +59,10 @@
     "vision-text": {
       "label": "PP-OCRv5 text reading (Korean · English)",
       "labelKo": "PP-OCRv5 글자 읽기 (한국어·영어)"
+    },
+    "image": {
+      "label": "SD-Turbo pictures for the video studio (Stability AI non-commercial licence)",
+      "labelKo": "영상 스튜디오 그림 생성 SD-Turbo (Stability AI 비상업 라이선스)"
     }
   },
   "items": [
@@ -505,6 +509,62 @@
       "size": 3758596,
       "sha256": "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff",
       "dest": "models/mediapipe/face_landmarker.task"
+    },
+    {
+      "id": "sd-text-encoder",
+      "row": "image",
+      "when": "ondemand",
+      "label": "SD-Turbo text encoder",
+      "labelKo": "SD-Turbo 텍스트 인코더",
+      "urls": [
+        "https://huggingface.co/microsoft/sd-turbo-webnn/resolve/fceebfa9e757b581955a0322710a09f828218fc6/text_encoder/model_layernorm.onnx",
+        "https://hf-mirror.com/microsoft/sd-turbo-webnn/resolve/fceebfa9e757b581955a0322710a09f828218fc6/text_encoder/model_layernorm.onnx"
+      ],
+      "size": 681043453,
+      "sha256": "62c42954cca21763c2e716f6c3eef91bb32bbcda3fb29b1924e58243c8c43a03",
+      "dest": "models/sd-turbo/text_encoder.onnx"
+    },
+    {
+      "id": "sd-unet",
+      "row": "image",
+      "when": "ondemand",
+      "label": "SD-Turbo UNet",
+      "labelKo": "SD-Turbo UNet",
+      "urls": [
+        "https://huggingface.co/microsoft/sd-turbo-webnn/resolve/fceebfa9e757b581955a0322710a09f828218fc6/unet/model_layernorm.onnx",
+        "https://hf-mirror.com/microsoft/sd-turbo-webnn/resolve/fceebfa9e757b581955a0322710a09f828218fc6/unet/model_layernorm.onnx"
+      ],
+      "size": 1732497500,
+      "sha256": "2c1b4f76d8fa3aa0f1e22b34998f539260641b640a93616f4447797faf441479",
+      "dest": "models/sd-turbo/unet.onnx"
+    },
+    {
+      "id": "sd-vae-decoder",
+      "row": "image",
+      "when": "ondemand",
+      "label": "SD-Turbo image decoder",
+      "labelKo": "SD-Turbo 이미지 디코더",
+      "urls": [
+        "https://huggingface.co/microsoft/sd-turbo-webnn/resolve/fceebfa9e757b581955a0322710a09f828218fc6/vae_decoder/model.onnx",
+        "https://hf-mirror.com/microsoft/sd-turbo-webnn/resolve/fceebfa9e757b581955a0322710a09f828218fc6/vae_decoder/model.onnx"
+      ],
+      "size": 99124482,
+      "sha256": "6312d799b27605c6965454565c58f5bd62dbf881c940aeb4115227302c464cf0",
+      "dest": "models/sd-turbo/vae_decoder.onnx"
+    },
+    {
+      "id": "sd-tokenizer",
+      "row": "image",
+      "when": "ondemand",
+      "label": "SD-Turbo tokenizer",
+      "labelKo": "SD-Turbo 토크나이저",
+      "urls": [
+        "https://huggingface.co/microsoft/sd-turbo-webnn/resolve/fceebfa9e757b581955a0322710a09f828218fc6/tokenizer/resolve/main/tokenizer.json",
+        "https://hf-mirror.com/microsoft/sd-turbo-webnn/resolve/fceebfa9e757b581955a0322710a09f828218fc6/tokenizer/resolve/main/tokenizer.json"
+      ],
+      "size": 2224081,
+      "sha256": "72ed5c96db5729294468543e4bc75fce14ca63f58e37300290189ba1c1e52b85",
+      "dest": "models/sd-turbo/tokenizer.json"
     }
   ]
 }

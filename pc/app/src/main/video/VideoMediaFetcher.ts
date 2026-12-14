@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { CoreAPI } from '../core/CoreAPI';
+import { seedOf } from '../image/prompts';
 import { Log } from '../support/log';
 
 /** MediaItem (Core): what the archives answered. */
@@ -144,10 +145,13 @@ export function gerund(verb: string): string {
   return verb + 'ing';
 }
 
-/** An image model on the PC (none yet: illustrations fall back to the animation). */
+/** The PC's image model (SD-Turbo; without it, illustrations fall back to the animation). */
 export interface ImageGenerator {
   readonly available: boolean;
-  generate(prompt: string, width: number, height: number, cancelled: () => boolean): Promise<Uint8Array | null>;
+  /** A picture of a shot's description (encoded), or null. */
+  generate(description: string, seed: number, cancelled: () => boolean): Promise<Uint8Array | null>;
+  /** The batch is over: the model's memory goes back. */
+  finish?(): Promise<void>;
 }
 
 /** One illustration per shot, described from the shot (VideoMediaFetcher.illustrations). */
@@ -155,15 +159,24 @@ export async function illustrations(shots: ShotWords[], generator: ImageGenerato
                                     progress: (f: number) => void, cancelled: () => boolean): Promise<Map<number, ShotPicture>> {
   const result = new Map<number, ShotPicture>();
   if (!generator?.available) return result;
-  for (let index = 0; index < shots.length; index++) {
-    if (cancelled()) break;
-    progress(index / Math.max(shots.length, 1));
-    const shot = shots[index]!;
-    const place = (await deps.core.call<{ value: string }>('video.media.searchWords', { setting: shot.setting, timeOfDay: shot.timeOfDay, subjects: [] })).value;
-    const bytes = await generator.generate(describe(shot, place), 1024, 576, cancelled).catch(() => null);
-    if (!bytes) continue;
-    const size = await deps.decode(index, bytes, 2400);
-    if (size) result.set(index, { width: size.width, height: size.height, item: null, credit: null });
+  try {
+    for (let index = 0; index < shots.length; index++) {
+      if (cancelled()) break;
+      progress(index / Math.max(shots.length, 1));
+      const shot = shots[index]!;
+      const place = (await deps.core.call<{ value: string }>('video.media.searchWords', { setting: shot.setting, timeOfDay: shot.timeOfDay, subjects: [] })).value;
+      const description = describe(shot, place);
+      const bytes = await generator.generate(description, seedOf(`${index}|${description}`), cancelled).catch((e) => {
+        Log.tools.warn(`Video media: picture ${index + 1} failed: ${(e as Error).message}`);
+        return null;
+      });
+      if (!bytes) continue;
+      const size = await deps.decode(index, bytes, 2400);
+      if (size) result.set(index, { width: size.width, height: size.height, item: null, credit: null });
+    }
+  } finally {
+    await generator.finish?.();
   }
+  Log.tools.info(`Video media: ${result.size} of ${shots.length} shots got an illustration`);
   return result;
 }

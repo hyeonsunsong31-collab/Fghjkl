@@ -18,8 +18,9 @@ export interface ManifestItem {
   id: string;
   /** The onboarding row it is counted in (several small files make one row). */
   row: string;
-  /** Which PCs need it: every PC, or only one with an NVIDIA GPU. */
-  when: 'always' | 'nvidia';
+  /** Which PCs need it: every PC, only one with an NVIDIA GPU, or none until asked for (a model the
+   *  user chooses to fetch, such as the video studio's picture model). */
+  when: 'always' | 'nvidia' | 'ondemand';
   label?: string;
   labelKo?: string;
   urls: string[];
@@ -122,6 +123,8 @@ export class FirstBoot {
   private readonly fetch: Fetch;
   private readonly extract: (archive: string, into: string) => Promise<void>;
   private running?: Promise<boolean>;
+  /** An on-demand row being fetched (fetchRow). */
+  private onDemand?: Promise<boolean>;
   private received = new Map<string, number>();
   private itemState = new Map<string, DownloadItem['state']>();
   private itemError = new Map<string, string>();
@@ -140,6 +143,65 @@ export class FirstBoot {
   }
 
   private log(line: string) { this.o.log?.(line); }
+
+  /** Whether every file of an on-demand row is in place. */
+  rowInstalled(row: string): boolean {
+    const items = this.o.manifest.items.filter((i) => i.row === row);
+    return items.length > 0 && items.every((i) => this.installed(i));
+  }
+
+  /** The size of an on-demand row still to fetch (bytes). */
+  rowMissing(row: string): number {
+    return this.o.manifest.items.filter((i) => i.row === row && !this.installed(i)).reduce((s, i) => s + i.size, 0);
+  }
+
+  /**
+   * Fetch the files of one on-demand row (after any first-boot download in progress), each checked
+   * and put in place as the first boot does; `onProgress` hears bytes received of the row's total.
+   */
+  async fetchRow(row: string, onProgress?: (p: { received: number; total: number; state: 'downloading' | 'verifying' | 'done' | 'failed'; error?: string }) => void): Promise<boolean> {
+    // One download at a time: after the first boot's, and after another row's.
+    while (this.running || this.onDemand) await (this.running ?? this.onDemand)!.catch(() => false);
+    const items = this.o.manifest.items.filter((i) => i.row === row && i.when === 'ondemand');
+    const missing = items.filter((i) => !this.installed(i));
+    const total = items.reduce((s, i) => s + i.size, 0);
+    const done = () => items.filter((i) => this.installed(i)).reduce((s, i) => s + i.size, 0);
+    if (!missing.length) { onProgress?.({ received: total, total, state: 'done' }); return true; }
+    const free = (this.o.freeBytes ?? defaultFreeBytes)(this.o.root);
+    const need = missing.reduce((s, i) => s + i.size - Math.max(0, fileSize(this.partFile(i))), 0);
+    if (free !== null && free < need * 1.1 + 512e6) {
+      const error = `Not enough disk space: ${(need / 1e9).toFixed(1)} GB needed, ${(free / 1e9).toFixed(1)} GB free`;
+      onProgress?.({ received: done(), total, state: 'failed', error });
+      return false;
+    }
+    fs.mkdirSync(this.downloads, { recursive: true });
+    const report = (state: 'downloading' | 'verifying') => {
+      const received = done() + missing.filter((i) => !this.installed(i)).reduce((s, i) => s + Math.min(i.size, this.received.get(i.id) ?? 0), 0);
+      onProgress?.({ received, total, state });
+    };
+    const ticker = setInterval(() => report('downloading'), 500);
+    const run = (async () => {
+      try {
+        for (const item of missing) {
+          this.received.set(item.id, Math.max(0, fileSize(this.partFile(item))));
+          await this.fetchItem(item);
+          this.received.set(item.id, item.size);
+          report('verifying');
+          try { await this.o.onInstalled?.(item); } catch (e: any) { this.log(`after ${item.id}: ${e?.message ?? e}`); }
+        }
+        onProgress?.({ received: total, total, state: 'done' });
+        return true;
+      } catch (e: any) {
+        this.log(`${row} failed: ${e?.message ?? e}`);
+        onProgress?.({ received: done(), total, state: 'failed', error: String(e?.message ?? e) });
+        return false;
+      } finally {
+        clearInterval(ticker);
+      }
+    })();
+    this.onDemand = run;
+    try { return await run; } finally { if (this.onDemand === run) this.onDemand = undefined; }
+  }
 
   private async hasNvidia(): Promise<boolean> {
     this.nvidiaGPU ??= await this.o.nvidia().catch(() => false);
@@ -174,7 +236,11 @@ export class FirstBoot {
 
   /** Download everything still needed. Resolves true when all of it is in place. */
   run(): Promise<boolean> {
-    this.running ??= this.runOnce().finally(() => { this.running = undefined; });
+    // After an on-demand row being fetched (one download at a time).
+    this.running ??= (async () => {
+      while (this.onDemand) await this.onDemand.catch(() => false);
+      return this.runOnce();
+    })().finally(() => { this.running = undefined; });
     return this.running;
   }
 

@@ -76,6 +76,18 @@ export interface VideoView {
   note: string;
   /** Whether making videos works on this PC (FFmpeg and the core are there). */
   available: boolean;
+  /** The picture model for generated art (SD-Turbo, fetched when asked for). */
+  images: VideoImageModel;
+}
+
+export interface VideoImageModel {
+  installed: boolean;
+  downloading: boolean;
+  received: number;
+  total: number;
+  error: string | null;
+  /** Where it draws once open ('GPU' / 'CPU'), or null before the first picture. */
+  device: string | null;
 }
 
 export type VideoAction =
@@ -86,7 +98,8 @@ export type VideoAction =
   | { kind: 'select'; id: string }
   | { kind: 'delete'; id: string }
   | { kind: 'save'; id: string }
-  | { kind: 'reveal'; id: string };
+  | { kind: 'reveal'; id: string }
+  | { kind: 'downloadImages' };
 
 // The render page -------------------------------------------------------------------------------------
 

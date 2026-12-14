@@ -195,6 +195,30 @@
       "label": "Text reader characters", "labelKo": "글자 인식 문자표",
       "hf": { "repo": "PaddlePaddle/korean_PP-OCRv5_mobile_rec_onnx", "rev": "5c6f574b8e2230adf4287b33e736d71b9fabd28e", "path": "inference.yml" },
       "dest": "models/ocr/korean_PP-OCRv5_mobile_rec.yml"
+    },
+    {
+      "id": "sd-text-encoder", "row": "image", "when": "ondemand",
+      "label": "SD-Turbo text encoder", "labelKo": "SD-Turbo 텍스트 인코더",
+      "hf": { "repo": "microsoft/sd-turbo-webnn", "rev": "fceebfa9e757b581955a0322710a09f828218fc6", "path": "text_encoder/model_layernorm.onnx" },
+      "dest": "models/sd-turbo/text_encoder.onnx"
+    },
+    {
+      "id": "sd-unet", "row": "image", "when": "ondemand",
+      "label": "SD-Turbo UNet", "labelKo": "SD-Turbo UNet",
+      "hf": { "repo": "microsoft/sd-turbo-webnn", "rev": "fceebfa9e757b581955a0322710a09f828218fc6", "path": "unet/model_layernorm.onnx" },
+      "dest": "models/sd-turbo/unet.onnx"
+    },
+    {
+      "id": "sd-vae-decoder", "row": "image", "when": "ondemand",
+      "label": "SD-Turbo image decoder", "labelKo": "SD-Turbo 이미지 디코더",
+      "hf": { "repo": "microsoft/sd-turbo-webnn", "rev": "fceebfa9e757b581955a0322710a09f828218fc6", "path": "vae_decoder/model.onnx" },
+      "dest": "models/sd-turbo/vae_decoder.onnx"
+    },
+    {
+      "id": "sd-tokenizer", "row": "image", "when": "ondemand",
+      "label": "SD-Turbo tokenizer", "labelKo": "SD-Turbo 토크나이저",
+      "hf": { "repo": "microsoft/sd-turbo-webnn", "rev": "fceebfa9e757b581955a0322710a09f828218fc6", "path": "tokenizer/resolve/main/tokenizer.json" },
+      "dest": "models/sd-turbo/tokenizer.json"
     }
   ],
   "rows": {
@@ -203,6 +227,7 @@
     "speech-model": { "label": "whisper large-v3-turbo · Silero VAD", "labelKo": "whisper large-v3-turbo · Silero VAD" },
     "kokoro": { "label": "Kokoro-82M voice · 4 British voices", "labelKo": "Kokoro-82M 음성 · 영국 목소리 4종" },
     "vision": { "label": "MediaPipe vision (hands, objects, faces, scenes)", "labelKo": "MediaPipe 비전 (손·사물·얼굴·장면)" },
-    "vision-text": { "label": "PP-OCRv5 text reading (Korean · English)", "labelKo": "PP-OCRv5 글자 읽기 (한국어·영어)" }
+    "vision-text": { "label": "PP-OCRv5 text reading (Korean · English)", "labelKo": "PP-OCRv5 글자 읽기 (한국어·영어)" },
+    "image": { "label": "SD-Turbo pictures for the video studio (Stability AI non-commercial licence)", "labelKo": "영상 스튜디오 그림 생성 SD-Turbo (Stability AI 비상업 라이선스)" }
   }
 }

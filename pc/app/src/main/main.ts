@@ -55,6 +55,8 @@ import { VideoPageHost } from './video/VideoPageHost';
 import { fetchBytes } from './video/VideoMediaFetcher';
 import { serveVideo } from './video/videoIPC';
 import { videoCheck } from './video/videoCheck';
+import { ImageProcess } from './image/ImageProcess';
+import { illustrationPrompt } from './image/prompts';
 import { startBackgroundTasks } from './support/BackgroundTasks';
 import { mediaTool } from './platform/Media';
 import { JarvisController } from './agent/JarvisController';
@@ -210,6 +212,11 @@ async function start() {
   const videoPage = new VideoPageHost(() => deskRef!.pageOptions);
   let nvidia = false;
   void hasNvidiaGPU().then((v) => { nvidia = v; });
+  // Pictures for generated-art videos: SD-Turbo, fetched when the user asks for it.
+  const imageProcess = new ImageProcess(path.join(__dirname, 'imageWorker.cjs'), {
+    gpu: () => true, freeVRAM: () => DeviceState.freeVRAM(), yieldGPU: () => runtime.yieldGPU(),
+  });
+  let bootRef: FirstBoot | null = null;
   const video = new VideoStudio({
     core: api, coreExe: coreExe(), page: videoPage,
     narrate: (text, language) => speech.narrate(text, language),
@@ -218,7 +225,16 @@ async function start() {
     // Chromium's network stack (the PC's proxy settings); KYORA_FETCH=node uses Node's (development).
     fetch: (url) => fetchBytes(url, process.env.KYORA_FETCH === 'node' ? fetch : (net.fetch as unknown as typeof fetch)),
     get nvidia() { return nvidia; },
-    images: null,
+    images: {
+      get available() { return imageProcess.available; },
+      generate: (description, seed) => imageProcess.generate(illustrationPrompt(description), seed),
+      finish: () => imageProcess.finish(),
+    },
+    imageModel: {
+      missingBytes: () => bootRef?.rowMissing('image') ?? 0,
+      fetch: (onProgress) => (bootRef ? bootRef.fetchRow('image', onProgress) : Promise.resolve(false)),
+      device: () => imageProcess.lastDevice,
+    },
     ffmpegReady: () => !!mediaTool('ffmpeg'),
     gpu3D: () => videoPage.webgl2 !== false,
     // The RTX laptop makes 1080p videos by default (the iPad made 720p); a size asked for always wins.
@@ -286,7 +302,7 @@ async function start() {
 
   StartupGuard.step('runtime');
   void runtime.start();
-  const firstBoot = await prepareFirstBoot(c, runtime, kokoro).catch((e) => {
+  const firstBoot = await prepareFirstBoot(c, runtime, kokoro).then((b) => { bootRef = b; return b; }).catch((e) => {
     Log.app.error(`Setup: ${e?.message ?? e}`);
     return null;
   });

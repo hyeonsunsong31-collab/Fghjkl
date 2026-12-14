@@ -37,6 +37,12 @@ Models
   PaddleOCR PP-OCRv5 (detection, Korean recognition)
                                            Apache-2.0 — https://github.com/PaddlePaddle/PaddleOCR
 
+Fetched only when asked for (the video studio's "Generated art")
+  SD-Turbo (ONNX for WebNN/DirectML by Microsoft, from stabilityai/sd-turbo)
+                                           Stability AI Non-Commercial Research Community License —
+                                           https://huggingface.co/stabilityai/sd-turbo/blob/main/LICENSE
+                                           (personal and other non-commercial use; the download asks first)
+
 Photographs in photo videos
   Found in the open archives (Wikimedia Commons, Openverse, NASA, Internet Archive) only under licences
   that allow reuse; each video names its pictures, authors and licences in its end credits and note.

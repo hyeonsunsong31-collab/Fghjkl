@@ -22,6 +22,13 @@ export interface VideoStudioDeps extends Omit<ProductionDeps, 'core'> {
   gpu3D(): boolean;
   /** The picture height when a request names none: 1080 on a PC with an NVIDIA GPU (the iPad's 720 otherwise). */
   defaultHeight(): number;
+  /** The picture model's download (the manifest's "image" row), or null where there is no manifest. */
+  imageModel?: {
+    missingBytes(): number;
+    fetch(onProgress: (p: { received: number; total: number; state: string; error?: string }) => void): Promise<boolean>;
+    /** Where pictures were last drawn ('GPU' / 'CPU'). */
+    device(): string | null;
+  } | null;
 }
 
 export class VideoStudio {
@@ -45,6 +52,9 @@ export class VideoStudio {
   startedAt: number | null = null;
   /** A line under the panel's buttons (saved, revealed…). */
   note = '';
+  /** The picture model's download in progress. */
+  private imageDownload: { received: number; total: number; error: string | null } | null = null;
+  private imageError: string | null = null;
   /** Finished (result) or failed (null): the sentence for the conversation. */
   onFinished?: (made: VideoResult | null, sentence: string) => void;
   /** The panel redraws. */
@@ -215,10 +225,11 @@ export class VideoStudio {
     let source = '';
     if (p.source === 'internet') source = ko ? ' 무료 공개 사진을 찾아 쓰고, 출처는 끝에 표시하겠습니다.' : " I'll use free public photographs and credit them at the end.";
     else if (p.source === 'generated') {
-      // The iPad's Image Playground made the pictures; without an image model here the video is animated, and Kyora says so.
+      // The iPad's Image Playground made the pictures; without the picture model here the video is animated, and Kyora says where to get it.
       source = this.deps?.images?.available
         ? (ko ? ' 그림은 기기에서 직접 생성하겠습니다.' : ' The pictures will be generated on the device.')
-        : (ko ? ' 이 PC에는 아직 그림 생성 모델이 없어 애니메이션으로 만들겠습니다.' : " There's no image model on this PC yet, so I'll animate it instead.");
+        : (ko ? ' 이 PC에는 아직 그림 생성 모델이 없어 애니메이션으로 만들겠습니다. 영상 스튜디오의 "생성 그림"에서 그림 모델을 받으면 다음부터 그림을 직접 그립니다.'
+          : " There's no picture model on this PC yet, so I'll animate it instead. Choose \"Generated art\" in the video studio to download it, and the next ones will be drawn.");
     }
     if (refining) {
       return ko ? `말씀하신 대로 바꿔서 ${style} 영상 ${seconds}초 분량으로 다시 만들겠습니다.${source} ${time}`
@@ -303,6 +314,23 @@ export class VideoStudio {
     };
   }
 
+  /** Fetch the picture model (SD-Turbo) for generated art: the panel's button. */
+  async downloadImages(): Promise<void> {
+    const model = this.deps?.imageModel;
+    if (!model || this.imageDownload) return;
+    this.imageError = null;
+    this.imageDownload = { received: 0, total: model.missingBytes(), error: null };
+    this.changed();
+    const ok = await model.fetch((p) => {
+      this.imageDownload = { received: p.received, total: p.total, error: p.error ?? null };
+      this.changed();
+    }).catch((e) => { this.imageError = (e as Error).message; return false; });
+    if (!ok) this.imageError ??= this.imageDownload?.error ?? (this.korean ? '내려받지 못했습니다' : 'the download failed');
+    this.imageDownload = null;
+    Log.tools.info(`Video: picture model ${ok ? 'installed' : `not installed (${this.imageError})`}`);
+    this.changed();
+  }
+
   /** The panel's state. */
   view(): VideoView {
     return {
@@ -312,6 +340,11 @@ export class VideoStudio {
       current: this.current ? this.viewOf(this.current) : null, history: this.history.map((r) => this.viewOf(r)),
       message: this.message, korean: this.korean, estimate: this.estimate, startedAt: this.startedAt, estimatePhrase: this.estimatePhrase,
       note: this.note, available: this.available,
+      images: {
+        installed: !!this.deps?.images?.available, downloading: !!this.imageDownload,
+        received: this.imageDownload?.received ?? 0, total: this.imageDownload?.total ?? this.deps?.imageModel?.missingBytes() ?? 0,
+        error: this.imageError, device: this.deps?.imageModel?.device() ?? null,
+      },
     };
   }
 }

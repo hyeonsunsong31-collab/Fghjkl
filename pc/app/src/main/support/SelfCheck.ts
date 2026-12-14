@@ -229,7 +229,10 @@ export const SelfCheck = {
       return item('warning', ko ? '영상 스튜디오: FFmpeg를 아직 내려받지 못했습니다 — 첫 부팅 패널에서 받습니다'
         : 'Video studio: FFmpeg is not downloaded yet — the first-boot panel fetches it');
     }
-    return item('ok', ko ? '영상 스튜디오: 사용 가능 (3D는 GPU, 인코딩은 하드웨어 H.264)' : 'Video studio: ready (3D on the GPU, hardware H.264 encoding)');
+    const pictures = c.video.view().images.installed
+      ? (ko ? ', 생성 그림 모델 있음' : ', picture model installed')
+      : (ko ? ', 생성 그림 모델은 패널에서 받을 수 있음' : ', the picture model can be downloaded in its panel');
+    return item('ok', ko ? `영상 스튜디오: 사용 가능 (3D는 GPU, 인코딩은 하드웨어 H.264${pictures})` : `Video studio: ready (3D on the GPU, hardware H.264 encoding${pictures})`);
   },
 
   /** The voices are re-read (and a Kokoro voice that failed to load is loaded again). */

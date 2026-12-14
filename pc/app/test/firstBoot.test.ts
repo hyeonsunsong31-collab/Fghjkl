@@ -155,6 +155,36 @@ describe('first-boot download', () => {
     expect(fs.existsSync(path.join(root, 'bin/llama/cuda12'))).toBe(false);
   });
 
+  it('leaves on-demand rows out of the first boot and fetches one when asked, with its progress', async () => {
+    const root = path.join(tmp, 'root5');
+    const manifest: Manifest = {
+      version: 1,
+      items: [
+        item('voice', '/voice.json', 'models/voice.json'),
+        { ...item('unet', '/model.bin', 'models/sd-turbo/unet.onnx'), row: 'image', when: 'ondemand' },
+        { ...item('tok', '/voice.json', 'models/sd-turbo/tokenizer.json'), row: 'image', when: 'ondemand' },
+      ],
+    };
+    const boot = new FirstBoot({ manifest, root, nvidia: async () => false });
+    expect((await boot.needed()).map((i) => i.id)).toEqual(['voice']);
+    expect(await boot.run()).toBe(true);
+    expect(fs.existsSync(path.join(root, 'models/sd-turbo/unet.onnx'))).toBe(false);
+    expect(boot.rowInstalled('image')).toBe(false);
+    expect(boot.rowMissing('image')).toBe(files.get('/model.bin')!.length + files.get('/voice.json')!.length);
+    cutOnce = new Set([`/model.bin`]);
+    const progress: { received: number; total: number; state: string }[] = [];
+    expect(await boot.fetchRow('image', (p) => progress.push(p))).toBe(true);
+    expect(fs.readFileSync(path.join(root, 'models/sd-turbo/unet.onnx')).equals(files.get('/model.bin')!)).toBe(true);
+    expect(boot.rowInstalled('image')).toBe(true);
+    const last = progress.at(-1)!;
+    expect(last.state).toBe('done');
+    expect(last.received).toBe(last.total);
+    // In place: asked again, nothing is fetched.
+    const before = seen.length;
+    expect(await boot.fetchRow('image')).toBe(true);
+    expect(seen.length).toBe(before);
+  });
+
   it('stops before starting when the disk is too small', async () => {
     const root = path.join(tmp, 'root4');
     const boot = new FirstBoot({

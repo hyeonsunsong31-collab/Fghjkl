@@ -190,7 +190,8 @@ jobs:
           # fake camera, and the screen itself read as a shared screen.
           $env:KYORA_PROGRAM = Join-Path $env:RUNNER_TEMP 'kyora-program'
           $items = (Get-Content ..\setup\manifest.json -Raw -Encoding UTF8 | ConvertFrom-Json).items
-          foreach ($id in @('mediapipe-hands', 'mediapipe-objects', 'mediapipe-classifier', 'mediapipe-faces', 'ocr-det-mobile', 'ocr-rec-korean', 'ocr-rec-korean-chars')) {
+          # (The video studio's picture model too: on the user's PC it is fetched when asked for.)
+          foreach ($id in @('mediapipe-hands', 'mediapipe-objects', 'mediapipe-classifier', 'mediapipe-faces', 'ocr-det-mobile', 'ocr-rec-korean', 'ocr-rec-korean-chars', 'sd-text-encoder', 'sd-unet', 'sd-vae-decoder', 'sd-tokenizer')) {
             $item = $items | Where-Object { $_.id -eq $id }
             $file = Join-Path $env:KYORA_PROGRAM $item.dest
             New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null
@@ -307,6 +308,7 @@ jobs:
           if ($text -notmatch '"studio":\{"status":"done"') { Write-Host '::warning::The studio did not build its snake game' }
           if ($text -notmatch '"video":\{[^\n]*"done":5') { Write-Host '::warning::The video studio did not make a video in every style' }
           if ($text -notmatch '"edit":\{"night":true') { Write-Host '::warning::A change said without the word video did not reach the last video' }
+          if ($text -notmatch '"illustrations":\{[^}]*"renderer":"illustrations"') { Write-Host '::warning::The generated-art video was not drawn by the picture model' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

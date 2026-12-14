@@ -13,7 +13,44 @@ import { HudTextField, PanelContainer, SegmentedPicker } from './common';
 const EMPTY: VideoView = {
   phase: 'idle', stage: 'pictures', progress: 0, preview: null, pixelPreview: false, style: null, hasVideo: false, working: false,
   storyboard: [], current: null, history: [], message: '', korean: false, estimate: 0, startedAt: null, estimatePhrase: '', note: '', available: true,
+  images: { installed: false, downloading: false, received: 0, total: 0, error: null, device: null },
 };
+
+const gb = (bytes: number) => (bytes / 1e9).toFixed(1);
+
+/** The picture model for generated art (SD-Turbo): what it is, its licence, and its download. */
+function ImageModelCard({ view, ko }: { view: VideoView; ko: boolean }) {
+  const m = view.images;
+  if (m.installed) {
+    return <span style={{ ...mono(10), color: css(Holo.green) }}>
+      {ko ? `그림 생성 모델 준비됨 (SD-Turbo${m.device ? ` · ${m.device}` : ''}) — 장면마다 그림을 이 PC에서 직접 그립니다.` : `Picture model ready (SD-Turbo${m.device ? ` · ${m.device}` : ''}) — each shot is drawn right here.`}
+    </span>;
+  }
+  const fraction = m.total > 0 ? Math.min(m.received / m.total, 1) : 0;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 10, borderRadius: 10, background: 'rgba(255,255,255,0.04)' }}>
+      <span style={{ ...mono(11, 'bold'), color: css(Holo.cyan) }}>{ko ? `그림 생성 모델 (SD-Turbo · 약 ${gb(m.total || 2.5e9)} GB)` : `Picture model (SD-Turbo · about ${gb(m.total || 2.5e9)} GB)`}</span>
+      <span style={{ ...mono(10), color: css(Holo.ice, 0.75) }}>
+        {ko ? '아이패드의 Image Playground처럼 장면마다 그림을 이 PC에서 직접 그립니다(그래픽카드 사용). Stability AI 비상업 라이선스 모델로, 개인·비상업 용도로만 쓸 수 있습니다. 받기를 누르면 이 조건에 동의하는 것입니다.'
+          : 'Like the iPad\'s Image Playground, it draws each shot right here (on the graphics card). It is under the Stability AI non-commercial licence: personal, non-commercial use only. Downloading means you accept it.'}
+      </span>
+      {m.downloading ? (
+        <>
+          <div style={{ height: 4, borderRadius: 2, background: 'rgba(120,120,128,0.32)', overflow: 'hidden' }}>
+            <div style={{ width: `${fraction * 100}%`, height: '100%', background: css(Holo.cyan), transition: 'width .3s' }} />
+          </div>
+          <span style={{ ...mono(10), color: css(Holo.ice, 0.7) }}>{`${gb(m.received)} / ${gb(m.total)} GB`}</span>
+        </>
+      ) : (
+        <button onClick={() => void video({ kind: 'downloadImages' })} style={{
+          ...mono(11, 'bold'), color: css(Holo.cyan), background: 'none', border: 0, padding: 0, cursor: 'pointer', alignSelf: 'flex-start',
+          display: 'inline-flex', alignItems: 'center', gap: 5,
+        }}><Icon name="square.and.arrow.down" size={12} weight="bold" />{ko ? '받기' : 'Download'}</button>
+      )}
+      {m.error && <span style={{ ...mono(10), color: css(Holo.amber) }}>{m.error}</span>}
+    </div>
+  );
+}
 
 const video = (a: VideoAction) => window.kyora.video(a);
 
@@ -164,6 +201,7 @@ export function VideoPanel() {
           { value: 'internet', label: ko ? '실제 사진' : 'Real photos' },
           { value: 'generated', label: ko ? '생성 그림' : 'Generated art' },
         ]} />
+        {source === 'generated' && <ImageModelCard view={view} ko={ko} />}
         {!view.available && (
           <span style={{ ...mono(10), color: css(Holo.amber) }}>
             {ko ? '영상을 만드는 데 필요한 FFmpeg를 아직 내려받는 중입니다.' : 'FFmpeg, which the videos need, is still downloading.'}

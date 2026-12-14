@@ -71,6 +71,7 @@ export function serveVideo(c: JarvisController, studio: VideoStudio, desk: Deskt
         push();
         break;
       }
+      case 'downloadImages': void studio.downloadImages(); break;
       case 'reveal': {
         const r = studio.history.find((h) => h.id === a.id);
         if (r) shell.showItemInFolder(studio.file(r));
