@@ -159,7 +159,12 @@ class AudioRouter {
       let probability: number | null = null;
       if (silero && this.silero === silero) {
         try {
-          probability = await silero.process(samples);
+          // An answer that never comes (it takes a fraction of a millisecond) must not stop listening.
+          let timer: NodeJS.Timeout | undefined;
+          probability = await Promise.race([
+            silero.process(samples),
+            new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('no answer in 2 s')), 2000); }),
+          ]).finally(() => clearTimeout(timer));
         } catch (e: any) {
           // A network that fails is not tried again this session: the energy detector takes over.
           if (this.silero === silero) {
