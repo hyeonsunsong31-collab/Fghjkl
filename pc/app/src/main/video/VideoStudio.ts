@@ -20,6 +20,8 @@ export interface VideoStudioDeps extends Omit<ProductionDeps, 'core'> {
   ffmpegReady(): boolean;
   /** Whether the 3D styles render on the GPU (the time estimate). */
   gpu3D(): boolean;
+  /** The picture height when a request names none: 1080 on a PC with an NVIDIA GPU (the iPad's 720 otherwise). */
+  defaultHeight(): number;
 }
 
 export class VideoStudio {
@@ -113,7 +115,7 @@ export class VideoStudio {
     if (!deps) return VideoStudio.unavailableText(korean);
     if (!deps.ffmpegReady()) return VideoStudio.unavailableText(korean);
     this.production?.cancel();
-    const p = await deps.core.call<PreparedVideo>('video.prepare', { ...params, gpu3D: deps.gpu3D() });
+    const p = await deps.core.call<PreparedVideo>('video.prepare', { ...params, gpu3D: deps.gpu3D(), defaultHeight: deps.defaultHeight() });
     this.brief = p.brief;
     this.plan = p;
     this.korean = p.korean;

@@ -60,6 +60,19 @@ describe.skipIf(!available)('the video studio in the core', () => {
     expect(panel.source).toBe('internet');
   });
 
+  it('makes 1080p by default on a PC that asks for it, unless the words name a size', async () => {
+    const big = await prepare('make a video of a dog on a beach', { defaultHeight: 1080 });
+    expect(big.height).toBe(1080);
+    expect(big.width).toBe(1920);
+    const small = await prepare('make a video of a dog on a beach at 480p', { defaultHeight: 1080 });
+    expect(small.height).toBe(480);
+    const plain = await prepare('make a video of a dog on a beach');
+    expect(plain.height).toBe(720);
+    // A change keeps the last video's size.
+    const longer = await core.call<any>('video.prepare', { mode: 'refine', brief: big.brief, request: 'make it longer', korean: false, defaultHeight: 720 });
+    expect(longer.height).toBe(1080);
+  });
+
   it('routes changes said without the word "video"', async () => {
     const edit = await core.call<any>('video.isVideoEdit', { text: 'now make it at night', hasVideo: true, spaceOpen: false });
     expect(edit.value).toBe(true);

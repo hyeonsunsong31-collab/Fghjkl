@@ -221,6 +221,8 @@ async function start() {
     images: null,
     ffmpegReady: () => !!mediaTool('ffmpeg'),
     gpu3D: () => videoPage.webgl2 !== false,
+    // The RTX laptop makes 1080p videos by default (the iPad made 720p); a size asked for always wins.
+    defaultHeight: () => (nvidia ? 1080 : 720),
   });
   const vision = new CameraVisionService(api);
   const screenShare = new ScreenShareService(api);

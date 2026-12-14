@@ -26,6 +26,8 @@ extension HostState {
         var source: String?
         /// Whether the 3D styles render on the GPU (for the time estimate).
         var gpu3D: Bool?
+        /// The picture height when the request names none (the iPad's 720; 1080 on a PC with an NVIDIA GPU).
+        var defaultHeight: Int?
     }
 
     struct VideoShotDTO: Codable {
@@ -125,6 +127,10 @@ extension HostState {
     private static func makeBrief(_ p: VideoPrepareParams, korean: Bool) -> VideoBrief {
         var b: VideoBrief = VideoBrief.parse(p.request ?? "")
         b.korean = korean
+        // The PC's own default size where the words name none (a new video only: changes keep the last one's).
+        if let h = p.defaultHeight, [480, 720, 1080, 2160].contains(h), !b.stated.contains("height") {
+            b.height = h
+        }
         // Choices made in the studio panel count as stated, unless the words say otherwise.
         if let style = p.style.flatMap(VideoBrief.Style.init(rawValue:)), !b.stated.contains("style") {
             b.style = style
