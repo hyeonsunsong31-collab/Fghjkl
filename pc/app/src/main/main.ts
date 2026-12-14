@@ -5,6 +5,7 @@
 //   electron out --smoke     start everything, run one command end to end, print a JSON line, exit
 import { app, clipboard, desktopCapturer, ipcMain, nativeImage, net, powerMonitor, screen, session, shell, type BrowserWindow } from 'electron';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { KyoraCore } from './core/KyoraCore';
@@ -32,6 +33,7 @@ import { KokoroProcess } from './voice/KokoroProcess';
 import { SystemVoice } from './voice/SystemVoice';
 import { Defaults } from './support/Defaults';
 import { SpeechInputService } from './voice/SpeechInputService';
+import { SileroVAD } from './voice/SileroVAD';
 import { AddresseeService } from './voice/AddresseeService';
 import { RendererAudioBridge } from './audio/RendererAudio';
 import { SceneController } from './space/SceneController';
@@ -102,6 +104,25 @@ if (smoke || desktopCheck || talkCheck) {
   // The smoke test types its command: no microphone, no onboarding, awake from the start.
   process.env.KYORA_NO_MIC = '1';
   process.env.KYORA_SKIP_ONBOARDING = '1';
+}
+
+/** The talk check's microphone: Chromium's fake one plays this file, which the check writes just
+ *  before it turns the microphone on (the file is read when the capture opens). */
+const talkMic = talkCheck ? path.join(os.tmpdir(), `kyora-talk-mic-${process.pid}.wav`) : '';
+if (talkCheck) {
+  fs.writeFileSync(talkMic, wavBytes(new Float32Array(16_000)));
+  app.commandLine.appendSwitch('use-fake-device-for-media-stream');
+  app.commandLine.appendSwitch('use-file-for-fake-audio-capture', talkMic);
+}
+
+/** 16-bit mono 16 kHz WAV of float samples. */
+function wavBytes(samples: Float32Array): Buffer {
+  const buf = Buffer.alloc(44 + samples.length * 2);
+  buf.write('RIFF', 0, 'ascii'); buf.writeUInt32LE(36 + samples.length * 2, 4); buf.write('WAVE', 8, 'ascii'); buf.write('fmt ', 12, 'ascii');
+  buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22); buf.writeUInt32LE(16_000, 24); buf.writeUInt32LE(32_000, 28);
+  buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34); buf.write('data', 36, 'ascii'); buf.writeUInt32LE(samples.length * 2, 40);
+  for (let i = 0; i < samples.length; i++) buf.writeInt16LE(Math.round(Math.max(-1, Math.min(1, samples[i])) * 32767), 44 + i * 2);
+  return buf;
 }
 
 // One Kyora at a time; Windows' Run entry and shortcuts name it (also for notifications).
@@ -204,6 +225,9 @@ async function start() {
     void runtime.useRecogniserOn('cpu');
   };
   speechInput.onSwitchEngine = (engine) => { void runtime.useRecogniserOn(engine); };
+  // Silero's network decides where speech begins and ends (models\vad; downloaded with the speech
+  // model, and by itself after an update): quiet speech and speech over the fans get through.
+  void loadSpeechDetector(speechInput);
 
   // Everything else -------------------------------------------------------------------------------------
   // The video studio: the plan and frames from the core (and a few renderer processes), drawn and
@@ -484,6 +508,14 @@ function manifestFile(): string | null {
 
 /** The download of the AI engines and models (setup\manifest.json), shown by the onboarding card.
  *  Windows only: the engines are Windows builds (elsewhere only with KYORA_MANIFEST, for tests). */
+/** Silero's speech detector for the microphone, once its model is installed (else the energy detector). */
+async function loadSpeechDetector(speechInput: SpeechInputService) {
+  if (speechInput.neuralVADLoaded) return;
+  const vad = await SileroVAD.open(path.join(modelsDir, 'vad', 'silero_vad.onnx'),
+    (why) => Log.voice.warn(`Speech detector: no Silero network (${why}); the energy detector decides`));
+  if (vad) speechInput.useNeuralVAD(vad);
+}
+
 async function prepareFirstBoot(c: JarvisController, runtime: ModelManager, kokoro: KokoroEngine): Promise<FirstBoot | null> {
   if (process.platform !== 'win32' && !process.env.KYORA_MANIFEST) return null;
   const file = manifestFile();
@@ -500,7 +532,9 @@ async function prepareFirstBoot(c: JarvisController, runtime: ModelManager, koko
     release: (item) => runtime.release(path.join(programRoot, item.dest)),
     onInstalled: async (item) => {
       Log.app.info(`Setup: ${item.id} is in place`);
-      if (item.row === 'kokoro') {
+      if (item.dest.startsWith('models/vad/')) {
+        await loadSpeechDetector(c.speechInput);
+      } else if (item.row === 'kokoro') {
         // The voice loads once all of its files (dictionaries, the four voices) are in.
         if (manifest.items.filter((i) => i.row === 'kokoro').every((i) => boot.installed(i)) && !kokoro.ready) await c.loadKokoroIfInstalled();
       } else if (/^(bin\/(llama|whisper)|models\/(llm|llm-eco|whisper))\//.test(item.dest + '/')) {
@@ -585,7 +619,8 @@ async function act(c: JarvisController, name: ActionName, args: unknown[]): Prom
     case 'wake': c.wake('button'); return true;
     case 'openLink': {
       const url = String(a[0] ?? '');
-      if (/^https?:\/\//i.test(url) || /^file:\/\//i.test(url)) await shell.openExternal(url);
+      // Web pages, Kyora's files, and the Windows settings pages Kyora points to (the microphone's).
+      if (/^https?:\/\//i.test(url) || /^file:\/\//i.test(url) || /^ms-settings:[a-z-]+$/i.test(url)) await shell.openExternal(url);
       return true;
     }
     case 'openPrivacySettings':
@@ -729,6 +764,8 @@ async function runTalkCheck(c: JarvisController, runtime: ModelManager, kokoro: 
     const before = c.messages.length;
     began = Date.now();
     talkStage(`asking the language model (${runtime.llama.status})`);
+    // Typed into the field and sent with Return, as a person does (the field had text until then).
+    c.noteTyping(true);
     c.submit('In one short sentence, explain why the sky looks blue.', 'text');
     let reply = '';
     for (let waited = 0; waited < 3000 && !reply; waited++) {
@@ -754,12 +791,16 @@ async function runTalkCheck(c: JarvisController, runtime: ModelManager, kokoro: 
     // 3. whisper-server hears a sentence Kokoro says (resampled to 16 kHz, as the microphone path sends it).
     const sentence = 'Please open the three D space and make three red cubes.';
     const said = await withTimeout(kokoro.synthesize(sentence, 'bf_emma', 1), 180_000, 'Kokoro did not speak in 3 minutes');
-    const ratio = KokoroEngine.sampleRate / 16_000;
-    const at16k = new Float32Array(Math.floor(said.length / ratio));
-    for (let i = 0; i < at16k.length; i++) {
-      const x = i * ratio, j = Math.floor(x), f = x - j;
-      at16k[i] = (said[j] ?? 0) * (1 - f) + (said[j + 1] ?? said[j] ?? 0) * f;
-    }
+    const to16k = (x: Float32Array) => {
+      const ratio = KokoroEngine.sampleRate / 16_000;
+      const out = new Float32Array(Math.floor(x.length / ratio));
+      for (let i = 0; i < out.length; i++) {
+        const at = i * ratio, j = Math.floor(at), f = at - j;
+        out[i] = (x[j] ?? 0) * (1 - f) + (x[j + 1] ?? x[j] ?? 0) * f;
+      }
+      return out;
+    };
+    const at16k = to16k(said);
     began = Date.now();
     talkStage(`waiting for the speech recogniser (${runtime.whisper.status})`);
     const whisperReady = await serverUp(runtime.whisper as any, 300_000);
@@ -770,11 +811,63 @@ async function runTalkCheck(c: JarvisController, runtime: ModelManager, kokoro: 
     report.hearing = { model: runtime.recogniserModel, heard: text, tookSeconds: Math.round((Date.now() - began) / 100) / 10 };
     const words = text.toLowerCase();
     if (!(/red/.test(words) && /cube/.test(words) && /(open|space)/.test(words))) { report.error = 'whisper did not hear the sentence'; return done(false); }
+
+    // 4. Kyora listens: Chromium's fake microphone plays a question, quiet and over a laptop's fans,
+    // after the typed question above: the audio worklet, the speech detector, whisper, the voice
+    // gate and the addressee judge, to Kyora's answer. (Every spoken sentence once failed in the
+    // voice gate, and typing held speech back for good: both made Kyora deaf to speech.)
+    began = Date.now();
+    talkStage('listening through the microphone');
+    const question = to16k(await withTimeout(kokoro.synthesize('What time is it?', 'bf_emma', 1), 180_000, 'Kokoro did not speak in 3 minutes'));
+    fs.writeFileSync(talkMic, wavBytes(micRecording(question)));
+    const shownBefore = c.messages.length;
+    c.setMicMuted(false);
+    let heardVoice = '';
+    let answer = '';
+    for (let waited = 0; waited < 1800 && !answer; waited++) {
+      await sleep(100);
+      const later = c.messages.slice(shownBefore);
+      const asked = later.findIndex((m) => m.role === 'user');
+      if (asked < 0) continue;
+      heardVoice = later[asked].text;
+      const reply = later.slice(asked + 1).find((m) => m.role === 'assistant' && !m.isStreaming && m.text.trim());
+      if (reply) answer = reply.text.trim();
+    }
+    report.listening = {
+      heard: heardVoice, answer, seconds: Math.round((Date.now() - began) / 100) / 10,
+      microphone: c.speechInput.microphoneSummary, typingHeldBack: c.composing,
+    };
+    c.setMicMuted(true);
+    if (!heardVoice) { report.error = 'Kyora did not hear the question through the microphone'; return done(false); }
+    if (!/time/i.test(heardVoice)) { report.error = `Kyora heard something else: ${heardVoice}`; return done(false); }
+    if (!answer) { report.error = 'Kyora heard the question but did not answer'; return done(false); }
     done(true);
   } catch (e: any) {
     report.error = e?.stack ?? String(e);
     done(false);
   }
+}
+
+/** The talk check's microphone recording: a quiet room with a laptop's fans (−50 dBFS), the
+ *  sentence at −40 dBFS after 2 s, then 4 s more of the room. */
+function micRecording(sentence: Float32Array): Float32Array {
+  const sr = 16_000;
+  const out = new Float32Array(sr * 2 + sentence.length + sr * 4);
+  let seed = 7;
+  const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
+  let brown = 0;
+  for (let i = 0; i < out.length; i++) {
+    const w = random() * 2 - 1;
+    brown = 0.98 * brown + 0.2 * w;
+    out[i] = brown + 0.3 * w + 0.2 * Math.sin(2 * Math.PI * 120 * i / sr);
+  }
+  const rms = (x: Float32Array) => Math.sqrt(x.reduce((sum, v) => sum + v * v, 0) / Math.max(1, x.length));
+  const fan = Math.pow(10, -50 / 20) / Math.max(rms(out), 1e-9);
+  for (let i = 0; i < out.length; i++) out[i] *= fan;
+  const voiced = sentence.filter((v) => Math.abs(v) > 0.01);
+  const gain = Math.pow(10, -40 / 20) / Math.max(rms(voiced), 1e-9);
+  for (let i = 0; i < sentence.length; i++) out[sr * 2 + i] += sentence[i] * gain;
+  return out;
 }
 
 /** --desktop-check: report how the HUD sits in the desktop, save a screenshot, print where the core is

@@ -16,6 +16,8 @@
 import type { DetectedLanguage, LanguageMode, VoiceState } from '../../shared/types';
 import type { CoreAPI, VoiceFeatures, WakeMatch } from '../core/CoreAPI';
 import { VoiceActivityDetector, hangulRatio, type VADEvent } from './VoiceActivityDetector';
+import { NeuralSpeechDetector, type SileroVAD } from './SileroVAD';
+import { isJustTheName } from './AssistantName';
 import type { WhisperResult, WhisperServer } from './WhisperServer';
 import { Defaults } from '../support/Defaults';
 import { CrashLog } from '../support/CrashLog';
@@ -62,6 +64,8 @@ const WINDOW_SECONDS = 28;
 interface Health {
   sinceLastBuffer: number;
   sinceLastSound: number;
+  /** Seconds since a sample was not zero (a restart does not count as sound). */
+  sinceRealSound: number;
   buffers: number;
   speaking: boolean;
 }
@@ -71,10 +75,25 @@ interface Health {
  * audio, the voice of each utterance once it ends, and simple health figures for the watchdog.
  */
 class AudioRouter {
+  /** The original's energy detector: always fed (the level meter, its noise floor), and the one that
+   *  decides when the network is not there. */
   readonly vad = new VoiceActivityDetector();
+  /** Onsets and ends from the network's probabilities, when its model is loaded (PC). */
+  readonly neural = new NeuralSpeechDetector();
+  private silero: SileroVAD | null = null;
+  /** Which detector decides: the network takes over as soon as it answers; the energy detector
+   *  comes back (the network failed) only between utterances. */
+  private usingNeural = false;
+  /** Blocks go through the network one after another, in order. */
+  private chain: Promise<void> = Promise.resolve();
+  private queued = 0;
+  /** The network's highest probability lately (for the input check). */
+  private recentProbability = 0;
+  onNeuralFailure?: (reason: string) => void;
   private lastMeterTime = 0;
   private lastBufferTime = 0;
   private lastSoundTime = 0;
+  private lastRealSound = -1;
   private buffers = 0;
   private readonly ring = new Float32Array(SAMPLE_RATE * RING_SECONDS);
   private ringWrite = 0;
@@ -97,7 +116,25 @@ class AudioRouter {
 
   health(): Health {
     const now = AudioRouter.now();
-    return { sinceLastBuffer: now - this.lastBufferTime, sinceLastSound: now - this.lastSoundTime, buffers: this.buffers, speaking: this.vad.isSpeaking };
+    return {
+      sinceLastBuffer: now - this.lastBufferTime, sinceLastSound: now - this.lastSoundTime,
+      sinceRealSound: this.lastRealSound < 0 ? Infinity : now - this.lastRealSound, buffers: this.buffers, speaking: this.isSpeaking,
+    };
+  }
+
+  /** Someone is speaking, by the detector that decides. */
+  get isSpeaking(): boolean { return this.usingNeural ? this.neural.isSpeaking : this.vad.isSpeaking; }
+
+  /** The network that hears speech (null: the energy detector decides). */
+  setNeural(vad: SileroVAD | null) { this.silero = vad; }
+  get neuralLoaded(): boolean { return this.silero !== null; }
+
+  /** The detector in use, for the input check. */
+  get detectorSummary(): string {
+    if (this.usingNeural) return `Silero network (speech ${this.recentProbability.toFixed(2)})`;
+    const v = this.vad;
+    const threshold = Math.max(v.minimumDB, v.noiseFloorDB + v.marginDB);
+    return `energy (room ${v.noiseFloorDB.toFixed(0)} dB, speech above ${threshold.toFixed(0)} dB${this.silero ? ', network waiting for a pause' : ''})`;
   }
 
   handle(samples: Float32Array) {
@@ -110,19 +147,62 @@ class AudioRouter {
     const now = AudioRouter.now();
     this.lastBufferTime = now;
     // Exact digital silence (all zeros) means the microphone path is broken, not a quiet room.
-    if (peak > 0) this.lastSoundTime = now;
+    if (peak > 0) { this.lastSoundTime = now; this.lastRealSound = now; }
     this.buffers += 1;
     this.record(samples);
-    const event = this.vad.process(level, duration);
+    const end = this.written;
+    const silero = this.silero;
+    if (!silero && this.queued === 0) { this.decide(level, duration, end, null, now); return; }
+    // The network's answer comes a fraction of a millisecond later; blocks are decided in order.
+    this.queued += 1;
+    this.chain = this.chain.then(async () => {
+      let probability: number | null = null;
+      if (silero && this.silero === silero) {
+        try {
+          probability = await silero.process(samples);
+        } catch (e: any) {
+          // A network that fails is not tried again this session: the energy detector takes over.
+          if (this.silero === silero) {
+            this.silero = null;
+            this.onNeuralFailure?.(String(e?.message ?? e).slice(0, 160));
+          }
+        }
+      }
+      this.queued -= 1;
+      this.decide(level, duration, end, probability, AudioRouter.now());
+    });
+  }
+
+  /** One block's decision: speech starts, ends or goes on (`end`: where the block ends in the stream). */
+  private decide(level: number, duration: number, end: number, probability: number | null, now: number) {
+    // The energy detector follows the level whichever detector decides (the meter, its noise floor).
+    const energyEvent = this.vad.process(level, duration);
+    if (probability !== null) this.recentProbability = Math.max(probability, this.recentProbability * 0.9);
+    let closing: VADEvent | null = null;
+    if (probability !== null && !this.usingNeural) {
+      // The network takes over at once (a laptop's fans can hold the energy detector "in speech" for
+      // 15 s): speech the energy detector was following ends here, and the network finds the next.
+      if (this.vad.isSpeaking && this.speechStart !== null) {
+        closing = { kind: 'speechEnded', duration: Math.max(0, (end - this.speechStart) / SAMPLE_RATE - ONSET_LOOKBACK) };
+      }
+      this.usingNeural = true;
+      this.neural.reset();
+    } else if (probability === null && this.usingNeural && !this.neural.isSpeaking) {
+      // The network is gone: back to the energy detector between utterances.
+      this.usingNeural = false;
+    }
+    // The network gone mid-utterance: its silence ends the utterance as usual, then energy decides.
+    const decided = this.usingNeural ? this.neural.process(probability ?? 0, duration) : energyEvent;
+    const event = closing ?? decided;
     let segment: Float32Array | null = null;
-    let onset = this.written;
+    let onset = end;
     if (event) {
       if (event.kind === 'speechStarted') {
         // The detector needs a few blocks to be sure: start a little earlier.
-        this.speechStart = Math.max(0, this.written - Math.round(ONSET_LOOKBACK * SAMPLE_RATE));
+        this.speechStart = Math.max(0, end - Math.round(ONSET_LOOKBACK * SAMPLE_RATE));
         onset = this.speechStart;
       } else {
-        if (this.speechStart !== null) segment = this.recorded(this.speechStart, this.written, 8);
+        if (this.speechStart !== null) segment = this.recorded(this.speechStart, end, 8);
         this.speechStart = null;
       }
     }
@@ -210,6 +290,36 @@ export function cleanTranscript(r: WhisperResult): string {
   return text;
 }
 
+/** Utterance audio at a level whisper hears well. The PC's microphone runs without automatic gain
+ *  (as the iPad's, without voice processing), and a laptop's microphone array often delivers speech
+ *  at −45 dBFS or less: whisper and its own speech check hear such audio badly. The speech (the
+ *  loudest fifth of 20 ms frames, not the pauses) is raised to about −20 dBFS, by at most 24 dB and
+ *  never past −1 dBFS at the peak; audio already loud enough is left exactly as it is. */
+export function levelForRecognition(audio: Float32Array): Float32Array {
+  const frame = 320;
+  const energies: number[] = [];
+  let peak = 0;
+  for (let off = 0; off + frame <= audio.length; off += frame) {
+    let sum = 0;
+    for (let i = off; i < off + frame; i++) {
+      const v = audio[i];
+      sum += v * v;
+      const a = v < 0 ? -v : v;
+      if (a > peak) peak = a;
+    }
+    energies.push(sum / frame);
+  }
+  if (!energies.length || peak === 0) return audio;
+  energies.sort((a, b) => b - a);
+  const top = energies.slice(0, Math.max(1, Math.ceil(energies.length / 5)));
+  const rms = Math.sqrt(top.reduce((sum, e) => sum + e, 0) / top.length);
+  const gain = Math.min(0.1 / Math.max(rms, 1e-9), 15.85, 0.89 / peak);
+  if (gain <= 1.05) return audio;
+  const out = new Float32Array(audio.length);
+  for (let i = 0; i < audio.length; i++) out[i] = audio[i] * gain;
+  return out;
+}
+
 const other = (language: DetectedLanguage): DetectedLanguage => (language === 'ko' ? 'en' : 'ko');
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -247,6 +357,9 @@ export class SpeechInputService {
   onSwitchEngine?: (engine: 'gpu' | 'cpu') => void;
   /** CI: what the recogniser heard (test speech only, never the user's). */
   onTestHeard?: (text: string) => void;
+  /** The microphone delivers nothing but digital silence (true), or sound again (false): muted by the
+   *  laptop's microphone key, or Windows does not let desktop apps use it. */
+  onSilentMicrophone?: (silent: boolean) => void;
 
   private _state: VoiceState = { kind: 'off' };
   get state(): VoiceState { return this._state; }
@@ -302,6 +415,8 @@ export class SpeechInputService {
   private consecutiveFailures = 0;
   private engineRecoveries: number[] = [];
   private recoveringAudio = false;
+  /** Digital silence was reported (and not yet followed by sound). */
+  private silenceReported = false;
 
   constructor(options: SpeechInputOptions) {
     this.core = options.core;
@@ -311,6 +426,10 @@ export class SpeechInputService {
     this.router.onVAD = (event, onset) => this.handleVAD(event, onset);
     this.router.onLevel = (level) => this.onLevel?.(level);
     this.router.onSegment = (segment) => this.analyse(segment);
+    this.router.onNeuralFailure = (reason) => {
+      Log.voice.error(`Speech detector: the Silero network failed (${reason}); the energy detector takes over`);
+      this.onDiagnostic?.(`Speech detector: network failed (${reason}); energy detector in use`);
+    };
     this.mic.onBlock = (samples) => this.handleAudio(samples);
     this.whisper.on('status', () => this.updateRecogniserState());
   }
@@ -328,6 +447,16 @@ export class SpeechInputService {
     // A GPU build that found no GPU runs on the CPU.
     return this.whisper.currentConfig ? this.whisper.currentConfig.gpu && this.whisper.gpuDevice !== null : null;
   }
+
+  /** The Silero network that hears where speech begins and ends (null: the energy detector). */
+  useNeuralVAD(vad: SileroVAD | null) {
+    this.router.setNeural(vad);
+    Log.voice.info(vad ? 'Speech detector: the Silero network hears speech (quiet speech and speech over fans too)' : 'Speech detector: energy (no network)');
+    this.onDiagnostic?.(vad ? 'Speech detector: Silero network' : 'Speech detector: energy only');
+  }
+  get neuralVADLoaded(): boolean { return this.router.neuralLoaded; }
+  /** The microphone delivers nothing but digital silence (muted or blocked). */
+  get microphoneSilent(): boolean { return this.silenceReported; }
 
   /** Echo cancellation is on for the running microphone. */
   get voiceProcessingEnabled(): boolean { return this.mic.isCapturing && this.mic.echoCancellation; }
@@ -467,7 +596,7 @@ export class SpeechInputService {
     if (this.pushToTalkActive) {
       // Everything heard since the button went down belongs to the utterance.
       this.openUtterance(Math.max(this.lastUtteranceEnd, this.router.written - Math.round(0.15 * SAMPLE_RATE)), true);
-    } else if (this.router.vad.isSpeaking) {
+    } else if (this.router.isSpeaking) {
       // Speech already under way (the user went on talking): keep it, from where the last one ended.
       this.openUtterance(Math.max(this.lastUtteranceEnd, this.router.written - Math.round(ONSET_LOOKBACK * SAMPLE_RATE)), false);
     }
@@ -524,6 +653,7 @@ export class SpeechInputService {
   private prompt(): string { return this.contextualStrings.join(', '); }
 
   private async transcribe(audio: Float32Array, language: string): Promise<WhisperResult> {
+    audio = levelForRecognition(audio);
     if (audio.length <= SAMPLE_RATE * WINDOW_SECONDS) return this.whisper.transcribe(audio, { language, prompt: this.prompt() });
     // Longer than whisper's window (a long push-to-talk): in parts, in the first part's language.
     const parts: WhisperResult[] = [];
@@ -668,6 +798,12 @@ export class SpeechInputService {
             return;
           }
           this.armNameCommand(h.text);
+        } else if (isFinal && await isJustTheName(h.text, (w) => this.core.isAssistantName(w))) {
+          // PC: being called ("Kyora!", "쿄라야") wakes Kyora too, and it answers.
+          if (this.utterance !== u || this.mode !== 'wakeOnly') return;
+          Log.voice.info(`Called by name while asleep (${language})`);
+          this.acceptWake({ trailingCommand: '', confidence: 0.7, language });
+          return;
         }
       }
       if (isFinal) this.utteranceEnded(u);
@@ -824,15 +960,18 @@ export class SpeechInputService {
     const passes = this.languageMode === 'auto' || (this.languageMode === 'korean' && this.mode !== 'conversation') ? 1.6 : 1;
     const expected = this.whisper.expectedSeconds(seconds) * passes;
     const wait = Math.max(1.4, expected * 1.5 + 0.2);
-    this.finalizeDeadline = setTimeout(() => {
+    const began = Date.now();
+    const deadline = () => {
       if (!this.finalizing || this.utterance !== u) return;
-      if (!this.bestHypothesis() && this.inflight && !u.finalDone) {
-        // Nothing yet and whisper still at work: a little longer, once.
-        this.finalizeDeadline = setTimeout(() => { if (this.finalizing && this.utterance === u) this.deliverUtterance(); }, 2000);
+      // No words yet and whisper still at work on them (the CPU recogniser, the GPU busy with the
+      // language model): wait for them, up to 20 s, rather than lose what was said.
+      if (!this.bestHypothesis() && !u.finalDone && (this.inflight || u.finalRequested) && Date.now() - began < 20_000) {
+        this.finalizeDeadline = setTimeout(deadline, 500);
         return;
       }
       this.deliverUtterance();
-    }, wait * 1000);
+    };
+    this.finalizeDeadline = setTimeout(deadline, wait * 1000);
     if (u.finalDone) { this.deliverUtterance(); return; }
     this.pump();
   }
@@ -927,6 +1066,8 @@ export class SpeechInputService {
     if (h.speaking) parts.push('speech now');
     if (this.voiceProcessingEnabled) parts.push('echo cancellation on');
     parts.push(`onsets ${this.speechOnsets}`);
+    parts.push('detector: ' + this.router.detectorSummary);
+    if (this.silenceReported) parts.push('DIGITAL SILENCE (muted or blocked)');
     return parts.join(' · ');
   }
 
@@ -992,6 +1133,22 @@ export class SpeechInputService {
       this.router.resetHealth();
       this.restartAll();
       return;
+    }
+    // Nothing but digital silence (every sample exactly zero) whatever the echo setting: Windows gives
+    // a desktop app silence when it may not use the microphone, and so does the microphone key of a
+    // laptop. A quiet room is never exactly zero. Said once, and again only after sound came back.
+    // (With echo cancellation on, the fallback above goes first: that silence may be its doing.)
+    const echoFirst = this.voiceProcessingEnabled && !this.heardAnything;
+    if (!this.silenceReported && !echoFirst && signal.buffers > 80 && signal.sinceLastSound > 8 && !this.recoveringAudio) {
+      this.silenceReported = true;
+      Log.voice.error('Microphone delivers only digital silence (muted, or blocked for desktop apps)');
+      this.onDiagnostic?.('Microphone delivers digital silence: muted (microphone key) or blocked for desktop apps');
+      this.onSilentMicrophone?.(true);
+    } else if (this.silenceReported && signal.sinceRealSound < 1) {
+      this.silenceReported = false;
+      Log.voice.info('Microphone: sound again after digital silence');
+      this.onDiagnostic?.('Microphone sound is back');
+      this.onSilentMicrophone?.(false);
     }
     if (this.finalizing) return;
     // A wake-mode utterance that went on and on without words (a television): start afresh.

@@ -54,6 +54,12 @@
       "dest": "models/whisper/ggml-silero-v6.2.0.bin"
     },
     {
+      "id": "vad-onnx", "row": "speech-model", "when": "always",
+      "label": "Silero VAD network (hears where speech begins and ends)", "labelKo": "Silero VAD 신경망 (말의 시작과 끝 감지)",
+      "hf": { "repo": "onnx-community/silero-vad", "rev": "e71cae966052b992a7eca6b17738916ce0eca4ec", "path": "onnx/model.onnx" },
+      "dest": "models/vad/silero_vad.onnx"
+    },
+    {
       "id": "kokoro-model", "row": "kokoro", "when": "always",
       "label": "Kokoro-82M (English voice)", "labelKo": "Kokoro-82M (영어 음성)",
       "hf": { "repo": "onnx-community/Kokoro-82M-v1.0-ONNX", "rev": "1939ad2a8e416c0acfeecc08a694d14ef25f2231", "path": "onnx/model.onnx" },

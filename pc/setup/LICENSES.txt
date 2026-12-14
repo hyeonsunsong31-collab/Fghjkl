@@ -27,7 +27,7 @@ Engines
 Models
   Qwen3.5-9B, Qwen3.5-4B (GGUF by unsloth)  Apache-2.0 — https://huggingface.co/Qwen
   whisper large-v3-turbo (ggml) .......... MIT — https://github.com/openai/whisper
-  Silero VAD ............................. MIT — https://github.com/snakers4/silero-vad
+  Silero VAD (ggml and ONNX) ............. MIT — https://github.com/snakers4/silero-vad
   Kokoro-82M (ONNX) and voices ........... Apache-2.0 — https://huggingface.co/hexgrad/Kokoro-82M
   misaki pronunciation dictionaries ...... Apache-2.0 — https://github.com/hexgrad/misaki
   graphemes_to_phonemes_en_us ............ https://huggingface.co/PeterReid/graphemes_to_phonemes_en_us

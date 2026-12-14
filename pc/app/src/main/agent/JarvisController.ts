@@ -13,7 +13,7 @@ import type { CoreAPI } from '../core/CoreAPI';
 import type { RecordKeeper } from '../memory/RecordKeeper';
 import type { SpeechOutputService } from '../voice/SpeechOutputService';
 import type { SpeechInputService } from '../voice/SpeechInputService';
-import type { AddresseeService } from '../voice/AddresseeService';
+import type { AddresseeService, AddresseeVerdict } from '../voice/AddresseeService';
 import type { LocalLLMEngine } from '../llm/LocalLLMEngine';
 import type { DeepThinkEngine } from '../llm/DeepThinkEngine';
 import type { FallbackEngine } from '../llm/FallbackEngine';
@@ -175,6 +175,8 @@ export class JarvisController extends EventEmitter {
   private idleTimer?: NodeJS.Timeout;
   private lastListenAttempt = 0;
   private lastTypingActivity = 0;
+  /** Ends "typing" for text left in the closed field (see `expireComposing`). */
+  private composingExpiry?: NodeJS.Timeout;
   private lastUtteranceText = '';
   private lastUtteranceTime = 0;
   private queuedVoice: { text: string; language: DetectedLanguage | null; confidence: number | null }[] = [];
@@ -622,7 +624,11 @@ export class JarvisController extends EventEmitter {
       this.partialTranscript = '';
       this.noteWordsHeard();
       InputDiagnostics.note(`Speech recognised: ${[...text].length} characters, ${language}, confidence ${confidence.toFixed(2)}`);
-      void this.handleHeard(text, language, confidence);
+      void this.handleHeard(text, language, confidence).catch((e: any) => {
+        // Never lose what the user said without a trace.
+        Log.voice.error(`Handling heard speech failed: ${e?.stack ?? e}`);
+        InputDiagnostics.note('Speech handling failed: ' + String(e?.message ?? e).slice(0, 160));
+      });
     };
     this.speechInput.onState = (state) => {
       this.voiceState = state;
@@ -649,6 +655,13 @@ export class JarvisController extends EventEmitter {
       this.reportVoiceProblem(message);
     };
     this.speechInput.onDiagnostic = (line) => InputDiagnostics.note(line);
+    this.speechInput.onSilentMicrophone = (silent) => {
+      if (!silent) { this.voiceNote = ''; this.statusNote = ''; return; }
+      const ko = this.currentLanguage === 'ko';
+      this.reportVoiceProblem(ko
+        ? '마이크에서 소리가 전혀 들어오지 않습니다. 노트북의 마이크 끄기 키(레노버는 보통 F4, 불이 켜져 있으면 꺼진 상태)를 확인하시고, Windows 설정 › 개인 정보 및 보안 › 마이크에서 "마이크 액세스"와 "데스크톱 앱이 마이크에 액세스하도록 허용"이 켜져 있는지 확인해 주십시오.'
+        : 'The microphone delivers no sound at all. Check the laptop\'s microphone key (F4 on most Lenovo laptops; lit means muted), and in Windows Settings › Privacy & security › Microphone that "Microphone access" and "Let desktop apps access your microphone" are on.', true);
+    };
 
     this.speech.onSpeakingChanged = (speaking) => {
       Log.voice.info(`Speaking ${speaking ? 'started' : 'ended'}`);
@@ -806,6 +819,8 @@ export class JarvisController extends EventEmitter {
       if (correction && await this.applyAddresseeCorrection(correction, clean, true)) return;
     }
     InputDiagnostics.note(`Request received (${modality}, ${[...clean].length} characters)`);
+    // A typed request empties the field: typing is over, and speech counts again without the name.
+    if (modality === 'text' && this.composing) { this.composing = false; clearTimeout(this.composingExpiry); }
     this.lastInteraction = Date.now();
     this.pendingLink = null;
     if (!this.isAwake && modality !== 'voice') this.wake(modality, false);
@@ -866,9 +881,16 @@ export class JarvisController extends EventEmitter {
   private async handleHeard(text: string, language: DetectedLanguage, confidence: number) {
     const context = this.voiceContext();
     // "I was talking to you" / "I wasn't talking to you": put right what the last decision got wrong.
-    const correction = (await this.core.call<{ value: 'wasForJarvis' | 'notForJarvis' | null }>('addressee.correction', { text })).value;
+    const correction = (await this.core.call<{ value: 'wasForJarvis' | 'notForJarvis' | null }>('addressee.correction', { text })
+      .catch(() => ({ value: null }))).value;
     if (correction && await this.applyAddresseeCorrection(correction, text, false)) return;
-    const gate = await this.core.gateUtterance(text, confidence, context);
+    const gate = await this.core.gateUtterance(text, confidence, context).catch((e: any) => {
+      // Without the gate's answer the words go through (unless Kyora is talking: then the microphone
+      // mostly hears Kyora itself). A failing check must not make Kyora deaf.
+      Log.voice.error(`Voice gate failed: ${e?.message ?? e}`);
+      InputDiagnostics.note('Voice gate failed: ' + String(e?.message ?? e).slice(0, 160));
+      return context.jarvisSpeaking ? { accept: false, reason: 'while speaking' } : { accept: true };
+    });
     if (!gate.accept) {
       const reason = gate.reason ?? 'dropped';
       Log.voice.info(`Voice gate: dropped (${reason})`);
@@ -878,8 +900,8 @@ export class JarvisController extends EventEmitter {
       return;
     }
     // While a song plays the microphone hears it too: only take speech meant for Kyora.
-    const answersQuestion = this.pendingConfirmation != null && (await this.core.confirmClassify(text)) !== null;
-    if (this.music.isPlaying && !answersQuestion && !context.pushToTalk && !(await this.isMeantForJarvis(text))) {
+    const answersQuestion = this.pendingConfirmation != null && (await this.core.confirmClassify(text).catch(() => null)) !== null;
+    if (this.music.isPlaying && !answersQuestion && !context.pushToTalk && !(await this.isMeantForJarvis(text).catch(() => true))) {
       Log.voice.info('Voice gate: dropped (music)');
       InputDiagnostics.note('Speech set aside: music playing');
       this.voiceNote = 'music';
@@ -891,7 +913,12 @@ export class JarvisController extends EventEmitter {
       this.addressee.noteDirected(text, language);
       this.addressee.enrollCurrentVoice('push-to-talk');
     } else {
-      const verdict = await this.addressee.judge(text, this.addresseeContext(), this.speechStartedAt, this.speechEndedAt);
+      const verdict = await this.addressee.judge(text, this.addresseeContext(), this.speechStartedAt, this.speechEndedAt).catch((e: any) => {
+        // Without a verdict the sentence is taken as meant for Kyora (deaf is worse than eager).
+        Log.voice.error(`Addressee judgement failed: ${e?.message ?? e}`);
+        InputDiagnostics.note('Addressee judgement failed: ' + String(e?.message ?? e).slice(0, 160));
+        return { directed: true, probability: 1, cues: ['unjudged'], features: {}, namedJarvis: false } as AddresseeVerdict;
+      });
       this.addressee.noteDecision(verdict, text, language);
       const p = verdict.probability.toFixed(2);
       const cues = verdict.cues.join(',');
@@ -983,7 +1010,9 @@ export class JarvisController extends EventEmitter {
     return {
       jarvisSpeaking: this.speech.isSpeaking,
       secondsSinceSpeechEnded: Math.min(this.speech.secondsSinceSpeechEnded, 1e6),
-      spokenRecently: this.speech.recentSentences(8),
+      // One text, as the original's recentSpokenText(within: 8): the core reads a String here (a list
+      // made every voice-gate call fail, so nothing spoken ever reached Kyora).
+      spokenRecently: this.speech.recentSentences(8).join(' '),
       typing: this.composing || (Date.now() - this.lastTypingActivity) / 1000 < 2.5,
       pushToTalk: this.speechInput.pushToTalkActive,
       secondsSinceLastUtterance: this.lastUtteranceTime ? (Date.now() - this.lastUtteranceTime) / 1000 : 1e6,
@@ -995,12 +1024,29 @@ export class JarvisController extends EventEmitter {
   /** The text field gained or lost focus. */
   setTyping(on: boolean) {
     if (this.typing !== on) { this.typing = on; this.updateLattice(); }
+    this.expireComposing();
   }
 
-  /** The text in the field changed. */
+  /** The text in the field changed (also when it is emptied by sending, as SwiftUI's onChange). */
   noteTyping(hasText: boolean) {
     this.lastTypingActivity = Date.now();
     if (this.composing !== hasText) this.composing = hasText;
+    this.expireComposing();
+  }
+
+  /** While text waits in the field, speech only counts when it names Kyora. On the desktop the field
+   *  closes when another window is clicked and is easily hidden behind it, so text left in a closed
+   *  field stops counting as typing 20 s after the last key: forgotten text never silences the
+   *  microphone. */
+  private expireComposing() {
+    clearTimeout(this.composingExpiry);
+    if (!this.composing || this.typing) return;
+    const left = 20_000 - (Date.now() - this.lastTypingActivity);
+    this.composingExpiry = setTimeout(() => {
+      if (this.typing || !this.composing) return;
+      this.composing = false;
+      Log.voice.info('Typing: text left in the closed field no longer holds speech back');
+    }, Math.max(0, left));
   }
 
   /** Hold-to-talk: listen while the button is held, then carry out what was said. */
@@ -1031,8 +1077,9 @@ export class JarvisController extends EventEmitter {
     this.inputLevel = level;
   }
 
-  /** A microphone or recognition problem: say so in the conversation, with a way to fix it. */
-  private reportVoiceProblem(message: string) {
+  /** A microphone or recognition problem: say so in the conversation, with a way to fix it
+   *  (`settings`: the microphone's privacy page fixes it). */
+  private reportVoiceProblem(message: string, settings = false) {
     this.statusNote = message;
     this.voiceNote = message;
     const now = Date.now();
@@ -1040,7 +1087,7 @@ export class JarvisController extends EventEmitter {
     if (last && now - last < 120_000) return;
     this.shownNotes.set(message, now);
     Log.voice.error('Voice problem shown to the user');
-    if (this.voiceState.kind === 'denied') this.offerLink('ms-settings:privacy-microphone', this.currentLanguage === 'ko' ? '설정 열기' : 'Open Settings');
+    if (settings || this.voiceState.kind === 'denied') this.offerLink('ms-settings:privacy-microphone', this.currentLanguage === 'ko' ? '설정 열기' : 'Open Settings');
     this.appendMessage('assistant', '⚠︎ ' + message, this.currentLanguage);
   }
 
@@ -1068,7 +1115,7 @@ export class JarvisController extends EventEmitter {
     // Only a real interruption ("stop", "Kyora", a clearly different sentence) cuts Kyora off; its
     // own voice coming back through the microphone does not.
     const ptt = this.speechInput.pushToTalkActive;
-    if (!(ptt || (this.possibleBargeIn && await this.core.bargeIn(partial, this.voiceContext())))) return;
+    if (!(ptt || (this.possibleBargeIn && await this.core.bargeIn(partial, this.voiceContext()).catch(() => false)))) return;
     // Talking to someone else while Kyora speaks ("민수야, 잠깐만…") is not an interruption.
     if (!ptt && !(await this.core.containsBargeInWord(partial))) {
       const verdict = await this.addressee.judge(partial, this.addresseeContext(), this.speechStartedAt, null);

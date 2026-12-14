@@ -2,7 +2,7 @@
   "name": "kyora-pc",
   "productName": "Kyora",
   "private": true,
-  "version": "2026.12.7",
+  "version": "2026.12.14",
   "description": "K.Y.O.R.A, the local desktop assistant (Windows PC version of the iPad app)",
   "type": "module",
   "scripts": {

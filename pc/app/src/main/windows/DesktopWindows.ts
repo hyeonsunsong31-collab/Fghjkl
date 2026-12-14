@@ -523,7 +523,9 @@ export class DesktopWindows {
         this.c.noteTyping(ev.text.trim() !== '');
         break;
       case 'send':
+        // The overlay empties its field: typing is over (speech counts again without Kyora's name).
         this.overlayDraft = '';
+        this.c.noteTyping(false);
         this.c.submit(ev.text.trim(), 'text');
         break;
       case 'close':

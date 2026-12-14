@@ -134,6 +134,14 @@ jobs:
         run: |
           npm run typecheck
           npm run build
+      - name: The voice path against kyora-core.exe (what the controller sends must decode in the core)
+        shell: pwsh
+        working-directory: pc/app
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:KYORA_CORE = (Resolve-Path ..\..\core\kyora-core.exe).Path
+          npx vitest run test/voiceContract.test.ts test/voiceInput.test.ts
+          if ($LASTEXITCODE -ne 0) { throw "voice tests failed ($LASTEXITCODE)" }
       - name: Start Kyora (Electron + kyora-core.exe) in smoke mode
         shell: pwsh
         working-directory: pc/app
@@ -443,17 +451,17 @@ jobs:
           $exe = Join-Path $root 'runtime\electron\Kyora.exe'
           $env:KYORA_DATA = Join-Path $env:RUNNER_TEMP 'kyora-installed'
           $env:KYORA_MANIFEST = Join-Path $env:RUNNER_TEMP 'manifest-small.json'
-          node -e "const m=require('./pc/setup/manifest.json'); const keep=['llama-cpu','whisper-cpu','whisper-vad','kokoro-model','kokoro-vocab','kokoro-g2p-vocab','kokoro-us-gold','kokoro-gb-gold','kokoro-gb-silver','kokoro-g2p','kokoro-voice-emma','mediapipe-hands','ocr-det-mobile','ocr-rec-korean','ocr-rec-korean-chars']; m.items=m.items.filter(i=>keep.includes(i.id)); require('fs').writeFileSync(process.argv[1], JSON.stringify(m));" $env:KYORA_MANIFEST
+          node -e "const m=require('./pc/setup/manifest.json'); const keep=['llama-cpu','whisper-cpu','whisper-vad','vad-onnx','kokoro-model','kokoro-vocab','kokoro-g2p-vocab','kokoro-us-gold','kokoro-gb-gold','kokoro-gb-silver','kokoro-g2p','kokoro-voice-emma','mediapipe-hands','ocr-det-mobile','ocr-rec-korean','ocr-rec-korean-chars']; m.items=m.items.filter(i=>keep.includes(i.id)); require('fs').writeFileSync(process.argv[1], JSON.stringify(m));" $env:KYORA_MANIFEST
           $p = Start-Process -FilePath $exe -ArgumentList '--setup-check' -RedirectStandardOutput setup-out.txt -RedirectStandardError setup-err.txt -PassThru
           if (-not $p.WaitForExit(900000)) { $p | Stop-Process -Force; Get-Content setup-err.txt -Tail 60 | Write-Host; throw 'the first-boot download did not finish in 15 minutes' }
           $text = Get-Content setup-out.txt -Raw
           Write-Host $text
           Get-Content setup-err.txt -Tail 30 | Write-Host
           if ($p.ExitCode -ne 0 -or $text -notmatch '"setup":"ok"') { throw "first-boot download check failed (exit $($p.ExitCode))" }
-          foreach ($f in @('bin\llama\cpu\llama-server.exe', 'bin\whisper\cpu\whisper-server.exe', 'models\whisper\ggml-silero-v6.2.0.bin', 'models\Kokoro\voices\bf_emma.json', 'models\mediapipe\hand_landmarker.task', 'models\ocr\korean_PP-OCRv5_mobile_rec.yml', 'setup-state.json')) {
+          foreach ($f in @('bin\llama\cpu\llama-server.exe', 'bin\whisper\cpu\whisper-server.exe', 'models\whisper\ggml-silero-v6.2.0.bin', 'models\vad\silero_vad.onnx', 'models\Kokoro\voices\bf_emma.json', 'models\mediapipe\hand_landmarker.task', 'models\ocr\korean_PP-OCRv5_mobile_rec.yml', 'setup-state.json')) {
             if (-not (Test-Path (Join-Path $root $f))) { throw "missing $f" }
           }
-      - name: Talk to the installed Kyora (a small language model and whisper base on the CPU)
+      - name: Talk to the installed Kyora (a small language model and whisper base on the CPU; typed, then spoken through a fake microphone)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'

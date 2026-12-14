@@ -17,6 +17,7 @@ import { CrashLog } from '../support/CrashLog';
 import type { ChatAttachment } from '../chat/Attachments';
 import { Log } from '../support/log';
 import { randomUUID } from 'node:crypto';
+import { isJustTheName } from '../voice/AssistantName';
 
 interface PendingFeedback { success: boolean; seconds: number; violations: number; intent: IntentClass | null; characters: number; interrupted: boolean }
 
@@ -60,6 +61,10 @@ export class Orchestrator {
       }
       if (!c.isAwake) c.wake(modality);
       text = wake.trailingCommand;
+    } else if (await isJustTheName(text, (w) => c.core.isAssistantName(w))) {
+      // Called by name ("Kyora?", "쿄라야"): answered at once, as the wake phrase is.
+      c.respondToWake(modality);
+      return;
     }
 
     // Language: follow the user's language automatically (or the fixed mode).

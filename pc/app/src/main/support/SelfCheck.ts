@@ -114,7 +114,8 @@ export const SelfCheck = {
     const words = d.lastWords ? d.stamp(d.lastWords) : none;
     return [
       item('ok', (ko ? '인식기: ' : 'Recogniser: ') + c.speechInput.diagnosticsSummary),
-      item('ok', (ko ? '마이크 신호: ' : 'Microphone signal: ') + c.speechInput.microphoneSummary),
+      item(c.speechInput.microphoneSilent ? 'problem' : 'ok', (ko ? '마이크 신호: ' : 'Microphone signal: ') + c.speechInput.microphoneSummary
+        + (c.speechInput.microphoneSilent ? (ko ? ' — 마이크 끄기 키(F4)와 Windows 설정 › 개인 정보 및 보안 › 마이크를 확인하십시오' : ' — check the microphone key (F4) and Windows Settings › Privacy & security › Microphone') : '')),
       item(d.lastWords == null ? 'warning' : 'ok', (ko ? '마지막으로 알아들은 말: ' : 'Last words recognised: ') + words),
       item(d.fieldSize.includes('narrow') ? 'problem' : 'ok', (ko ? '입력칸: ' : 'Text field: ') + d.fieldSize),
       item('ok', ko ? '자세한 입력 점검: 대화창 아래 상태 줄을 누르십시오 (Logs › input.txt)' : 'Full input check: click the status line under the chat (Logs › input.txt)'),

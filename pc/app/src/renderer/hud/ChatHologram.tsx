@@ -303,6 +303,16 @@ function InputField({ draft, setDraft, send }: { draft: string; setDraft: (s: st
   const ownKeyboard = keyboard.visible && keyboard.targetID === 'chat';
   // Typing (the HUD makes room): the field has the focus, or Kyora's keyboard types into it.
   useEffect(() => { if (!wallpaper || ownKeyboard) act('setTyping', focused || ownKeyboard); }, [focused, wallpaper, ownKeyboard]);
+  // Every change of the text, also the ones the field does not type itself (sending empties it,
+  // Kyora's keyboard, a paste, the overlay handing its text back), as SwiftUI's onChange(of: draft):
+  // text in the field means typing, and while it lasts speech only counts when it names Kyora.
+  const typed = useRef<boolean | null>(null);
+  useEffect(() => {
+    const hasText = draft.trim() !== '';
+    if (typed.current === null) { typed.current = hasText; if (!hasText) return; }
+    typed.current = hasText;
+    act('noteTyping', hasText);
+  }, [draft]);
   // What Kyora's own keyboard types into, and what its send key does.
   const current = useRef(draft);
   current.current = draft;
@@ -360,7 +370,7 @@ function InputField({ draft, setDraft, send }: { draft: string; setDraft: (s: st
         tabIndex={wallpaper ? -1 : 0}
         onFocus={() => { setFocused(true); void KeyboardRouter.refreshMode().then(() => KeyboardRouter.focus('chat')); }}
         onBlur={() => setFocused(false)}
-        onChange={(e) => { setDraft(e.target.value); act('noteTyping', e.target.value.trim() !== ''); }}
+        onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); send(e.currentTarget.value); } }}
         style={{ width: '100%', height: 22, ...rounded(15), color: '#fff', background: 'transparent', border: 0, outline: 'none', caretColor: css(Holo.cyan), cursor: wallpaper ? 'text' : undefined }}
       />

@@ -104,7 +104,8 @@ export interface WakeMatch { trailingCommand: string; confidence: number; langua
 export interface GateContext {
   jarvisSpeaking?: boolean;
   secondsSinceSpeechEnded?: number;
-  spokenRecently?: string[];
+  /** What Kyora said in the last seconds, one text (VoiceGate.Context.spokenRecently is a String). */
+  spokenRecently?: string;
   typing?: boolean;
   pushToTalk?: boolean;
   secondsSinceLastUtterance?: number;
@@ -203,6 +204,8 @@ export class CoreAPI {
   async hangulRatio(text: string) { return (await this.call<{ value: number }>('hangul.ratio', { text })).value; }
   async wakeMatch(text: string) { return (await this.call<{ value: WakeMatch | null }>('wake.match', { text })).value; }
   async matchNamePrefix(text: string) { return (await this.call<{ value: WakeMatch | null }>('wake.matchNamePrefix', { text })).value; }
+  /** Is this one word a recognition of "Kyora" (WakeWordMatcher.isAssistantName)? */
+  async isAssistantName(word: string) { return (await this.call<{ value: boolean }>('wake.isAssistantName', { text: word })).value; }
   /** Kyora's texture on one spoken sentence (VoiceFX.apply, ".kyora"). */
   async voiceTexture(samples: Float32Array, sampleRate: number): Promise<Float32Array> {
     const r = await this.call<{ samples: Uint8Array }>('fx.apply', { samples, sampleRate });
